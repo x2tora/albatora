@@ -12,19 +12,6 @@ enum class ThemeOption(val label: String) {
 }
 
 @Serializable
-enum class ThemeColorStyle(val label: String, val description: String) {
-    DEFAULT("기본", "알바토라 기본 HyperOS 블루 테마"),
-    MATERIAL_YOU("Material You", "기기 배경화면 색상에 맞춘 시스템 다이나믹 테마"),
-    CUSTOM("커스텀", "내가 직접 고른 포인트 색상 기반 테마")
-}
-
-@Serializable
-enum class NavBarStyle(val label: String, val description: String) {
-    MIUIX("기본 스타일", "깔끔한 Miuix 기본 바 및 카드형 알림"),
-    LIQUID_GLASS("리퀴드 글래스", "하단 바·상단 플로팅 바·토스트 알림 실시간 유리 굴절 효과")
-}
-
-@Serializable
 enum class WidgetThemeStyle(val label: String, val description: String) {
     AUTO("시스템 자동", "OneUI 다크/라이트 모드에 맞춰 자동 전환"),
     LIGHT("밝은 카드", "낮·밤 관계없이 깔끔한 화이트 톤 유지"),
@@ -210,6 +197,8 @@ data class WorkRecord(
     val paymentStatus: PaymentStatus = PaymentStatus.PAID,
     val paidAtDate: String? = null,
     val isScheduledOverride: Boolean = false,
+    val isPinned: Boolean = false,
+    val tags: List<String> = emptyList(),
     val memo: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -322,16 +311,21 @@ enum class UserPersona(
     )
 }
 
+data class LocalSnapshotMeta(
+    val id: Long,
+    val createdAtMillis: Long,
+    val reason: String,
+    val jobCount: Int,
+    val recordCount: Int
+)
+
 @Serializable
 data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val userPersona: UserPersona = UserPersona.MULTI_JOB,
     val themeOption: ThemeOption = ThemeOption.SYSTEM,
-    val themeColorStyle: ThemeColorStyle? = null,
-    val navBarStyle: NavBarStyle = NavBarStyle.MIUIX,
+    val amoledBlackEnabled: Boolean = false,
     val wideDualLayoutEnabled: Boolean = false,
-    val monetEnabled: Boolean = false,
-    val customKeyColorHex: Long? = null,
     val ongoingNotificationEnabled: Boolean = true,
     val autoDndEnabled: Boolean = false,
     val preShiftReminderEnabled: Boolean = false,
@@ -346,16 +340,7 @@ data class AppSettings(
     val autoBackupTreeUri: String? = null,
     val lastAutoBackupMillis: Long = 0L,
     val widgetConfig: WidgetConfig = WidgetConfig()
-) {
-    fun resolvedColorStyle(): ThemeColorStyle {
-        if (themeColorStyle != null) return themeColorStyle
-        return when {
-            !monetEnabled -> ThemeColorStyle.DEFAULT
-            customKeyColorHex != null -> ThemeColorStyle.CUSTOM
-            else -> ThemeColorStyle.MATERIAL_YOU
-        }
-    }
-}
+)
 
 @Serializable
 data class ArchivedGoalAchievement(

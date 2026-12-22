@@ -1,78 +1,45 @@
 <div align="center">
-  <img src="assets/icon.png" alt="AlbaTora" width="88" height="88" />
-
-  <h1>알바토라</h1>
-  <p>실시간 급여 트래킹과 정규·단기·일용직 급여 정산을 위한 안드로이드 앱</p>
+  <h1>알바토라 (AlbaTora) v3.0.0</h1>
+  <p>ToraDS 2.0 독자 디자인 시스템 기반 실시간 급여 트래킹 · 정산 · 월별 리포트 안드로이드 앱</p>
 
   <p>
     <a href="https://github.com/x2tora/albatora/releases/latest">
-      <img src="https://img.shields.io/badge/Download_for_Android-Latest_Release-38BDF8?style=for-the-badge&logo=android&logoColor=white" alt="최신 버전 다운로드" />
+      <img src="https://img.shields.io/badge/Download_for_Android-Latest_Release-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="최신 버전 다운로드" />
     </a>
-  </p>
-
-  <p>
-    <a href="https://github.com/x2tora/albatora/releases/latest">
-      <img src="https://img.shields.io/github/v/release/x2tora/albatora?style=flat-square&label=Version&color=3b82f6" alt="Latest Version" />
-    </a>
-    <a href="https://github.com/x2tora/albatora/releases">
-      <img src="https://img.shields.io/github/downloads/x2tora/albatora/total?style=flat-square&label=Downloads&color=64748b" alt="Total Downloads" />
-    </a>
-  </p>
-
-  <p>
-    <a href="https://github.com/x2tora/albatora/releases">모든 릴리즈</a>
-    &nbsp;·&nbsp;
-    <a href="https://github.com/x2tora/albatora/issues">이슈 제보</a>
   </p>
 </div>
 
 ---
 
-## 주요 기능
+## 주요 특징 (v3.0.0 · ToraDS 2.0)
 
-| 기능 | 설명 |
+| 영역 | 설명 |
 | --- | --- |
-| **하이브리드 실시간 트래커** | 등록된 정규 근무 시간에 맞춰 자동 작동하며, 대타·단기·연장 근무는 **[즉시 출근]** 스톱워치로 바로 기록합니다. |
-| **수당·휴게 자동 반영** | 야간·연장·휴일 1.5배 수당 가속, 고정·비례 무급 휴게 차감, 상단바 실시간 알림 제어를 지원합니다. |
-| **단기·일용직·미수금 관리** | 10초 퀵 등록과 프리셋 도장으로 빠르게 기록하고, 교통비·식비·수수료·세금 공제 후 순수익과 미수금을 관리합니다. |
-| **한국형 급여·정산 규칙** | 주 15시간 주휴수당 자동 계산, 시급 변경 이력 보존, 맞춤 정산 기간, 공휴일 보정 월급날 D-Day 안내를 제공합니다. |
-| **OneUI 스타일 위젯 4종** | 실시간 타이머(4×2), 슬림 타이머 바(4×1), 주간 일정(4×2), 월간 요약(2×2) 위젯과 위젯 스튜디오 커스터마이징을 지원합니다. |
-| **달력·명세서·계산기** | 스와이프 달력과 원탭 퀵 액션, 텍스트 급여명세서 복사, 4종 급여 계산기, 위시리스트 달성률 게이지를 제공합니다. |
-| **로컬 백업·인앱 업데이트** | 모든 기록을 JSON 파일이나 클립보드 텍스트로 내보내기/복원하며, GitHub Releases 최신 버전을 앱 안에서 바로 업데이트합니다. |
+| **ToraDS 2.0 독자 디자인 시스템** | 외부 UI 키트 및 리퀴드 글래스를 완전히 제거하고 순수 Jetpack Compose Foundation으로 구축한 고대비 3모드 테마(라이트 / 다크 / AMOLED 순수 블랙) |
+| **인박스 퍼스트 홈 & 고정 3슬롯 하단바** | `[근무] / [+ 빠른 등록] / [리포트]` 고정 하단바, 3칸 KPI 스트립, 오늘/긴급 브리핑 카드, 문자 붙여넣기 자동 파싱 시트, 스와이프/다중 선택 플로팅 액션바 |
+| **보딩패스형 상세 화면 & QR/PNG 공유** | 티켓형 히어로 카드, 탭 툴팁 지원 5단계 진행 트랙, 이상 감지 원터치 해결 배너, 2열 스캔 타임라인, ZXing QR 및 PNG 카드 공유 |
+| **기록 · 월별 리포트 2모드** | 날짜별 그룹 기록 보관함 + UTF-8 BOM CSV(엑셀) 내보내기, 인라인 드릴다운 캘린더, 최근 6개월 월별 막대 차트 및 목표/기준선 트래커 |
+| **ACID SQLite & 자동 스냅샷** | WAL 모드 SQLite 로컬 DB 전환, 기존 JSON 백업 무손실 자동 마이그레이션, 최근 7개 시점 자동 로컬 스냅샷 복원 및 SAF 자동 백업 |
+| **Android 16 Live Updates & 위젯** | 상태바 칩 실시간 수익 표시, `ProgressStyle` 진행률 바, 출퇴근/월급날 스마트 알림, OneUI 스타일 홈 위젯 4종 |
 
-## 시작하기
+## 빌드 및 테스트
 
-### 1. 설치
-
-1. 상단의 **Download for Android** 버튼 또는 [최신 릴리즈](https://github.com/x2tora/albatora/releases/latest)에서 기기에 맞는 APK를 내려받아 설치합니다.
-2. 별도의 플레이 스토어 서명이 없는 오픈소스 배포본이므로 최초 설치 시 **출처를 알 수 없는 앱 설치 허용** 안내가 나타날 수 있습니다. 허용 후 설치를 진행하세요.
-
-| 파일 이름 | 추천 기기 |
-| --- | --- |
-| **`albatora-v1.3.3-arm64-v8a.apk`** | 대부분의 최신 안드로이드 스마트폰 (가장 추천) |
-| `albatora-v1.3.3-armeabi-v7a.apk` | 구형 32비트 안드로이드 기기 |
-| `albatora-v1.3.3-x86_64.apk` / `x86.apk` | 일부 태블릿·크롬북·에뮬레이터 |
-| `albatora-v1.3.3-universal.apk` | 기기 사양을 잘 모를 때 (모든 기기 호환 통합본) |
-
-### 2. 권장 초기 설정
-
-1. **더보기 · 설정**에서 기본 최저시급(기본값 2026년 10,320원)과 테마 스타일(**기본 / Material You / 커스텀**)을 원하는 대로 맞춥니다.
-2. **정규 알바 추가** 또는 **단기 10초 등록**으로 근무지를 등록하고, 상단바 실시간 수익 알림을 사용하려면 첫 출근 시 알림 권한을 허용하세요.
-
-## 데이터 처리 및 보안
-
-- 모든 근무 기록, 알바 설정, 프리셋, 목표 금액은 외부 서버를 거치지 않고 기기 내부 저장소에만 보관됩니다.
-- 네트워크 통신은 앱 실행 시 GitHub Releases(`api.github.com`)에서 최신 버전을 확인하고 APK를 내려받는 용도로만 사용됩니다.
-
-## 로컬 개발 및 빌드
-
-JDK 21 및 Android SDK(compileSdk 37 / targetSdk 36) 환경에서 빌드할 수 있습니다.
+JDK 21 및 Android SDK(`compileSdk 37` / `targetSdk 36` / `minSdk 24`) 환경에서 빌드할 수 있습니다.
 
 ```bash
 ./gradlew testDebugUnitTest   # 단위 테스트 실행
 ./gradlew assembleDebug       # 디버그 APK 빌드
 ./gradlew assembleRelease     # R8 프로덕션 멀티 ABI APK 빌드
 ```
+
+## 오픈소스 라이선스 및 저작권 표기
+
+- **Solar Icons (`Bold Duotone`)** — Creative Commons Attribution 4.0 International (**CC BY 4.0**)
+  - 앱 내 2레이어 듀오톤(Primary + Secondary 투명도 `0.42~0.45`) 아이콘 시스템의 디자인 기반으로 사용되었습니다.
+- **Wanted Sans** — SIL Open Font License 1.1 (**SIL OFL 1.1**)
+  - Copyright (c) Wanted Lab (`wanteddev/wanted-sans`). 앱 내 4굵기(Regular / Medium / SemiBold / Bold)가 번들링되어 있습니다.
+- **ZXing Core** — Apache License 2.0
+- **Jetpack Compose** — Apache License 2.0
 
 ## 안내
 

@@ -7,15 +7,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.data.AlbaToraStateHolder
-import com.albatora.app.model.NavBarStyle
-import com.albatora.app.ui.components.rememberStackedToastState
+import com.albatora.app.ui.ds.ToraTheme
 import com.albatora.app.ui.screens.WidgetStudioScreen
-import com.albatora.app.ui.theme.AlbaToraTheme
-import com.albatora.app.ui.theme.LocalLiquidGlassEnabled
+import kotlinx.coroutines.launch
 
 class WidgetConfigureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,30 +46,29 @@ class WidgetConfigureActivity : ComponentActivity() {
 
         setContent {
             val state by stateHolder.state.collectAsStateWithLifecycle()
-            val toastState = rememberStackedToastState()
+            val snackbarHostState = remember { SnackbarHostState() }
+            val scope = rememberCoroutineScope()
 
-            AlbaToraTheme(
+            ToraTheme(
                 themeOption = state.settings.themeOption,
-                colorStyle = state.settings.resolvedColorStyle(),
-                customKeyColorHex = state.settings.customKeyColorHex
+                amoledBlack = state.settings.amoledBlackEnabled
             ) {
-                CompositionLocalProvider(
-                    LocalLiquidGlassEnabled provides (state.settings.navBarStyle == NavBarStyle.LIQUID_GLASS)
-                ) {
-                    WidgetStudioScreen(
-                        state = state,
-                        onUpdateWidgetConfig = { transform ->
-                            stateHolder.updateSettings { st ->
-                                st.copy(widgetConfig = transform(st.widgetConfig))
-                            }
-                        },
-                        onBack = { commitAndFinish() },
-                        onNotify = { toastState.show(it) },
-                        toastState = toastState,
-                        confirmActionText = "적용",
-                        onConfirmFinish = { commitAndFinish() }
-                    )
-                }
+                WidgetStudioScreen(
+                    state = state,
+                    onUpdateWidgetConfig = { transform ->
+                        stateHolder.updateSettings { st ->
+                            st.copy(widgetConfig = transform(st.widgetConfig))
+                        }
+                    },
+                    onBack = { commitAndFinish() },
+                    onNotify = { msg ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
+                    },
+                    confirmActionText = "적용",
+                    onConfirmFinish = { commitAndFinish() }
+                )
             }
         }
     }

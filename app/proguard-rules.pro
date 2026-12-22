@@ -1,13 +1,13 @@
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Keep all kotlinx.serialization models, NavKey routes, serializers, and companions
+# Keep all kotlinx.serialization models, routes, serializers, and companions
 -keepclassmembers class * {
     @kotlinx.serialization.Serializable <methods>;
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.albatora.app.model.** { *; }
--keep,includedescriptorclasses class com.albatora.app.ui.screens.AppRoute { *; }
--keep,includedescriptorclasses class com.albatora.app.ui.screens.AppRoute$** { *; }
+-keep,includedescriptorclasses class com.albatora.app.ui.screens.ToraRoute { *; }
+-keep,includedescriptorclasses class com.albatora.app.ui.screens.ToraRoute$** { *; }
 -if @kotlinx.serialization.Serializable class **
 -keepclassmembers class <1> {
     static <1>$Companion Companion;
@@ -22,6 +22,6 @@
 }
 -keep class com.albatora.app.viewmodel.** { *; }
 -keep class com.albatora.app.service.** { *; }
+-keep class com.albatora.app.data.AlbaToraDatabaseHelper { *; }
 
--dontwarn top.yukonga.miuix.**
 -dontwarn kotlinx.serialization.**

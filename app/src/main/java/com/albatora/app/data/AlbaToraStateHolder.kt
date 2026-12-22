@@ -28,7 +28,12 @@ class AlbaToraStateHolder private constructor(context: Context) {
     private val _state = MutableStateFlow(repository.load())
     val state: StateFlow<AlbaToraDataState> = _state.asStateFlow()
 
-    private fun updateAndPersist(transform: (AlbaToraDataState) -> AlbaToraDataState) {
+    private var lastAutoSnapshotMs: Long = 0L
+
+    private fun updateAndPersist(
+        snapshotReason: String? = null,
+        transform: (AlbaToraDataState) -> AlbaToraDataState
+    ) {
         var latestState: AlbaToraDataState? = null
         _state.update { current ->
             transform(current).also { next ->
@@ -36,11 +41,24 @@ class AlbaToraStateHolder private constructor(context: Context) {
             }
         }
         latestState?.let { next ->
-            repository.save(next)
+            val now = System.currentTimeMillis()
+            val effectiveReason = when {
+                snapshotReason != null -> {
+                    lastAutoSnapshotMs = now
+                    snapshotReason
+                }
+                else -> null
+            }
+            repository.save(next, snapshotReason = effectiveReason)
             syncForegroundService(next)
             ShiftReminderScheduler.sync(appContext, next)
             AlbaToraWidgetUpdater.updateAll(appContext)
         }
+    }
+
+    private fun maybeSnapshotReason(defaultReason: String): String? {
+        val now = System.currentTimeMillis()
+        return if (now - lastAutoSnapshotMs >= 60_000L) defaultReason else null
     }
 
     fun syncForegroundService(currentState: AlbaToraDataState = _state.value) {
@@ -99,9 +117,48 @@ class AlbaToraStateHolder private constructor(context: Context) {
     }
 
     fun deleteRecord(recordId: String) {
-        updateAndPersist { st ->
+        updateAndPersist(snapshotReason = maybeSnapshotReason("근무 기록 삭제")) { st ->
             st.copy(records = st.records.filterNot { it.id == recordId })
         }
+    }
+
+    fun toggleRecordPinned(recordId: String) {
+        updateAndPersist { st ->
+            st.copy(
+                records = st.records.map { rec ->
+                    if (rec.id == recordId) rec.copy(isPinned = !rec.isPinned) else rec
+                }
+            )
+        }
+    }
+
+    fun batchSetRecordsPinned(recordIds: Set<String>, pinned: Boolean) {
+        if (recordIds.isEmpty()) return
+        updateAndPersist { st ->
+            st.copy(
+                records = st.records.map { rec ->
+                    if (rec.id in recordIds) rec.copy(isPinned = pinned) else rec
+                }
+            )
+        }
+    }
+
+    fun updateRecordTags(recordId: String, tags: List<String>) {
+        val normalized = tags.map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
+        updateAndPersist { st ->
+            st.copy(
+                records = st.records.map { rec ->
+                    if (rec.id == recordId) rec.copy(tags = normalized) else rec
+                }
+            )
+        }
+    }
+
+    fun refreshAll() {
+        val current = _state.value
+        syncForegroundService(current)
+        ShiftReminderScheduler.sync(appContext, current)
+        AlbaToraWidgetUpdater.updateAll(appContext)
     }
 
     fun markRecordsPaymentStatusBatch(recordIds: Set<String>, status: PaymentStatus) {
@@ -816,7 +873,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val result = repository.importFromJson(rawJson)
         return result.map { imported ->
             _state.value = imported
-            repository.save(imported)
+            repository.save(imported, snapshotReason = "JSON 덮어쓰기 복원")
             syncForegroundService(imported)
             ShiftReminderScheduler.sync(appContext, imported)
             AlbaToraWidgetUpdater.updateAll(appContext)
@@ -826,17 +883,26 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun mergeBackupJson(rawJson: String): Result<Unit> {
         val result = repository.importFromJson(rawJson)
         return result.map { imported ->
-            updateAndPersist { current ->
-                current.copy(
-                    jobs = (current.jobs + imported.jobs).distinctBy { it.id },
-                    records = (current.records + imported.records).distinctBy { it.id },
-                    templates = (current.templates + imported.templates).distinctBy { it.id },
-                    tangibleItems = (current.tangibleItems + imported.tangibleItems).distinctBy { it.id },
-                    wishlistGoals = (current.wishlistGoals + imported.wishlistGoals).distinctBy { it.id },
-                    archivedGoals = (current.archivedGoals + imported.archivedGoals).distinctBy { it.id }
-                )
+            updateAndPersist(snapshotReason = "JSON 병합 복원") { current ->
+                AlbaToraRepository.mergeStates(current, imported)
             }
         }
+    }
+
+    fun listLocalSnapshots(): List<LocalSnapshotMeta> = repository.listLocalSnapshots()
+
+    fun createLocalSnapshot(reason: String = "수동 스냅샷") {
+        repository.createLocalSnapshot(_state.value, reason)
+    }
+
+    fun restoreLocalSnapshot(snapshotId: Long): Result<Unit> = runCatching {
+        val restored = repository.loadLocalSnapshot(snapshotId)
+            ?: error("스냅샷을 찾을 수 없습니다.")
+        _state.value = restored
+        repository.save(restored, snapshotReason = "스냅샷 복원")
+        syncForegroundService(restored)
+        ShiftReminderScheduler.sync(appContext, restored)
+        AlbaToraWidgetUpdater.updateAll(appContext)
     }
 
     fun runAutoBackupNow(): Result<String> {
@@ -849,9 +915,12 @@ class AlbaToraStateHolder private constructor(context: Context) {
     }
 
     fun resetAllData() {
+        val beforeReset = _state.value
         val fresh = AlbaToraDataState.initialEmptyState().copy(
-            settings = _state.value.settings
+            settings = beforeReset.settings,
+            schemaVersion = 2
         )
+        repository.createLocalSnapshot(beforeReset, "초기화 직전 자동 백업")
         _state.value = fresh
         repository.save(fresh)
         syncForegroundService(fresh)

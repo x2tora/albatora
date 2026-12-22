@@ -19,7 +19,6 @@ import com.albatora.app.data.AlbaToraStateHolder
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.ShiftStatus
-import com.albatora.app.model.ThemeColorStyle
 import com.albatora.app.model.WidgetThemeStyle
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -86,18 +85,7 @@ object AlbaToraWidgetUpdater {
         val cardAlpha = ((effectiveOpacityPercent * 255) / 100).coerceIn(45, 255)
 
         val accentArgb: Int = if (cfg.useAppAccent) {
-            when (state.settings.resolvedColorStyle()) {
-                ThemeColorStyle.DEFAULT -> 0xFF3482FF.toInt()
-                ThemeColorStyle.CUSTOM -> (state.settings.customKeyColorHex ?: 0xFF3482FFL).toInt() or 0xFF000000.toInt()
-                ThemeColorStyle.MATERIAL_YOU -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val colorRes = if (darkCard) android.R.color.system_accent1_300 else android.R.color.system_accent1_600
-                        ContextCompat.getColor(context, colorRes)
-                    } else {
-                        ContextCompat.getColor(context, R.color.widget_accent)
-                    }
-                }
-            }
+            if (darkCard) 0xFF3B82F6.toInt() else 0xFF2563EB.toInt()
         } else {
             cfg.customAccentHex.toInt() or 0xFF000000.toInt()
         }

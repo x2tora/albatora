@@ -1,70 +1,79 @@
 package com.albatora.app.ui.screens
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.albatora.app.BuildConfig
 import com.albatora.app.data.AutoBackupManager
 import com.albatora.app.domain.PayrollCalculator
-import com.albatora.app.model.*
+import com.albatora.app.model.AlbaToraDataState
+import com.albatora.app.model.LocalSnapshotMeta
+import com.albatora.app.model.ThemeOption
+import com.albatora.app.model.UserPersona
 import com.albatora.app.service.AutoDndController
 import com.albatora.app.service.BatteryOptimizationHelper
 import com.albatora.app.service.LiveUpdateNotificationHelper
 import com.albatora.app.ui.components.AppUpdateUiState
-import com.albatora.app.ui.components.ConfirmActionDialog
-import com.albatora.app.ui.components.MiuixColorPickerDialog
-import com.albatora.app.ui.components.MiuixGlassIcon
-import com.albatora.app.ui.components.SquirclePillBadge
-import com.albatora.app.ui.theme.AlbaMotion
-import com.albatora.app.ui.components.formatRgbHex
-import com.albatora.app.ui.theme.JobAccentPalette
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.albatora.app.ui.ds.CollapsingTopBar
+import com.albatora.app.ui.ds.ToraBadge
+import com.albatora.app.ui.ds.ToraButton
+import com.albatora.app.ui.ds.ToraButtonStyle
+import com.albatora.app.ui.ds.ToraCard
+import com.albatora.app.ui.ds.ToraConfirmDialog
+import com.albatora.app.ui.ds.ToraDialog
+import com.albatora.app.ui.ds.ToraDivider
+import com.albatora.app.ui.ds.ToraDuotoneIcon
+import com.albatora.app.ui.ds.ToraIconButton
+import com.albatora.app.ui.ds.ToraIconSpec
+import com.albatora.app.ui.ds.ToraIcons
+import com.albatora.app.ui.ds.ToraSectionHeader
+import com.albatora.app.ui.ds.ToraSegmentedControl
+import com.albatora.app.ui.ds.ToraSwitch
+import com.albatora.app.ui.ds.ToraTextField
+import com.albatora.app.ui.ds.ToraTheme
+import com.albatora.app.ui.ds.elasticOverscroll
+import com.albatora.app.ui.ds.tnum
+import java.text.SimpleDateFormat
 import java.time.LocalDate
-import java.util.UUID
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun MoreSettingsScreen(
     state: AlbaToraDataState,
-    scrollBehavior: ScrollBehavior,
     updateUiState: AppUpdateUiState,
+    onBack: () -> Unit,
     onUpdateTheme: (ThemeOption) -> Unit,
-    onUpdateThemeColorStyle: (ThemeColorStyle) -> Unit,
-    onUpdateNavBarStyle: (NavBarStyle) -> Unit,
+    onUpdateAmoledBlack: (Boolean) -> Unit,
     onUpdateWideDualLayout: (Boolean) -> Unit,
-    onUpdateCustomKeyColor: (Long?) -> Unit,
     onUpdateOngoingNotification: (Boolean) -> Unit,
     onUpdateAutoDnd: (Boolean) -> Unit,
     onUpdatePreShiftReminder: (Boolean) -> Unit,
@@ -74,837 +83,632 @@ fun MoreSettingsScreen(
     onUpdateDefaultMinWage: (Long) -> Unit,
     onUpdateUserPersona: (UserPersona) -> Unit,
     onReopenOnboarding: () -> Unit,
-    onUpsertTemplate: (ShortTermTemplate) -> Unit,
-    onDeleteTemplate: (String) -> Unit,
+    onOpenWidgetStudio: () -> Unit,
+    onListLocalSnapshots: () -> List<LocalSnapshotMeta>,
+    onCreateLocalSnapshot: () -> Unit,
+    onRestoreLocalSnapshot: (Long) -> Unit,
     onExportJson: () -> String,
     onPreviewBackupJson: (String) -> Result<AlbaToraDataState>,
     onImportJson: (String) -> Result<Unit>,
-    onMergeJson: (String) -> Result<Unit> = { Result.success(Unit) },
-    onUpdateAutoBackupTreeUri: (String?) -> Unit = {},
-    onRunAutoBackupNow: () -> Result<String> = { Result.failure(IllegalStateException()) },
+    onMergeJson: (String) -> Result<Unit>,
+    onUpdateAutoBackupTreeUri: (String?) -> Unit,
+    onRunAutoBackupNow: () -> Result<String>,
     onResetAllData: () -> Unit,
     onCheckForUpdate: () -> Unit,
-    onOpenWidgetStudio: () -> Unit,
-    onNotify: (String) -> Unit,
-    topInset: Dp = 0.dp
+    onNotify: (String) -> Unit
 ) {
+    val colors = ToraTheme.colors
     val context = LocalContext.current
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
-
     var showMinWageDialog by remember { mutableStateOf(false) }
-    var showAppColorDialog by remember { mutableStateOf(false) }
-    var showTemplatesDialog by remember { mutableStateOf(false) }
-    var showPasteRestoreDialog by remember { mutableStateOf(false) }
-    var showDndPermissionDialog by remember { mutableStateOf(false) }
-    var pendingDndAutoEnable by remember { mutableStateOf(false) }
-    var pendingImportBackup by remember { mutableStateOf<Pair<String, AlbaToraDataState>?>(null) }
-    var hasDndAccess by remember { mutableStateOf(AutoDndController.hasPolicyAccess(context)) }
-    var hasBatteryExemption by remember {
-        mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
-    }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                hasDndAccess = AutoDndController.hasPolicyAccess(context)
-                hasBatteryExemption = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
-                if (pendingDndAutoEnable) {
-                    pendingDndAutoEnable = false
-                    if (hasDndAccess) {
-                        onUpdateAutoDnd(true)
-                        onNotify("방해금지 권한이 허용되어 자동 방해금지가 켜졌습니다.")
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    var showPersonaDialog by remember { mutableStateOf(false) }
+    var showSnapshotDialog by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var pendingImportBackup by remember { mutableStateOf<Pair<String, AlbaToraDataState>?>(null) }
+    var snapshots by remember { mutableStateOf<List<LocalSnapshotMeta>>(emptyList()) }
 
     val exportFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(onExportJson().toByteArray(Charsets.UTF_8))
-                }
-            }.onSuccess {
-                onNotify("JSON 백업 파일을 저장했습니다.")
-            }.onFailure {
-                onNotify("백업 파일 저장에 실패했습니다.")
-            }
+                } ?: error("파일 쓰기 실패")
+            }.onSuccess { onNotify("JSON 백업을 저장했습니다") }
+                .onFailure { onNotify("백업 저장 실패") }
         }
     }
 
     val importFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader(Charsets.UTF_8).readText()
-                } ?: error("파일을 읽을 수 없습니다.")
-            }.fold(
-                onSuccess = { jsonText ->
-                    onPreviewBackupJson(jsonText).onSuccess { parsed ->
-                        pendingImportBackup = jsonText to parsed
-                    }.onFailure {
-                        onNotify("올바른 알바토라 백업 파일이 아닙니다.")
-                    }
-                },
-                onFailure = {
-                    onNotify("백업 파일 읽기에 실패했습니다.")
-                }
-            )
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("파일 읽기 실패")
+            }.onSuccess { raw ->
+                onPreviewBackupJson(raw)
+                    .onSuccess { parsed -> pendingImportBackup = raw to parsed }
+                    .onFailure { onNotify("올바른 알바토라 JSON 백업이 아닙니다") }
+            }.onFailure { onNotify("백업 파일 열기 실패") }
         }
     }
 
     val backupTreeLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
+        ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         if (treeUri != null) {
             AutoBackupManager.persistTreePermission(context, treeUri)
             onUpdateAutoBackupTreeUri(treeUri.toString())
-            onRunAutoBackupNow().onSuccess { fileName ->
-                onNotify("백업 폴더가 연결되었고 '$fileName'을 저장했습니다")
-            }.onFailure {
-                onNotify("백업 폴더가 연결되었습니다")
-            }
+            onRunAutoBackupNow()
+                .onSuccess { onNotify("SAF 자동 백업 폴더 연결 완료: $it") }
+                .onFailure { onNotify("SAF 자동 백업 폴더 연결됨") }
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val sidePad = ((maxWidth - 620.dp) / 2f).coerceAtLeast(16.dp)
+    val hasDndAccess = AutoDndController.hasPolicyAccess(context)
+    val hasBatteryExemption = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        CollapsingTopBar(
+            title = "설정",
+            collapseFraction = 1f,
+            navigationIcon = {
+                ToraIconButton(ToraIcons.Back, "뒤로", onBack, size = 44.dp)
+            }
+        )
 
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = topInset + 8.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth()
+                .elasticOverscroll(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-        item {
-            SmallTitle(text = "화면 · 테마 설정")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                val options = ThemeOption.entries
-                OverlayDropdownPreference(
-                    title = "테마 모드",
-                    summary = state.settings.themeOption.label,
-                    items = options.map { it.label },
-                    selectedIndex = options.indexOf(state.settings.themeOption),
-                    onSelectedIndexChange = { onUpdateTheme(options[it]) },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Theme, MiuixTheme.colorScheme.primary)
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                val colorStyles = ThemeColorStyle.entries
-                val colorStyle = state.settings.resolvedColorStyle()
-                OverlayDropdownPreference(
-                    title = "테마 컬러 스타일",
-                    summary = colorStyle.label,
-                    items = colorStyles.map { it.label },
-                    selectedIndex = colorStyles.indexOf(colorStyle),
-                    onSelectedIndexChange = { index ->
-                        val chosen = colorStyles[index]
-                        onUpdateThemeColorStyle(chosen)
-                        onNotify("테마 컬러가 '${chosen.label}'으로 적용되었습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Favorites, Color(0xFF7C5CFF))
-                    }
-                )
-                AnimatedVisibility(
-                    visible = colorStyle == ThemeColorStyle.CUSTOM,
-                    enter = AlbaMotion.expandEnter(),
-                    exit = AlbaMotion.shrinkExit()
-                ) {
-                    val previewHex = state.settings.customKeyColorHex ?: 0xFF3482FF
-                    Column {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        ArrowPreference(
-                            title = "커스텀 포인트 색상 지정",
-                            summary = "현재 ${formatRgbHex(previewHex)} 적용 중 · 탭하여 변경",
-                            onClick = { showAppColorDialog = true },
-                            startAction = {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(previewHex))
-                                        .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
-                                )
-                            }
-                        )
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                val navStyles = NavBarStyle.entries
-                OverlayDropdownPreference(
-                    title = "인터페이스 스타일",
-                    summary = state.settings.navBarStyle.label,
-                    items = navStyles.map { it.label },
-                    selectedIndex = navStyles.indexOf(state.settings.navBarStyle),
-                    onSelectedIndexChange = { index ->
-                        val chosen = navStyles[index]
-                        onUpdateNavBarStyle(chosen)
-                        onNotify("인터페이스 스타일이 '${chosen.label}'으로 적용되었습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Tune, Color(0xFF14B8A6))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchPreference(
-                    title = "대화면 듀얼 칼럼 보기",
-                    summary = "태블릿·폴더블에서 좌우 2단 분할 표시",
-                    checked = state.settings.wideDualLayoutEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateWideDualLayout(enabled)
-                        onNotify(
-                            if (enabled) "넓은 화면에서 듀얼 칼럼 레이아웃이 활성화되었습니다"
-                            else "대화면에서도 중앙 단일 보기로 표시됩니다"
-                        )
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.ScreenMirroring, Color(0xFF3B82F6))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "바탕화면 위젯 꾸미기",
-                    summary = "${state.settings.widgetConfig.themeStyle.label} · 투명도 ${state.settings.widgetConfig.opacity.label}",
-                    onClick = onOpenWidgetStudio,
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Layers, Color(0xFF0EA5E9))
-                    }
-                )
-            }
-        }
-
-        item {
-            SmallTitle(text = "실시간 알림 · 급여 · 프리셋")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SwitchPreference(
-                    title = "상단바 실시간 수익 알림",
-                    checked = state.settings.ongoingNotificationEnabled,
-                    onCheckedChange = onUpdateOngoingNotification,
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Alarm, Color(0xFFF97316))
-                    }
-                )
-                if (android.os.Build.VERSION.SDK_INT >= 36) {
-                    val canPromoted = LiveUpdateNotificationHelper.canPostPromoted(context)
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    ArrowPreference(
-                        title = "Live Updates 상태바 칩",
-                        summary = if (canPromoted) {
-                            "상태바 칩 · Now Bar 승격 허용됨"
-                        } else {
-                            "시스템 설정에서 실시간 정보 승격 허용 필요"
-                        },
-                        onClick = { LiveUpdateNotificationHelper.openPromotionSettings(context) },
-                        startAction = {
-                            PreferenceStartIcon(
-                                MiuixIcons.Stopwatch,
-                                if (canPromoted) Color(0xFF10B981) else Color(0xFFF59E0B)
+            // Theme & Display (Light / Dark / System + AMOLED Pure Black)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToraSectionHeader("화면 · 테마")
+                    ToraCard(contentPadding = PaddingValues(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ToraSegmentedControl(
+                                options = listOf("시스템", "라이트", "다크"),
+                                selectedIndex = when (state.settings.themeOption) {
+                                    ThemeOption.SYSTEM -> 0
+                                    ThemeOption.LIGHT -> 1
+                                    ThemeOption.DARK -> 2
+                                },
+                                onSelect = { idx ->
+                                    onUpdateTheme(
+                                        when (idx) {
+                                            0 -> ThemeOption.SYSTEM
+                                            1 -> ThemeOption.LIGHT
+                                            else -> ThemeOption.DARK
+                                        }
+                                    )
+                                }
+                            )
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Moon,
+                                tint = colors.textPrimary,
+                                title = "AMOLED 순수 블랙",
+                                subtitle = "다크 모드에서 #000000 순수 블랙 캔버스 사용",
+                                checked = state.settings.amoledBlackEnabled,
+                                onCheckedChange = onUpdateAmoledBlack
+                            )
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Layers,
+                                tint = colors.brand,
+                                title = "태블릿 2열 레이아웃",
+                                subtitle = "600dp 이상 넓은 화면에서 2열 배치",
+                                checked = state.settings.wideDualLayoutEnabled,
+                                onCheckedChange = onUpdateWideDualLayout
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Widget,
+                                tint = Color(0xFF0891B2),
+                                title = "위젯 스튜디오",
+                                subtitle = "${state.settings.widgetConfig.themeStyle.label} · 투명도 ${state.settings.widgetConfig.opacity.label}",
+                                onClick = onOpenWidgetStudio
                             )
                         }
-                    )
+                    }
                 }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchPreference(
-                    title = "알바 중 자동 방해금지",
-                    summary = if (!hasDndAccess) "권한 허용 필요" else null,
-                    checked = state.settings.autoDndEnabled && hasDndAccess,
-                    onCheckedChange = { enabled ->
-                        if (enabled && !AutoDndController.hasPolicyAccess(context)) {
-                            showDndPermissionDialog = true
-                        } else {
-                            onUpdateAutoDnd(enabled)
-                            onNotify(if (enabled) "알바 중 자동 방해금지가 켜졌습니다" else "알바 중 자동 방해금지가 꺼졌습니다")
-                        }
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Timer, Color(0xFF6366F1))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchPreference(
-                    title = "출근 전 스마트 알림",
-                    summary = if (state.settings.preShiftReminderEnabled) {
-                        "예정 근무 ${state.settings.preShiftReminderMinutes}분 전 알림 + 바로 시작 버튼"
-                    } else {
-                        "예정 근무 시작 전 알림"
-                    },
-                    checked = state.settings.preShiftReminderEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdatePreShiftReminder(enabled)
-                        onNotify(if (enabled) "출근 전 스마트 알림이 켜졌습니다" else "출근 전 스마트 알림이 꺼졌습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Alarm, Color(0xFF0EA5E9))
-                    }
-                )
-                if (state.settings.preShiftReminderEnabled) {
-                    val leadOptions = listOf(10, 15, 30)
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    OverlayDropdownPreference(
-                        title = "출근 알림 시간",
-                        items = leadOptions.map { "${it}분 전" },
-                        selectedIndex = leadOptions.indexOf(state.settings.preShiftReminderMinutes).coerceAtLeast(1),
-                        onSelectedIndexChange = { idx ->
-                            onUpdatePreShiftReminderMinutes(leadOptions[idx])
-                        }
-                    )
-                }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchPreference(
-                    title = "퇴근 후 기록 확정 알림",
-                    summary = "예정 퇴근 15분 후 원탭 정상 근무 확정",
-                    checked = state.settings.postShiftReminderEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdatePostShiftReminder(enabled)
-                        onNotify(if (enabled) "퇴근 후 확정 알림이 켜졌습니다" else "퇴근 후 확정 알림이 꺼졌습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Ok, Color(0xFF10B981))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                SwitchPreference(
-                    title = "월급날 입금 확인 알림",
-                    summary = "월급날 오전 10시 입금 확인 및 완료 처리",
-                    checked = state.settings.paydayReminderEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdatePaydayReminder(enabled)
-                        onNotify(if (enabled) "월급날 알림이 켜졌습니다" else "월급날 알림이 꺼졌습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.BankCards, Color(0xFFF59E0B))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "백그라운드 실행 예외",
-                    summary = if (hasBatteryExemption) "허용됨" else "미허용 · 배터리 최적화 제외 필요",
-                    onClick = {
-                        if (hasBatteryExemption) {
-                            onNotify("이미 백그라운드 항상 실행이 허용되어 있습니다")
-                        } else {
-                            BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context)
-                        }
-                    },
-                    startAction = {
-                        PreferenceStartIcon(
-                            MiuixIcons.Lock,
-                            if (hasBatteryExemption) Color(0xFF10B981) else Color(0xFFF59E0B)
-                        )
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "기본 최저시급 설정",
-                    summary = PayrollCalculator.formatWon(state.settings.defaultMinWage),
-                    onClick = { showMinWageDialog = true },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.BankCards, Color(0xFF10B981))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "단기 알바 프리셋 관리",
-                    summary = "${state.templates.size}개",
-                    onClick = { showTemplatesDialog = true },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Notes, Color(0xFF8B5CF6))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                OverlayDropdownPreference(
-                    title = "근무 스타일 (페르소나)",
-                    summary = state.settings.userPersona.subtitle,
-                    items = UserPersona.entries.map { it.label },
-                    selectedIndex = UserPersona.entries.indexOf(state.settings.userPersona).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        val chosen = UserPersona.entries[idx]
-                        onUpdateUserPersona(chosen)
-                        onNotify("근무 스타일이 '${chosen.label}'으로 변경되었습니다")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Store, Color(0xFF3482FF))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "초기 온보딩 다시 보기",
-                    summary = "근무 스타일 및 기본 설정 마법사 실행",
-                    onClick = onReopenOnboarding,
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Stopwatch, Color(0xFF06B6D4))
-                    }
-                )
             }
-        }
 
-        item {
-            SmallTitle(text = "백업 및 데이터")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ArrowPreference(
-                    title = "JSON 백업 내보내기",
-                    onClick = {
-                        val today = PayrollCalculator.formatDate(LocalDate.now()).replace("-", "")
-                        exportFileLauncher.launch("albatora-backup-$today.json")
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Backup, Color(0xFF3482FF))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "JSON 백업 가져오기",
-                    onClick = {
-                        importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                    },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Import, Color(0xFF10B981))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "클립보드 백업 · 복원",
-                    onClick = { showPasteRestoreDialog = true },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Copy, Color(0xFF06B6D4))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "SAF 자동 백업 폴더",
-                    summary = if (state.settings.autoBackupTreeUri != null) {
-                        "연결됨 · 최근 백업 보관(최대 7개)"
-                    } else {
-                        "폴더를 선택해 기기 내 안전 백업"
-                    },
-                    onClick = { backupTreeLauncher.launch(null) },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Backup, Color(0xFF8B5CF6))
-                    }
-                )
-                if (state.settings.autoBackupTreeUri != null) {
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    ArrowPreference(
-                        title = "지금 자동 백업 실행",
-                        summary = "연결된 폴더에 즉시 JSON 스냅샷 저장",
-                        onClick = {
-                            onRunAutoBackupNow().onSuccess { fileName ->
-                                onNotify("백업 완료: $fileName")
-                            }.onFailure {
-                                onNotify("자동 백업 실패: ${it.message}")
+            // Notifications & Automation
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToraSectionHeader("알림 · 자동화")
+                    ToraCard(contentPadding = PaddingValues(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Clock,
+                                tint = colors.brand,
+                                title = "상단바 실시간 수익 알림",
+                                subtitle = "근무 중 실시간 누적 금액 및 휴게/퇴근 제어",
+                                checked = state.settings.ongoingNotificationEnabled,
+                                onCheckedChange = onUpdateOngoingNotification
+                            )
+                            if (Build.VERSION.SDK_INT >= 36) {
+                                val canPromoted = LiveUpdateNotificationHelper.canPostPromoted(context)
+                                ToraDivider()
+                                SettingsArrowRow(
+                                    icon = ToraIcons.Bell,
+                                    tint = if (canPromoted) colors.success else colors.warning,
+                                    title = "Live Updates 상태바 칩",
+                                    subtitle = if (canPromoted) "상태바 칩 · Now Bar 승격 허용됨" else "시스템 설정에서 승격 허용 필요",
+                                    onClick = { LiveUpdateNotificationHelper.openPromotionSettings(context) }
+                                )
                             }
-                        },
-                        startAction = {
-                            PreferenceStartIcon(MiuixIcons.Ok, Color(0xFF10B981))
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Bell,
+                                tint = Color(0xFF4F46E5),
+                                title = "알바 중 자동 방해금지",
+                                subtitle = if (hasDndAccess) "근무 시작 시 자동 방해금지 전환" else "권한 허용 필요",
+                                checked = state.settings.autoDndEnabled && hasDndAccess,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && !hasDndAccess) {
+                                        AutoDndController.openPolicyAccessSettings(context)
+                                    } else {
+                                        onUpdateAutoDnd(enabled)
+                                    }
+                                }
+                            )
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Calendar,
+                                tint = Color(0xFF059669),
+                                title = "출근 전 스마트 알림",
+                                subtitle = "예정 근무 ${state.settings.preShiftReminderMinutes}분 전 알림",
+                                checked = state.settings.preShiftReminderEnabled,
+                                onCheckedChange = onUpdatePreShiftReminder
+                            )
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.CheckCircle,
+                                tint = Color(0xFF0891B2),
+                                title = "퇴근 후 기록 확정 알림",
+                                subtitle = "예정 퇴근 15분 뒤 원탭 정상 근무 확정",
+                                checked = state.settings.postShiftReminderEnabled,
+                                onCheckedChange = onUpdatePostShiftReminder
+                            )
+                            ToraDivider()
+                            SettingsSwitchRow(
+                                icon = ToraIcons.Wallet,
+                                tint = Color(0xFFD97706),
+                                title = "월급날 입금 확인 알림",
+                                subtitle = "월급날 오전 10시 입금 확인 안내",
+                                checked = state.settings.paydayReminderEnabled,
+                                onCheckedChange = onUpdatePaydayReminder
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.AlertTriangle,
+                                tint = if (hasBatteryExemption) colors.success else colors.warning,
+                                title = "백그라운드 실행 예외",
+                                subtitle = if (hasBatteryExemption) "허용됨" else "배터리 최적화 제외 권장",
+                                onClick = { BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context) }
+                            )
                         }
-                    )
+                    }
                 }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = "모든 데이터 초기화",
-                    summary = "테마·기본 설정은 유지됩니다",
-                    onClick = { showResetConfirm = true },
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Reset, MiuixTheme.colorScheme.error)
+            }
+
+            // Work Preferences
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToraSectionHeader("급여 · 근무 설정")
+                    ToraCard(contentPadding = PaddingValues(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingsArrowRow(
+                                icon = ToraIcons.Wallet,
+                                tint = colors.success,
+                                title = "기본 최저시급 설정",
+                                subtitle = PayrollCalculator.formatWon(state.settings.defaultMinWage),
+                                onClick = { showMinWageDialog = true }
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Store,
+                                tint = colors.brand,
+                                title = "근무 스타일 (페르소나)",
+                                subtitle = state.settings.userPersona.label,
+                                onClick = { showPersonaDialog = true }
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Play,
+                                tint = colors.textSecondary,
+                                title = "초기 온보딩 다시 보기",
+                                subtitle = "근무 스타일 설정 마법사 열기",
+                                onClick = onReopenOnboarding
+                            )
+                        }
                     }
-                )
+                }
+            }
+
+            // ACID SQLite Data & 7-Slot Local Snapshots
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToraSectionHeader("데이터 · SQLite 로컬 스냅샷")
+                    ToraCard(contentPadding = PaddingValues(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingsArrowRow(
+                                icon = ToraIcons.Backup,
+                                tint = colors.brand,
+                                title = "자동 로컬 스냅샷 (최근 7개)",
+                                subtitle = "SQLite 트랜잭션 기반 시점 복원 · 수동 저장",
+                                onClick = {
+                                    snapshots = onListLocalSnapshots()
+                                    showSnapshotDialog = true
+                                }
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Download,
+                                tint = colors.success,
+                                title = "JSON 백업 내보내기",
+                                subtitle = "전체 데이터를 JSON 파일로 저장",
+                                onClick = {
+                                    val today = PayrollCalculator.formatDate(LocalDate.now()).replace("-", "")
+                                    exportFileLauncher.launch("albatora-backup-$today.json")
+                                }
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Paste,
+                                tint = Color(0xFF0891B2),
+                                title = "JSON 백업 가져오기",
+                                subtitle = "병합 또는 덮어쓰기 복원 선택",
+                                onClick = {
+                                    importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                }
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Archive,
+                                tint = Color(0xFF7C3AED),
+                                title = "SAF 자동 백업 폴더",
+                                subtitle = if (state.settings.autoBackupTreeUri != null) "연결됨 (최대 7개 회전 보관)" else "폴더 선택하여 안전 보관",
+                                onClick = { backupTreeLauncher.launch(null) }
+                            )
+                            if (state.settings.autoBackupTreeUri != null) {
+                                ToraDivider()
+                                SettingsArrowRow(
+                                    icon = ToraIcons.CheckCircle,
+                                    tint = colors.success,
+                                    title = "지금 SAF 백업 실행",
+                                    subtitle = "연결된 폴더에 즉시 저장",
+                                    onClick = {
+                                        onRunAutoBackupNow()
+                                            .onSuccess { onNotify("백업 완료: $it") }
+                                            .onFailure { onNotify("백업 실패") }
+                                    }
+                                )
+                            }
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.Trash,
+                                tint = colors.danger,
+                                title = "모든 데이터 초기화",
+                                subtitle = "초기화 직전 자동 스냅샷이 저장됩니다",
+                                onClick = { showResetConfirm = true }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // App Info & Open-Source Licenses
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToraSectionHeader("앱 정보 · 라이선스")
+                    ToraCard(contentPadding = PaddingValues(16.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingsArrowRow(
+                                icon = ToraIcons.Download,
+                                tint = colors.brand,
+                                title = "앱 업데이트 확인",
+                                subtitle = updateUiState.lastStatusNote ?: "현재 버전 v${BuildConfig.VERSION_NAME}",
+                                onClick = onCheckForUpdate
+                            )
+                            ToraDivider()
+                            SettingsArrowRow(
+                                icon = ToraIcons.License,
+                                tint = colors.textSecondary,
+                                title = "오픈소스 라이선스",
+                                subtitle = "Solar Icons · Wanted Sans · ZXing · Jetpack Compose",
+                                onClick = { showLicenseDialog = true }
+                            )
+                        }
+                    }
+                }
             }
         }
-
-        item {
-            SmallTitle(text = "앱 정보 및 업데이트")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ArrowPreference(
-                    title = "앱 업데이트 확인",
-                    summary = when {
-                        updateUiState.isChecking -> "확인 중"
-                        !updateUiState.lastStatusNote.isNullOrBlank() -> "v${BuildConfig.VERSION_NAME} · ${updateUiState.lastStatusNote}"
-                        else -> "v${BuildConfig.VERSION_NAME}"
-                    },
-                    onClick = onCheckForUpdate,
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Store, Color(0xFF3B82F6))
-                    }
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                BasicComponent(
-                    title = "AlbaTora",
-                    summary = "v${BuildConfig.VERSION_NAME}",
-                    startAction = {
-                        PreferenceStartIcon(MiuixIcons.Info, Color(0xFF64748B))
-                    }
-                )
-            }
-        }
-    }
     }
 
-    MiuixColorPickerDialog(
-        show = showAppColorDialog,
-        title = "커스텀 테마 포인트 색상 선택",
-        initialColorHex = state.settings.customKeyColorHex ?: 0xFF3482FF,
-        onDismiss = { showAppColorDialog = false },
-        onConfirm = { chosenHex ->
-            onUpdateCustomKeyColor(chosenHex)
-            onNotify("커스텀 포인트 색상이 ${formatRgbHex(chosenHex)}로 적용되었습니다.")
-        }
-    )
-
-    if (showDndPermissionDialog) {
-        ConfirmActionDialog(
-            show = true,
-            title = "방해금지 권한 필요",
-            summary = "알바 중 자동 방해금지(무음) 기능을 사용하려면 시스템 설정에서 알바토라의 '방해 금지 권한'을 허용해 주세요.",
-            confirmText = "설정으로 이동",
-            onDismiss = { showDndPermissionDialog = false },
-            onConfirm = {
-                pendingDndAutoEnable = true
-                showDndPermissionDialog = false
-                AutoDndController.openPolicyAccessSettings(context)
-            }
-        )
-    }
-
-    // Default minimum wage editor
-    var wageText by remember(showMinWageDialog, state.settings.defaultMinWage) {
-        mutableStateOf(state.settings.defaultMinWage.toString())
-    }
-    OverlayDialog(
-        show = showMinWageDialog,
-        title = "기본 최저시급 설정",
-        summary = "2026년 대한민국 법정 최저시급은 10,320원입니다.",
-        onDismissRequest = { showMinWageDialog = false }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val parsedWage = wageText.toLongOrNull() ?: 0L
-            TextField(
+    // Min Wage Dialog
+    if (showMinWageDialog) {
+        var wageText by remember { mutableStateOf(state.settings.defaultMinWage.toString()) }
+        ToraDialog(show = true, title = "기본 최저시급 설정", onDismiss = { showMinWageDialog = false }) {
+            ToraTextField(
                 value = wageText,
-                onValueChange = { wageText = it.filter(Char::isDigit) },
-                label = "시급${if (parsedWage > 0L) " · ${PayrollCalculator.formatWon(parsedWage)}" else " (원)"}",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                onValueChange = { wageText = it.filter(Char::isDigit).take(7) },
+                placeholder = "10320",
+                label = "시급 (원)",
+                useTnum = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item {
-                    SquirclePillBadge(
-                        text = "2026 최저 (10,320원)",
-                        backgroundColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        contentColor = MiuixTheme.colorScheme.primary,
-                        onClick = { wageText = DEFAULT_2026_MIN_WAGE.toString() }
-                    )
-                }
-                item {
-                    SquirclePillBadge(
-                        text = "+100원",
-                        backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
-                        contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
-                        onClick = { wageText = ((wageText.toLongOrNull() ?: DEFAULT_2026_MIN_WAGE) + 100L).toString() }
-                    )
-                }
-                item {
-                    SquirclePillBadge(
-                        text = "+500원",
-                        backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
-                        contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
-                        onClick = { wageText = ((wageText.toLongOrNull() ?: DEFAULT_2026_MIN_WAGE) + 500L).toString() }
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(text = "취소", onClick = { showMinWageDialog = false }, modifier = Modifier.weight(1f))
-                TextButton(
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToraButton("취소", { showMinWageDialog = false }, style = ToraButtonStyle.SECONDARY, modifier = Modifier.weight(1f))
+                ToraButton(
                     text = "저장",
+                    modifier = Modifier.weight(1f),
                     onClick = {
-                        val w = wageText.toLongOrNull() ?: DEFAULT_2026_MIN_WAGE
-                        onUpdateDefaultMinWage(w)
+                        wageText.toLongOrNull()?.let(onUpdateDefaultMinWage)
                         showMinWageDialog = false
-                        onNotify("기본 최저시급이 ${PayrollCalculator.formatWon(w)}으로 저장되었습니다.")
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f)
+                        onNotify("기본 시급이 저장되었습니다")
+                    }
                 )
             }
         }
     }
 
-    // Saved short-term templates list & inline creator
-    var pendingDeleteTemplate by remember { mutableStateOf<ShortTermTemplate?>(null) }
-    var showAddTemplateForm by remember(showTemplatesDialog) { mutableStateOf(false) }
-    var newTplName by remember(showTemplatesDialog, showAddTemplateForm) { mutableStateOf("") }
-    var newTplAmount by remember(showTemplatesDialog, showAddTemplateForm) { mutableStateOf("140000") }
-    var newTplPayType by remember(showTemplatesDialog, showAddTemplateForm) { mutableStateOf(PayType.DAILY) }
-    OverlayDialog(
-        show = showTemplatesDialog,
-        title = "단기 알바 프리셋 관리",
-        onDismissRequest = { showTemplatesDialog = false }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.templates.isEmpty()) {
-                Text(
-                    "저장된 프리셋이 없습니다. 아래 '+ 새 프리셋'으로 추가해 보세요",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-            } else {
-                state.templates.forEach { tpl ->
+    // Persona Picker Dialog
+    if (showPersonaDialog) {
+        ToraDialog(show = true, title = "근무 스타일 선택", onDismiss = { showPersonaDialog = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                UserPersona.entries.forEach { persona ->
+                    val sel = persona == state.settings.userPersona
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) colors.brandSoft else colors.surfaceSecondary)
+                            .clickable {
+                                onUpdateUserPersona(persona)
+                                showPersonaDialog = false
+                                onNotify("${persona.label} 스타일로 변경됨")
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(tpl.name, style = MiuixTheme.textStyles.body2)
-                            Text(
-                                "${tpl.payType.label} ${PayrollCalculator.formatWon(tpl.unitAmount)} · ${tpl.taxMode.shortLabel}",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
+                            BasicText(persona.label, style = ToraTheme.typography.headline.copy(color = if (sel) colors.onBrandSoft else colors.textPrimary))
+                            BasicText(persona.subtitle, style = ToraTheme.typography.caption.copy(color = colors.textSecondary))
                         }
-                        IconButton(onClick = { pendingDeleteTemplate = tpl }) {
-                            Icon(MiuixIcons.Delete, contentDescription = "프리셋 삭제")
-                        }
+                        if (sel) ToraDuotoneIcon(ToraIcons.CheckCircle, colors.brand, size = 18.dp)
                     }
                 }
             }
+            ToraButton("닫기", { showPersonaDialog = false }, style = ToraButtonStyle.SECONDARY, modifier = Modifier.fillMaxWidth())
+        }
+    }
 
-            AnimatedVisibility(
-                visible = showAddTemplateForm,
-                enter = AlbaMotion.expandEnter(),
-                exit = AlbaMotion.shrinkExit()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HorizontalDivider()
-                    TextField(
-                        value = newTplName,
-                        onValueChange = { newTplName = it },
-                        label = "프리셋 이름 (예: 물류 상하차)",
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SquirclePillBadge(
-                            text = if (newTplPayType == PayType.DAILY) "일급 기준" else "시급 기준",
-                            backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
-                            contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
-                            onClick = {
-                                newTplPayType = if (newTplPayType == PayType.DAILY) PayType.HOURLY else PayType.DAILY
-                                if (newTplPayType == PayType.HOURLY && newTplAmount == "140000") {
-                                    newTplAmount = state.settings.defaultMinWage.toString()
-                                } else if (newTplPayType == PayType.DAILY && newTplAmount == state.settings.defaultMinWage.toString()) {
-                                    newTplAmount = "140000"
+    // Local 7-slot Snapshot Restore Dialog
+    if (showSnapshotDialog) {
+        val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA) }
+        ToraDialog(
+            show = true,
+            title = "로컬 자동 스냅샷 (최대 7개)",
+            summary = "원하는 시점을 탭하면 현재 상태를 해당 시점으로 복원합니다.",
+            onDismiss = { showSnapshotDialog = false }
+        ) {
+            if (snapshots.isEmpty()) {
+                BasicText(
+                    "저장된 스냅샷이 아직 없습니다.",
+                    style = ToraTheme.typography.bodySmall.copy(color = colors.textTertiary)
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    snapshots.forEach { snap ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceSecondary)
+                                .clickable {
+                                    showSnapshotDialog = false
+                                    onRestoreLocalSnapshot(snap.id)
                                 }
-                            }
-                        )
-                        val parsedTplAmt = newTplAmount.toLongOrNull() ?: 0L
-                        TextField(
-                            value = newTplAmount,
-                            onValueChange = { newTplAmount = it.filter(Char::isDigit) },
-                            label = "금액${if (parsedTplAmt > 0L) " · ${PayrollCalculator.formatWon(parsedTplAmt)}" else " (원)"}",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    TextButton(
-                        text = "새 프리셋 저장",
-                        onClick = {
-                            val clean = newTplName.trim()
-                            val amt = newTplAmount.toLongOrNull() ?: 0L
-                            if (clean.isEmpty() || amt <= 0L) {
-                                onNotify("프리셋 이름과 금액을 입력해 주세요.")
-                                return@TextButton
-                            }
-                            onUpsertTemplate(
-                                ShortTermTemplate(
-                                    id = UUID.randomUUID().toString(),
-                                    name = clean,
-                                    emoji = "timer",
-                                    colorHex = JobAccentPalette.random().second,
-                                    startMinute = 9 * 60,
-                                    endMinute = 18 * 60,
-                                    payType = newTplPayType,
-                                    unitAmount = amt,
-                                    breakMinutes = 60,
-                                    breakPayType = BreakPayType.UNPAID,
-                                    taxMode = TaxMode.DAILY_WORKER
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                BasicText(snap.reason, style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary))
+                                BasicText(
+                                    "${fmt.format(Date(snap.createdAtMillis))} · 알바 ${snap.jobCount} / 기록 ${snap.recordCount}",
+                                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
                                 )
-                            )
-                            showAddTemplateForm = false
-                            onNotify("'$clean' 프리셋을 추가했습니다.")
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                            }
+                            ToraBadge("복원", colors.brandSoft, colors.onBrandSoft)
+                        }
+                    }
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
-                    text = if (showAddTemplateForm) "입력 닫기" else "+ 새 프리셋",
-                    onClick = { showAddTemplateForm = !showAddTemplateForm },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "닫기",
-                    onClick = { showTemplatesDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-
-    val tplToDelete = pendingDeleteTemplate
-    if (tplToDelete != null) {
-        ConfirmActionDialog(
-            show = true,
-            title = "프리셋 삭제",
-            summary = "'${tplToDelete.name}' 프리셋을 삭제할까요?",
-            confirmText = "삭제",
-            isDestructive = true,
-            onDismiss = { pendingDeleteTemplate = null },
-            onConfirm = {
-                onDeleteTemplate(tplToDelete.id)
-                pendingDeleteTemplate = null
-            }
-        )
-    }
-
-    // Clipboard JSON export/restore
-    var pasteJson by remember(showPasteRestoreDialog) { mutableStateOf("") }
-    OverlayDialog(
-        show = showPasteRestoreDialog,
-        title = "클립보드 JSON 백업 / 복원",
-        onDismissRequest = { showPasteRestoreDialog = false }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(
-                text = "현재 데이터 JSON 클립보드로 복사",
-                onClick = {
-                    clipboardManager.setText(AnnotatedString(onExportJson()))
-                    onNotify("백업 JSON을 클립보드에 복사했습니다.")
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            HorizontalDivider()
-            TextField(
-                value = pasteJson,
-                onValueChange = { pasteJson = it },
-                label = "복원할 JSON 텍스트 붙여넣기",
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(text = "취소", onClick = { showPasteRestoreDialog = false }, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = "복원 실행",
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToraButton(
+                    text = "지금 저장",
+                    style = ToraButtonStyle.PRIMARY,
+                    modifier = Modifier.weight(1f),
                     onClick = {
-                        onPreviewBackupJson(pasteJson).onSuccess { parsed ->
-                            showPasteRestoreDialog = false
-                            pendingImportBackup = pasteJson to parsed
-                        }.onFailure {
-                            onNotify("유효한 JSON 형식이 아닙니다.")
-                        }
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f)
+                        onCreateLocalSnapshot()
+                        snapshots = onListLocalSnapshots()
+                    }
                 )
+                ToraButton("닫기", { showSnapshotDialog = false }, style = ToraButtonStyle.SECONDARY, modifier = Modifier.weight(1f))
             }
         }
     }
 
-    val importPair = pendingImportBackup
-    if (importPair != null) {
-        val (rawJsonToRestore, preview) = importPair
-        OverlayDialog(
+    // Open-Source License Dialog (Required: Solar Icons CC BY 4.0 & Wanted Sans SIL OFL 1.1)
+    if (showLicenseDialog) {
+        ToraDialog(
             show = true,
-            title = "백업 데이터 복원 방식 선택",
-            summary = "백업 내용:\n" +
-                "• 정규/고정 알바 ${preview.jobs.size}개\n" +
-                "• 근무 기록 ${preview.records.size}건\n" +
-                "• 단기 프리셋 ${preview.templates.size}개\n" +
-                "• 목표 ${preview.wishlistGoals.size}개",
-            onDismissRequest = { pendingImportBackup = null }
+            title = "오픈소스 라이선스",
+            summary = "알바토라 v${BuildConfig.VERSION_NAME} (ToraDS 2.0)에 사용된 오픈소스입니다.",
+            onDismiss = { showLicenseDialog = false }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    text = "현재 데이터와 병합 (유실 없이 추가)",
-                    onClick = {
-                        pendingImportBackup = null
-                        onMergeJson(rawJsonToRestore).onSuccess {
-                            onNotify("백업 데이터를 현재 데이터와 병합했습니다.")
-                        }.onFailure {
-                            onNotify("백업 병합 중 오류가 발생했습니다.")
-                        }
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(
-                    text = "덮어쓰고 전체 복원",
-                    onClick = {
-                        pendingImportBackup = null
-                        onImportJson(rawJsonToRestore).onSuccess {
-                            onNotify("백업 데이터를 복원했습니다.")
-                        }.onFailure {
-                            onNotify("백업 복원 중 오류가 발생했습니다.")
-                        }
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        textColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(
-                    text = "취소",
-                    onClick = { pendingImportBackup = null },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                LicenseRow("Solar Icons (Bold Duotone)", "CC BY 4.0 · 2-layer duotone iconography design inspiration")
+                LicenseRow("Wanted Sans", "SIL Open Font License 1.1 · Copyright (c) Wanted Lab")
+                LicenseRow("ZXing Core", "Apache License 2.0 · QR code matrix encoder")
+                LicenseRow("Jetpack Compose Foundation", "Apache License 2.0 · Android Open Source Project")
             }
+            ToraButton("닫기", { showLicenseDialog = false }, style = ToraButtonStyle.SECONDARY, modifier = Modifier.fillMaxWidth())
         }
     }
 
-    ConfirmActionDialog(
+    // Backup Merge / Replace Dialog
+    val importPair = pendingImportBackup
+    if (importPair != null) {
+        val (rawJson, preview) = importPair
+        ToraDialog(
+            show = true,
+            title = "백업 복원 방식 선택",
+            summary = "알바 ${preview.jobs.size}개 · 기록 ${preview.records.size}건 · 프리셋 ${preview.templates.size}개",
+            onDismiss = { pendingImportBackup = null }
+        ) {
+            ToraButton(
+                text = "현재 데이터와 병합 (권장)",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    pendingImportBackup = null
+                    onMergeJson(rawJson)
+                        .onSuccess { onNotify("백업을 병합 복원했습니다") }
+                        .onFailure { onNotify("병합 복원 실패") }
+                }
+            )
+            ToraButton(
+                text = "덮어쓰고 전체 복원",
+                style = ToraButtonStyle.DESTRUCTIVE,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    pendingImportBackup = null
+                    onImportJson(rawJson)
+                        .onSuccess { onNotify("백업을 덮어쓰기 복원했습니다") }
+                        .onFailure { onNotify("복원 실패") }
+                }
+            )
+            ToraButton("취소", { pendingImportBackup = null }, style = ToraButtonStyle.SECONDARY, modifier = Modifier.fillMaxWidth())
+        }
+    }
+
+    // Reset Confirm
+    ToraConfirmDialog(
         show = showResetConfirm,
         title = "전체 데이터 초기화",
-        summary = "모든 알바와 근무 기록, 프리셋, 목표 금액이 영구 삭제됩니다. 계속할까요?",
+        summary = "모든 알바·근무 기록·프리셋·목표가 삭제됩니다. 초기화 직전 상태는 로컬 스냅샷에 자동 백업됩니다.",
         confirmText = "초기화",
         isDestructive = true,
         onDismiss = { showResetConfirm = false },
         onConfirm = {
             onResetAllData()
             showResetConfirm = false
-            onNotify("모든 데이터가 초기화되었습니다.")
+            onNotify("모든 데이터가 초기화되었습니다")
         }
     )
 }
 
 @Composable
-private fun PreferenceStartIcon(
-    icon: ImageVector,
-    accentColor: Color
+private fun SettingsSwitchRow(
+    icon: ToraIconSpec,
+    tint: Color,
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-    MiuixGlassIcon(
-        icon = icon,
-        contentDescription = null,
-        accentColor = accentColor,
-        modifier = Modifier.padding(end = 6.dp),
-        size = 38.dp,
-        iconSize = 18.dp,
-        cornerRadius = 11.dp
-    )
+    val colors = ToraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            ToraDuotoneIcon(icon, tint, size = 18.dp)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(title, style = ToraTheme.typography.headline.copy(color = colors.textPrimary))
+            if (!subtitle.isNullOrBlank()) {
+                BasicText(subtitle, style = ToraTheme.typography.caption.copy(color = colors.textSecondary))
+            }
+        }
+        ToraSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SettingsArrowRow(
+    icon: ToraIconSpec,
+    tint: Color,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit
+) {
+    val colors = ToraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            ToraDuotoneIcon(icon, tint, size = 18.dp)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(title, style = ToraTheme.typography.headline.copy(color = colors.textPrimary))
+            if (!subtitle.isNullOrBlank()) {
+                BasicText(subtitle, style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum())
+            }
+        }
+        ToraDuotoneIcon(ToraIcons.ChevronRight, colors.textTertiary, size = 18.dp)
+    }
+}
+
+@Composable
+private fun LicenseRow(title: String, detail: String) {
+    val colors = ToraTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surfaceSecondary)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        BasicText(title, style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold))
+        BasicText(detail, style = ToraTheme.typography.caption.copy(color = colors.textSecondary))
+    }
 }

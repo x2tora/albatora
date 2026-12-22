@@ -1,58 +1,72 @@
 package com.albatora.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.PayrollCalculator
-import com.albatora.app.model.*
-import com.albatora.app.ui.components.ConfirmActionDialog
-import com.albatora.app.ui.components.EmojiAndColorIdentityRow
-import com.albatora.app.ui.components.MiuixDatePickerDialog
-import com.albatora.app.ui.components.MiuixBottomEdgeBlur
-import com.albatora.app.ui.components.MiuixFloatingScrollTopBar
-import com.albatora.app.ui.components.MiuixTopBarActionDivider
-import com.albatora.app.ui.components.MiuixTimePickerDialog
-import com.albatora.app.ui.components.SquirclePillBadge
-import com.albatora.app.ui.theme.AlbaIconCatalog
-import com.albatora.app.ui.theme.AlbaMotion
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AddCircle
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Timer
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.albatora.app.model.AllowanceSettings
+import com.albatora.app.model.BreakPayType
+import com.albatora.app.model.FeeType
+import com.albatora.app.model.JobKind
+import com.albatora.app.model.PayType
+import com.albatora.app.model.PaymentStatus
+import com.albatora.app.model.ShiftStatus
+import com.albatora.app.model.ShortTermTemplate
+import com.albatora.app.model.TaxMode
+import com.albatora.app.model.UserPersona
+import com.albatora.app.model.WorkRecord
+import com.albatora.app.ui.ds.CollapsingTopBar
+import com.albatora.app.ui.ds.OdometerText
+import com.albatora.app.ui.ds.ToraButton
+import com.albatora.app.ui.ds.ToraButtonStyle
+import com.albatora.app.ui.ds.ToraCard
+import com.albatora.app.ui.ds.ToraChip
+import com.albatora.app.ui.ds.ToraColorPickerDialog
+import com.albatora.app.ui.ds.ToraConfirmDialog
+import com.albatora.app.ui.ds.ToraDatePickerDialog
+import com.albatora.app.ui.ds.ToraDivider
+import com.albatora.app.ui.ds.ToraDuotoneIcon
+import com.albatora.app.ui.ds.ToraIconButton
+import com.albatora.app.ui.ds.ToraIcons
+import com.albatora.app.ui.ds.ToraSegmentedControl
+import com.albatora.app.ui.ds.ToraSwitch
+import com.albatora.app.ui.ds.ToraTextField
+import com.albatora.app.ui.ds.ToraTheme
+import com.albatora.app.ui.ds.ToraTimePickerDialog
+import com.albatora.app.ui.ds.elasticOverscroll
+import com.albatora.app.ui.ds.tnum
 import java.time.LocalDate
 import java.util.UUID
-import kotlinx.coroutines.launch
 
 @Composable
 fun QuickAddShortTermScreen(
@@ -66,366 +80,150 @@ fun QuickAddShortTermScreen(
     onDelete: ((String) -> Unit)? = null,
     onNotify: (String) -> Unit = {}
 ) {
+    val colors = ToraTheme.colors
     val isEditing = existingRecord != null
-    val fallbackDate = remember { LocalDate.now() }
 
     var title by remember { mutableStateOf(existingRecord?.title ?: "") }
-    var emoji by remember { mutableStateOf(existingRecord?.emoji ?: "") }
-    var colorHex by remember { mutableLongStateOf(existingRecord?.colorHex ?: 0xFF10B981) }
-    var dateIso by remember {
-        mutableStateOf(
-            existingRecord?.date ?: initialDateIso ?: PayrollCalculator.formatDate(fallbackDate)
-        )
-    }
+    var iconKey by remember { mutableStateOf(existingRecord?.emoji?.ifBlank { "store" } ?: "store") }
+    var colorHex by remember { mutableLongStateOf(existingRecord?.colorHex ?: 0xFF059669L) }
+    var dateIso by remember { mutableStateOf(existingRecord?.date ?: initialDateIso ?: PayrollCalculator.formatDate(LocalDate.now())) }
     var startMin by remember { mutableIntStateOf(existingRecord?.startMinute ?: 9 * 60) }
     var endMin by remember { mutableIntStateOf(existingRecord?.endMinute ?: 18 * 60) }
     var payType by remember {
         mutableStateOf(
-            existingRecord?.payType
-                ?: if (userPersona == UserPersona.REGULAR_FOCUSED) PayType.HOURLY else PayType.DAILY
+            existingRecord?.payType ?: if (userPersona == UserPersona.REGULAR_FOCUSED) PayType.HOURLY else PayType.DAILY
         )
     }
     var unitAmountText by remember {
         mutableStateOf(
             existingRecord?.unitAmount?.toString()
-                ?: if (payType == PayType.HOURLY) defaultMinWage.toString() else "140000"
+                ?: if (payType == PayType.HOURLY) defaultMinWage.toString() else "130000"
         )
     }
-
-    val rawDur = PayrollCalculator.rawDurationMinutes(startMin, endMin)
-    var autoRecBreak by remember { mutableStateOf(existingRecord == null) }
     var breakMinText by remember {
-        mutableStateOf(
-            (existingRecord?.breakMinutes ?: PayrollCalculator.recommendedBreakMinutes(rawDur)).toString()
-        )
+        val rawDur = PayrollCalculator.rawDurationMinutes(startMin, endMin)
+        mutableStateOf((existingRecord?.breakMinutes ?: PayrollCalculator.recommendedBreakMinutes(rawDur)).toString())
     }
     var breakPayType by remember { mutableStateOf(existingRecord?.breakPayType ?: BreakPayType.UNPAID) }
-
-    // Expenses and agency fee
-    var transportText by remember { mutableStateOf((existingRecord?.transportExpense ?: 0L).toString()) }
-    var mealText by remember { mutableStateOf((existingRecord?.mealExpense ?: 0L).toString()) }
-    var siteBonusText by remember { mutableStateOf((existingRecord?.siteBonus ?: 0L).toString()) }
-    var agencyFeeText by remember { mutableStateOf(if ((existingRecord?.agencyFeeValue ?: 0.0) > 0.0) existingRecord!!.agencyFeeValue.toString() else "") }
-    var agencyFeeType by remember { mutableStateOf(existingRecord?.agencyFeeType ?: FeeType.PERCENT) }
-
-    // Daily-worker tax
-    var taxMode by remember { mutableStateOf(existingRecord?.taxMode ?: TaxMode.DAILY_WORKER) }
-    var customTaxText by remember { mutableStateOf((existingRecord?.customTaxRatePercent ?: 3.3).toString()) }
-    var includeLocalTax by remember { mutableStateOf(existingRecord?.dailyWorkerIncludeLocalTax ?: true) }
-
-    // Payment status
+    var status by remember { mutableStateOf(existingRecord?.status ?: ShiftStatus.NORMAL) }
     var paymentStatus by remember { mutableStateOf(existingRecord?.paymentStatus ?: PaymentStatus.UNPAID) }
-
-    // Optional allowances
+    var isPinned by remember { mutableStateOf(existingRecord?.isPinned ?: false) }
+    var tagsText by remember { mutableStateOf(existingRecord?.tags?.joinToString(" ") { "#$it" } ?: "") }
+    var memo by remember { mutableStateOf(existingRecord?.memo ?: "") }
+    var transportText by remember { mutableStateOf(existingRecord?.transportExpense?.takeIf { it > 0 }?.toString() ?: "") }
+    var mealText by remember { mutableStateOf(existingRecord?.mealExpense?.takeIf { it > 0 }?.toString() ?: "") }
+    var siteBonusText by remember { mutableStateOf(existingRecord?.siteBonus?.takeIf { it > 0 }?.toString() ?: "") }
+    var extraDeductionText by remember { mutableStateOf(existingRecord?.extraDeduction?.takeIf { it > 0 }?.toString() ?: "") }
+    var taxMode by remember { mutableStateOf(existingRecord?.taxMode ?: TaxMode.DAILY_WORKER) }
     var nightEnabled by remember { mutableStateOf(existingRecord?.allowance?.nightAllowanceEnabled ?: false) }
     var overtimeEnabled by remember { mutableStateOf(existingRecord?.allowance?.overtimeAllowanceEnabled ?: false) }
     var holidayEnabled by remember { mutableStateOf(existingRecord?.allowance?.holidayAllowanceEnabled ?: false) }
-
     var saveAsTemplate by remember { mutableStateOf(false) }
-    var memo by remember { mutableStateOf(existingRecord?.memo ?: "") }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var pickTimeMode by remember { mutableStateOf<String?>(null) }
+    var showColorPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showDiscardConfirm by remember { mutableStateOf(false) }
-    var pendingEditSave by remember { mutableStateOf<Pair<WorkRecord, ShortTermTemplate?>?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val initialSignature = remember(existingRecord?.id, initialDateIso) {
-        val initDate = existingRecord?.date ?: initialDateIso ?: PayrollCalculator.formatDate(fallbackDate)
-        val initPayType = existingRecord?.payType ?: PayType.DAILY
-        val initUnitAmt = existingRecord?.unitAmount?.toString()
-            ?: if (initPayType == PayType.HOURLY) defaultMinWage.toString() else "140000"
-        val initRawDur = PayrollCalculator.rawDurationMinutes(
-            existingRecord?.startMinute ?: 9 * 60,
-            existingRecord?.endMinute ?: 18 * 60
-        )
-        listOf(
-            existingRecord?.title ?: "",
-            existingRecord?.emoji ?: "",
-            (existingRecord?.colorHex ?: 0xFF10B981).toString(),
-            initDate,
-            (existingRecord?.startMinute ?: 9 * 60).toString(),
-            (existingRecord?.endMinute ?: 18 * 60).toString(),
-            initPayType.name,
-            initUnitAmt,
-            (existingRecord == null).toString(),
-            (existingRecord?.breakMinutes ?: PayrollCalculator.recommendedBreakMinutes(initRawDur)).toString(),
-            (existingRecord?.breakPayType ?: BreakPayType.UNPAID).name,
-            (existingRecord?.transportExpense ?: 0L).toString(),
-            (existingRecord?.mealExpense ?: 0L).toString(),
-            (existingRecord?.siteBonus ?: 0L).toString(),
-            if ((existingRecord?.agencyFeeValue ?: 0.0) > 0.0) existingRecord!!.agencyFeeValue.toString() else "",
-            (existingRecord?.agencyFeeType ?: FeeType.PERCENT).name,
-            (existingRecord?.taxMode ?: TaxMode.DAILY_WORKER).name,
-            (existingRecord?.customTaxRatePercent ?: 3.3).toString(),
-            (existingRecord?.dailyWorkerIncludeLocalTax ?: true).toString(),
-            (existingRecord?.paymentStatus ?: PaymentStatus.UNPAID).name,
-            (existingRecord?.allowance?.nightAllowanceEnabled ?: false).toString(),
-            (existingRecord?.allowance?.overtimeAllowanceEnabled ?: false).toString(),
-            (existingRecord?.allowance?.holidayAllowanceEnabled ?: false).toString(),
-            "false",
-            existingRecord?.memo ?: ""
-        ).joinToString("|")
-    }
-    val currentSignature = listOf(
-        title, emoji, colorHex.toString(), dateIso, startMin.toString(), endMin.toString(),
-        payType.name, unitAmountText, autoRecBreak.toString(), breakMinText, breakPayType.name,
-        transportText, mealText, siteBonusText, agencyFeeText, agencyFeeType.name,
-        taxMode.name, customTaxText, includeLocalTax.toString(), paymentStatus.name,
-        nightEnabled.toString(), overtimeEnabled.toString(), holidayEnabled.toString(),
-        saveAsTemplate.toString(), memo
-    ).joinToString("|")
-    val isDirty = currentSignature != initialSignature
-
-    BackHandler(enabled = isDirty) {
-        showDiscardConfirm = true
-    }
-
-    val handleBackAttempt: () -> Unit = {
-        if (isDirty) showDiscardConfirm = true else onBack()
-    }
-
-    val effectiveBreakMins = if (autoRecBreak) PayrollCalculator.recommendedBreakMinutes(rawDur) else (breakMinText.toIntOrNull() ?: 0)
-
-    val previewRecord = WorkRecord(
-        id = "preview",
-        title = title.ifBlank { "단기 근무" },
-        emoji = emoji,
-        kind = JobKind.SHORT_TERM,
+    val draftRecord = WorkRecord(
+        id = existingRecord?.id ?: "rec_${UUID.randomUUID()}",
+        jobId = existingRecord?.jobId,
+        title = title.trim().ifBlank { "단기 근무" },
+        emoji = iconKey,
+        kind = existingRecord?.kind ?: JobKind.SHORT_TERM,
         colorHex = colorHex,
         date = dateIso,
         startMinute = startMin,
         endMinute = endMin,
+        status = status,
         payType = payType,
-        unitAmount = unitAmountText.toLongOrNull() ?: 0L,
-        breakMinutes = effectiveBreakMins,
+        unitAmount = unitAmountText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        breakMinutes = breakMinText.toIntOrNull()?.coerceAtLeast(0) ?: 0,
         breakPayType = breakPayType,
-        transportExpense = transportText.toLongOrNull() ?: 0L,
-        mealExpense = mealText.toLongOrNull() ?: 0L,
-        siteBonus = siteBonusText.toLongOrNull() ?: 0L,
-        agencyFeeValue = agencyFeeText.toDoubleOrNull() ?: 0.0,
-        agencyFeeType = agencyFeeType,
+        transportExpense = transportText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        mealExpense = mealText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        siteBonus = siteBonusText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        extraDeduction = extraDeductionText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        agencyFeeValue = existingRecord?.agencyFeeValue ?: 0.0,
+        agencyFeeType = existingRecord?.agencyFeeType ?: FeeType.PERCENT,
         taxMode = taxMode,
-        customTaxRatePercent = customTaxText.toDoubleOrNull() ?: 0.0,
-        dailyWorkerIncludeLocalTax = includeLocalTax,
-        allowance = AllowanceSettings(
-            nightAllowanceEnabled = nightEnabled,
-            overtimeAllowanceEnabled = overtimeEnabled,
-            holidayAllowanceEnabled = holidayEnabled
-        ),
-        paymentStatus = paymentStatus
+        allowance = AllowanceSettings(nightEnabled, overtimeEnabled, holidayEnabled),
+        paymentStatus = paymentStatus,
+        isScheduledOverride = existingRecord?.isScheduledOverride ?: true,
+        isPinned = isPinned,
+        tags = tagsText.split(Regex("""[\s,]+""")).map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct(),
+        memo = memo.trim()
     )
-    val preview = PayrollCalculator.calculateShiftFinancials(previewRecord)
-    val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
-    val surfaceBg = MiuixTheme.colorScheme.surface
-    val barBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceBg)
-        drawContent()
-    }
+    val preview = PayrollCalculator.calculateShiftFinancials(draftRecord)
 
-    fun handleSubmit() {
-        val cleanTitle = title.trim()
-        val unitAmt = unitAmountText.toLongOrNull() ?: 0L
-        if (cleanTitle.isEmpty()) {
-            val msg = "일자리 이름(예: 물류센터, 행사 스태프)을 입력해 주세요."
-            errorMsg = msg
-            onNotify(msg)
-            coroutineScope.launch { listState.animateScrollToItem(0) }
-            return
-        }
-        if (unitAmt <= 0L) {
-            val msg = "급여 금액을 입력해 주세요."
-            errorMsg = msg
-            onNotify(msg)
-            coroutineScope.launch { listState.animateScrollToItem(0) }
-            return
-        }
-        errorMsg = null
-        val finalRecord = WorkRecord(
-            id = existingRecord?.id ?: UUID.randomUUID().toString(),
-            jobId = existingRecord?.jobId,
-            title = cleanTitle,
-            emoji = emoji,
-            kind = existingRecord?.kind ?: JobKind.SHORT_TERM,
-            colorHex = colorHex,
-            date = dateIso,
-            startMinute = startMin,
-            endMinute = endMin,
-            status = existingRecord?.status ?: ShiftStatus.NORMAL,
-            payType = payType,
-            unitAmount = unitAmt,
-            breakMinutes = effectiveBreakMins,
-            breakPayType = breakPayType,
-            transportExpense = transportText.toLongOrNull() ?: 0L,
-            mealExpense = mealText.toLongOrNull() ?: 0L,
-            siteBonus = siteBonusText.toLongOrNull() ?: 0L,
-            agencyFeeValue = agencyFeeText.toDoubleOrNull() ?: 0.0,
-            agencyFeeType = agencyFeeType,
-            taxMode = taxMode,
-            customTaxRatePercent = customTaxText.toDoubleOrNull() ?: 0.0,
-            dailyWorkerIncludeLocalTax = includeLocalTax,
-            allowance = AllowanceSettings(
-                nightAllowanceEnabled = nightEnabled,
-                overtimeAllowanceEnabled = overtimeEnabled,
-                holidayAllowanceEnabled = holidayEnabled
-            ),
-            paymentStatus = paymentStatus,
-            paidAtDate = if (paymentStatus == PaymentStatus.PAID) dateIso else null,
-            memo = memo.trim(),
-            createdAtMillis = existingRecord?.createdAtMillis ?: System.currentTimeMillis()
-        )
-        val templateToSave = if (saveAsTemplate) {
-            ShortTermTemplate(
-                id = UUID.randomUUID().toString(),
-                name = cleanTitle,
-                emoji = emoji,
-                colorHex = colorHex,
-                startMinute = startMin,
-                endMinute = endMin,
-                payType = payType,
-                unitAmount = unitAmt,
-                breakMinutes = effectiveBreakMins,
-                breakPayType = breakPayType,
-                transportExpense = transportText.toLongOrNull() ?: 0L,
-                mealExpense = mealText.toLongOrNull() ?: 0L,
-                siteBonus = siteBonusText.toLongOrNull() ?: 0L,
-                agencyFeeValue = agencyFeeText.toDoubleOrNull() ?: 0.0,
-                agencyFeeType = agencyFeeType,
-                taxMode = taxMode,
-                customTaxRatePercent = customTaxText.toDoubleOrNull() ?: 0.0,
-                dailyWorkerIncludeLocalTax = includeLocalTax,
-                allowance = AllowanceSettings(
-                    nightAllowanceEnabled = nightEnabled,
-                    overtimeAllowanceEnabled = overtimeEnabled,
-                    holidayAllowanceEnabled = holidayEnabled
-                ),
-                memo = memo.trim()
-            )
-        } else null
-        if (isEditing) {
-            pendingEditSave = finalRecord to templateToSave
-        } else {
-            onSave(finalRecord, templateToSave)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            MiuixFloatingScrollTopBar(
-                title = if (isEditing) "근무 내역 수정" else "단기 근무 등록",
-                scrollBehavior = scrollBehavior,
-                backdrop = barBackdrop,
-                maxContentWidth = 620.dp,
-                navigationIcon = {
-                    IconButton(
-                        onClick = handleBackAttempt,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(MiuixIcons.Back, contentDescription = "뒤로가기")
-                    }
-                },
-                actions = {
-                    if (isEditing && onDelete != null) {
-                        IconButton(
-                            onClick = { showDeleteConfirm = true },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                MiuixIcons.Delete,
-                                contentDescription = "삭제",
-                                tint = MiuixTheme.colorScheme.error
-                            )
-                        }
-                        MiuixTopBarActionDivider()
-                    }
-                    IconButton(
-                        onClick = ::handleSubmit,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            MiuixIcons.Ok,
-                            contentDescription = "저장",
-                            tint = MiuixTheme.colorScheme.primary
-                        )
-                    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        CollapsingTopBar(
+            title = if (isEditing) "근무 기록 수정" else "단기 근무 등록",
+            collapseFraction = 1f,
+            navigationIcon = {
+                ToraIconButton(ToraIcons.Back, "뒤로", onBack, size = 44.dp)
+            },
+            actions = {
+                if (isEditing && onDelete != null) {
+                    ToraIconButton(ToraIcons.Trash, "삭제", { showDeleteConfirm = true }, tint = colors.danger, size = 44.dp)
                 }
-            )
-        }
-    ) { paddingValues ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val sidePad = ((maxWidth - 620.dp) / 2f).coerceAtLeast(16.dp)
-            LazyColumn(
-            state = listState,
+            }
+        )
+
+        LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(barBackdrop)
-                .background(surfaceBg)
-                .imePadding()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = sidePad,
-                end = sidePad,
-                top = paddingValues.calculateTopPadding() + 12.dp,
-                bottom = paddingValues.calculateBottomPadding() + 24.dp
-            ),
+                .weight(1f)
+                .fillMaxWidth()
+                .elasticOverscroll(),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "error_banner") {
-                var stickyErrorMsg by remember { mutableStateOf("") }
-                errorMsg?.let { stickyErrorMsg = it }
-                AnimatedVisibility(
-                    visible = errorMsg != null,
-                    enter = AlbaMotion.expandEnter(),
-                    exit = AlbaMotion.shrinkExit()
+            // Live net pay preview
+            item {
+                ToraCard(
+                    backgroundColor = colors.brandSoft,
+                    borderColor = colors.brand.copy(alpha = 0.25f),
+                    contentPadding = PaddingValues(16.dp)
                 ) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.errorContainer),
-                        insideMargin = PaddingValues(14.dp)
-                    ) {
-                        Text(stickyErrorMsg, color = MiuixTheme.colorScheme.onErrorContainer, style = MiuixTheme.textStyles.body2)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            BasicText("예상 실수령액", style = ToraTheme.typography.caption.copy(color = colors.onBrandSoft))
+                            OdometerText(PayrollCalculator.formatWon(preview.netPay), ToraTheme.typography.title1, colors.onBrandSoft)
+                        }
+                        BasicText(
+                            PayrollCalculator.formatDurationKorean(preview.paidWorkMinutes),
+                            style = ToraTheme.typography.headline.copy(color = colors.onBrandSoft).tnum()
+                        )
                     }
                 }
             }
 
-            // Saved templates bar
-            if (templates.isNotEmpty() && !isEditing) {
+            // Preset chips
+            if (!isEditing && templates.isNotEmpty()) {
                 item {
-                    SmallTitle(text = "단기 프리셋")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(templates, key = { it.id }) { tpl ->
-                            SquirclePillBadge(
-                                text = "${tpl.name} · ${PayrollCalculator.formatWon(tpl.unitAmount)}",
-                                backgroundColor = Color(tpl.colorHex).copy(alpha = 0.16f),
-                                contentColor = Color(tpl.colorHex),
-                                leadingIcon = AlbaIconCatalog.resolveIcon(tpl.emoji, MiuixIcons.Timer),
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(templates) { tpl ->
+                            ToraChip(
+                                label = tpl.name,
+                                selected = title == tpl.name,
                                 onClick = {
                                     title = tpl.name
-                                    emoji = tpl.emoji
+                                    iconKey = tpl.emoji.ifBlank { "store" }
                                     colorHex = tpl.colorHex
                                     startMin = tpl.startMinute
                                     endMin = tpl.endMinute
                                     payType = tpl.payType
                                     unitAmountText = tpl.unitAmount.toString()
-                                    autoRecBreak = false
                                     breakMinText = tpl.breakMinutes.toString()
                                     breakPayType = tpl.breakPayType
-                                    transportText = tpl.transportExpense.toString()
-                                    mealText = tpl.mealExpense.toString()
-                                    siteBonusText = tpl.siteBonus.toString()
-                                    agencyFeeText = if (tpl.agencyFeeValue > 0) tpl.agencyFeeValue.toString() else ""
-                                    agencyFeeType = tpl.agencyFeeType
+                                    transportText = tpl.transportExpense.takeIf { it > 0 }?.toString() ?: ""
+                                    mealText = tpl.mealExpense.takeIf { it > 0 }?.toString() ?: ""
+                                    siteBonusText = tpl.siteBonus.takeIf { it > 0 }?.toString() ?: ""
                                     taxMode = tpl.taxMode
-                                    customTaxText = tpl.customTaxRatePercent.toString()
-                                    includeLocalTax = tpl.dailyWorkerIncludeLocalTax
-                                    nightEnabled = tpl.allowance.nightAllowanceEnabled
-                                    overtimeEnabled = tpl.allowance.overtimeAllowanceEnabled
-                                    holidayEnabled = tpl.allowance.holidayAllowanceEnabled
-                                    memo = tpl.memo
                                 }
                             )
                         }
@@ -433,417 +231,212 @@ fun QuickAddShortTermScreen(
                 }
             }
 
-            // Core 10-second fields
             item {
-                SmallTitle(text = "근무 정보")
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
+                ToraCard(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextField(
-                            value = title,
-                            onValueChange = {
-                                title = it
-                                errorMsg = null
-                            },
-                            label = "현장/업무 이름 (예: 물류센터 상하차, 카페 대타)",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        EmojiAndColorIdentityRow(
-                            emoji = emoji,
-                            fallbackIcon = MiuixIcons.AddCircle,
-                            colorHex = colorHex,
-                            onEmojiChange = { emoji = it },
-                            onColorChange = { colorHex = it }
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .squircleBackground(MiuixTheme.colorScheme.secondaryContainer, 12.dp)
-                                    .clickable { showDatePicker = true }
-                                    .padding(12.dp)
-                            ) {
-                                Column {
-                                    Text("근무 날짜", style = MiuixTheme.textStyles.footnote2)
-                                    Text(
-                                        dateIso,
-                                        style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Bold),
-                                        color = MiuixTheme.colorScheme.primary
-                                    )
+                        ToraTextField(title, { title = it }, "근무지 / 현장 이름", label = "근무지")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(ToraIcons.WorkplaceCatalog) { spec ->
+                                val sel = iconKey == spec.id
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(if (sel) Color(colorHex).copy(alpha = 0.16f) else colors.surfaceSecondary)
+                                        .border(1.dp, if (sel) Color(colorHex) else colors.border, RoundedCornerShape(11.dp))
+                                        .clickable { iconKey = spec.id },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    ToraDuotoneIcon(spec, if (sel) Color(colorHex) else colors.textSecondary, size = 20.dp)
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.95f)
-                                    .squircleBackground(MiuixTheme.colorScheme.secondaryContainer, 12.dp)
-                                    .clickable { pickTimeMode = "start" }
-                                    .padding(12.dp)
-                            ) {
-                                Column {
-                                    Text("출근", style = MiuixTheme.textStyles.footnote2)
-                                    Text(
-                                        PayrollCalculator.formatMinutes(startMin),
-                                        style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.95f)
-                                    .squircleBackground(MiuixTheme.colorScheme.secondaryContainer, 12.dp)
-                                    .clickable { pickTimeMode = "end" }
-                                    .padding(12.dp)
-                            ) {
-                                Column {
-                                    Text("퇴근", style = MiuixTheme.textStyles.footnote2)
-                                    Text(
-                                        PayrollCalculator.formatMinutes(endMin),
-                                        style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            }
-                        }
-
-                        val payTypes = PayType.entries
-                        TabRowWithContour(
-                            tabs = payTypes.map { it.label },
-                            selectedTabIndex = payTypes.indexOf(payType),
-                            onTabSelected = { idx ->
-                                val next = payTypes[idx]
-                                if (payType != next && unitAmountText == "140000" && next == PayType.HOURLY) {
-                                    unitAmountText = defaultMinWage.toString()
-                                }
-                                payType = next
-                            }
-                        )
-
-                        val parsedUnitAmt = unitAmountText.toLongOrNull() ?: 0L
-                        TextField(
-                            value = unitAmountText,
-                            onValueChange = { unitAmountText = it.filter(Char::isDigit) },
-                            label = "${payType.label} 금액${if (parsedUnitAmt > 0L) " · ${PayrollCalculator.formatWon(parsedUnitAmt)}" else " (원)"}",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "휴게시간 자동 추천 (${PayrollCalculator.recommendedBreakMinutes(rawDur)}분)",
-                                style = MiuixTheme.textStyles.body2
-                            )
-                            Switch(checked = autoRecBreak, onCheckedChange = { autoRecBreak = it })
-                        }
-                        AnimatedVisibility(
-                            visible = !autoRecBreak,
-                            enter = AlbaMotion.expandEnter(),
-                            exit = AlbaMotion.shrinkExit()
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextField(
-                                    value = breakMinText,
-                                    onValueChange = { breakMinText = it.filter(Char::isDigit) },
-                                    label = "휴게 시간 (분)",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(Color(colorHex))
+                                        .clickable { showColorPicker = true }
                                 )
-                                Box(modifier = Modifier.weight(1f).align(Alignment.CenterVertically)) {
-                                    TabRowWithContour(
-                                        tabs = BreakPayType.entries.map { if (it == BreakPayType.UNPAID) "무급" else "유급" },
-                                        selectedTabIndex = BreakPayType.entries.indexOf(breakPayType),
-                                        onTabSelected = { breakPayType = BreakPayType.entries[it] }
-                                    )
-                                }
                             }
                         }
 
-                        // Payment status
-                        Text(
-                            "정산 입금 상태",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToraButton(dateIso, { showDatePicker = true }, style = ToraButtonStyle.SECONDARY, height = 42.dp, modifier = Modifier.weight(1.1f))
+                            ToraButton(PayrollCalculator.formatMinutes(startMin), { pickTimeMode = "start" }, style = ToraButtonStyle.SECONDARY, height = 42.dp, modifier = Modifier.weight(0.8f))
+                            ToraButton(PayrollCalculator.formatMinutes(endMin), { pickTimeMode = "end" }, style = ToraButtonStyle.SECONDARY, height = 42.dp, modifier = Modifier.weight(0.8f))
+                        }
+                    }
+                }
+            }
+
+            item {
+                ToraCard(contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ToraSegmentedControl(
+                            options = listOf("시급", "일급", "건당"),
+                            selectedIndex = payType.ordinal,
+                            onSelect = { payType = PayType.entries[it] }
                         )
-                        TabRowWithContour(
-                            tabs = PaymentStatus.entries.map { it.label },
-                            selectedTabIndex = PaymentStatus.entries.indexOf(paymentStatus),
-                            onTabSelected = { paymentStatus = PaymentStatus.entries[it] }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToraTextField(
+                                value = unitAmountText,
+                                onValueChange = { unitAmountText = it.filter(Char::isDigit).take(7) },
+                                placeholder = "금액",
+                                label = "${payType.label} (원)",
+                                useTnum = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            ToraTextField(
+                                value = breakMinText,
+                                onValueChange = { breakMinText = it.filter(Char::isDigit).take(3) },
+                                placeholder = "0",
+                                label = "휴게 (분)",
+                                useTnum = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(0.75f)
+                            )
+                        }
+                        ToraSegmentedControl(
+                            options = listOf("무급 휴게", "유급 휴게"),
+                            selectedIndex = if (breakPayType == BreakPayType.UNPAID) 0 else 1,
+                            onSelect = { breakPayType = if (it == 0) BreakPayType.UNPAID else BreakPayType.PAID }
+                        )
+                        ToraSegmentedControl(
+                            options = listOf("입금 대기", "입금 완료"),
+                            selectedIndex = if (paymentStatus == PaymentStatus.UNPAID) 0 else 1,
+                            onSelect = { paymentStatus = if (it == 0) PaymentStatus.UNPAID else PaymentStatus.PAID }
                         )
                     }
                 }
             }
 
-            // Expenses and fees
             item {
-                SmallTitle(text = "부대비용 · 수수료")
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
+                ToraCard(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TextField(
-                                value = transportText,
-                                onValueChange = { transportText = it.filter(Char::isDigit) },
-                                label = "교통비 지출 (-)",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextField(
-                                value = mealText,
-                                onValueChange = { mealText = it.filter(Char::isDigit) },
-                                label = "식비 지출 (-)",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
+                        BasicText("수당 · 경비 · 추가 공제", style = ToraTheme.typography.headline.copy(color = colors.textPrimary))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item { ToraChip("야간 1.5x", nightEnabled, { nightEnabled = !nightEnabled }) }
+                            item { ToraChip("연장 1.5x", overtimeEnabled, { overtimeEnabled = !overtimeEnabled }) }
+                            item { ToraChip("휴일 1.5x", holidayEnabled, { holidayEnabled = !holidayEnabled }) }
                         }
-                        TextField(
-                            value = siteBonusText,
-                            onValueChange = { siteBonusText = it.filter(Char::isDigit) },
-                            label = "현장 지원금 · 보너스 (+)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextField(
-                                value = agencyFeeText,
-                                onValueChange = { agencyFeeText = it },
-                                label = "인력·플랫폼 수수료 (-)",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1.4f)
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                TabRowWithContour(
-                                    tabs = FeeType.entries.map { it.label },
-                                    selectedTabIndex = FeeType.entries.indexOf(agencyFeeType),
-                                    onTabSelected = { agencyFeeType = FeeType.entries[it] }
-                                )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToraTextField(transportText, { transportText = it.filter(Char::isDigit).take(7) }, "0", label = "교통비", useTnum = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                            ToraTextField(mealText, { mealText = it.filter(Char::isDigit).take(7) }, "0", label = "식비", useTnum = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToraTextField(siteBonusText, { siteBonusText = it.filter(Char::isDigit).take(7) }, "0", label = "지원금/보너스", useTnum = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                            ToraTextField(extraDeductionText, { extraDeductionText = it.filter(Char::isDigit).take(7) }, "0", label = "추가 공제/가불", useTnum = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf(TaxMode.NONE, TaxMode.FREELANCE_3_3, TaxMode.DAILY_WORKER, TaxMode.INSURANCE_4)) { mode ->
+                                ToraChip(mode.shortLabel, taxMode == mode, { taxMode = mode })
                             }
                         }
                     }
                 }
             }
 
-            // Tax and allowance boosts
             item {
-                SmallTitle(text = "세금 · 가산수당")
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    val taxOptions = TaxMode.entries
-                    OverlayDropdownPreference(
-                        title = "일용직/단기 세금 공제",
-                        summary = taxMode.label,
-                        items = taxOptions.map { it.label },
-                        selectedIndex = taxOptions.indexOf(taxMode),
-                        onSelectedIndexChange = { taxMode = taxOptions[it] }
-                    )
-                    AnimatedVisibility(
-                        visible = taxMode == TaxMode.DAILY_WORKER,
-                        enter = AlbaMotion.expandEnter(),
-                        exit = AlbaMotion.shrinkExit()
-                    ) {
-                        Column {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            SwitchPreference(
-                                title = "지방소득세 포함 실효 2.97%",
-                                summary = "일 15만 원 비과세 공제 후 초과분에 적용 (끄면 2.7%)",
-                                checked = includeLocalTax,
-                                onCheckedChange = { includeLocalTax = it }
-                            )
+                ToraCard(contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToraTextField(tagsText, { tagsText = it }, "#대타 #주말 #급행", label = "태그")
+                        ToraTextField(memo, { memo = it }, "메모 입력", label = "메모", singleLine = false, maxLines = 3)
+                        ToraDivider()
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            BasicText("홈 상단에 고정", style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary))
+                            ToraSwitch(isPinned, { isPinned = it })
                         }
-                    }
-                    AnimatedVisibility(
-                        visible = taxMode == TaxMode.CUSTOM,
-                        enter = AlbaMotion.expandEnter(),
-                        exit = AlbaMotion.shrinkExit()
-                    ) {
-                        TextField(
-                            value = customTaxText,
-                            onValueChange = { customTaxText = it },
-                            label = "직접 입력 공제율 (%)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = payType == PayType.HOURLY,
-                        enter = AlbaMotion.expandEnter(),
-                        exit = AlbaMotion.shrinkExit()
-                    ) {
-                        Column {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            SwitchPreference(
-                                title = "야간수당 1.5배 (22:00~06:00)",
-                                checked = nightEnabled,
-                                onCheckedChange = { nightEnabled = it }
-                            )
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            SwitchPreference(
-                                title = "연장수당 1.5배 (8시간 초과)",
-                                checked = overtimeEnabled,
-                                onCheckedChange = { overtimeEnabled = it }
-                            )
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            SwitchPreference(
-                                title = "휴일수당 1.5배",
-                                checked = holidayEnabled,
-                                onCheckedChange = { holidayEnabled = it }
-                            )
+                        if (!isEditing) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                BasicText("프리셋 템플릿으로도 저장", style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary))
+                                ToraSwitch(saveAsTemplate, { saveAsTemplate = it })
+                            }
                         }
-                    }
-                    if (!isEditing) {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        SwitchPreference(
-                            title = "단기 프리셋으로 함께 저장",
-                            checked = saveAsTemplate,
-                            onCheckedChange = { saveAsTemplate = it }
-                        )
                     }
                 }
             }
+        }
 
-            // Net profit summary card
-            item {
-                Card(
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .navigationBarsPadding()
+        ) {
+            ToraDivider()
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                ToraButton(
+                    text = if (isEditing) "수정 저장" else "근무 저장",
                     modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "예상 순수익",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Text(
-                            text = PayrollCalculator.formatWon(preview.netPay),
-                            style = MiuixTheme.textStyles.title2.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = MiuixTheme.colorScheme.primary
-                        )
-                        HorizontalDivider()
-                        Text(
-                            text = "세전 ${PayrollCalculator.formatWon(preview.grossPay)} · 세금 -${PayrollCalculator.formatWon(preview.taxAmount)} · 수수료 -${PayrollCalculator.formatWon(preview.agencyFee)} · 지출 -${PayrollCalculator.formatWon(preview.transportExpense + preview.mealExpense)}",
-                            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
+                    height = 48.dp,
+                    onClick = {
+                        val tpl = if (saveAsTemplate && !isEditing) {
+                            ShortTermTemplate(
+                                id = "tpl_${UUID.randomUUID()}",
+                                name = draftRecord.title,
+                                emoji = iconKey,
+                                colorHex = colorHex,
+                                startMinute = startMin,
+                                endMinute = endMin,
+                                payType = payType,
+                                unitAmount = draftRecord.unitAmount,
+                                breakMinutes = draftRecord.breakMinutes,
+                                breakPayType = breakPayType,
+                                transportExpense = draftRecord.transportExpense,
+                                mealExpense = draftRecord.mealExpense,
+                                siteBonus = draftRecord.siteBonus,
+                                taxMode = taxMode
+                            )
+                        } else null
+                        onSave(draftRecord, tpl)
                     }
-                }
-            }
-
-            item {
-                TextField(
-                    value = memo,
-                    onValueChange = { memo = it },
-                    label = "메모 (선택)",
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
-
-            item {
-                TextButton(
-                    text = if (isEditing) "수정 내용 저장" else "단기 근무 등록 완료",
-                    onClick = ::handleSubmit,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-
-        MiuixDatePickerDialog(
-            show = showDatePicker,
-            title = "근무 날짜 선택",
-            initialDate = PayrollCalculator.parseDate(dateIso, fallbackDate),
-            onDismiss = { showDatePicker = false },
-            onConfirm = { picked ->
-                dateIso = PayrollCalculator.formatDate(picked)
-                showDatePicker = false
-            }
-        )
-
-        if (pickTimeMode != null) {
-            MiuixTimePickerDialog(
-                show = true,
-                title = if (pickTimeMode == "start") "출근 시각" else "퇴근 시각",
-                initialMinuteOfDay = if (pickTimeMode == "start") startMin else endMin,
-                onDismiss = { pickTimeMode = null },
-                onConfirm = { chosen ->
-                    if (pickTimeMode == "start") startMin = chosen else endMin = chosen
-                    pickTimeMode = null
-                }
-            )
-        }
-
-        if (showDeleteConfirm && existingRecord != null && onDelete != null) {
-            ConfirmActionDialog(
-                show = true,
-                title = "근무 기록 삭제",
-                summary = "'${existingRecord.title}' (${existingRecord.date}) 기록을 삭제할까요?",
-                confirmText = "삭제",
-                isDestructive = true,
-                onDismiss = { showDeleteConfirm = false },
-                onConfirm = {
-                    showDeleteConfirm = false
-                    onDelete(existingRecord.id)
-                }
-            )
-        }
-
-        val editPair = pendingEditSave
-        if (editPair != null) {
-            ConfirmActionDialog(
-                show = true,
-                title = "근무 내역 수정",
-                summary = "'${editPair.first.title}' (${editPair.first.date}) 변경 사항을 저장할까요?",
-                confirmText = "저장",
-                onDismiss = { pendingEditSave = null },
-                onConfirm = {
-                    pendingEditSave = null
-                    onSave(editPair.first, editPair.second)
-                }
-            )
-        }
-
-        if (showDiscardConfirm) {
-            ConfirmActionDialog(
-                show = true,
-                title = "변경 사항이 저장되지 않았습니다",
-                summary = "입력하거나 수정한 내용이 사라집니다. 저장하지 않고 나가시겠습니까?",
-                confirmText = "나가기",
-                isDestructive = true,
-                onDismiss = { showDiscardConfirm = false },
-                onConfirm = {
-                    showDiscardConfirm = false
-                    onBack()
-                }
-            )
-        }
-
-            MiuixBottomEdgeBlur(
-                backdrop = barBackdrop,
-                extraHeight = 36.dp,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
     }
+
+    ToraDatePickerDialog(
+        show = showDatePicker,
+        title = "근무 날짜 선택",
+        initialDate = PayrollCalculator.parseDate(dateIso),
+        onDismiss = { showDatePicker = false },
+        onConfirm = {
+            dateIso = PayrollCalculator.formatDate(it)
+            showDatePicker = false
+        }
+    )
+
+    ToraTimePickerDialog(
+        show = pickTimeMode != null,
+        title = if (pickTimeMode == "start") "출근 시각" else "퇴근 시각",
+        initialMinuteOfDay = if (pickTimeMode == "start") startMin else endMin,
+        onDismiss = { pickTimeMode = null },
+        onConfirm = {
+            if (pickTimeMode == "start") startMin = it else endMin = it
+            pickTimeMode = null
+        }
+    )
+
+    ToraColorPickerDialog(
+        show = showColorPicker,
+        title = "근무지 색상 선택",
+        initialColorHex = colorHex,
+        onDismiss = { showColorPicker = false },
+        onSelect = { colorHex = it }
+    )
+
+    ToraConfirmDialog(
+        show = showDeleteConfirm,
+        title = "근무 기록 삭제",
+        summary = "${draftRecord.title} 기록을 삭제할까요?",
+        confirmText = "삭제",
+        isDestructive = true,
+        onDismiss = { showDeleteConfirm = false },
+        onConfirm = {
+            showDeleteConfirm = false
+            existingRecord?.let { onDelete?.invoke(it.id) }
+        }
+    )
 }

@@ -43,4 +43,21 @@ class ExportManagerTest {
         assertTrue(PayrollCalculator.isKoreanPublicHoliday(LocalDate.of(2028, 1, 27)))
         assertTrue(PayrollCalculator.isKoreanPublicHoliday(LocalDate.of(2028, 10, 3)))
     }
+
+    @Test
+    fun csvIncludesTagsColumnAndEscapesContent() {
+        val record = WorkRecord(
+            id = "r_tag",
+            title = "물류",
+            date = "2026-12-22",
+            startMinute = 540,
+            endMinute = 1080,
+            payType = PayType.DAILY,
+            unitAmount = 130000L,
+            tags = listOf("주말", "급행")
+        )
+        val br = PayrollCalculator.calculateShiftFinancials(record)
+        val csv = ExportManager.buildCsvContent(listOf(ResolvedRecordItem(record, null, false, br)))
+        assertTrue(csv.contains("#주말 #급행"))
+    }
 }

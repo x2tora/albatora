@@ -586,6 +586,7 @@ object PayrollCalculator {
                                     id = "virtual_${job.id}_${dateStr}_$idx",
                                     jobId = job.id,
                                     title = job.name,
+                                    emoji = job.emoji,
                                     kind = JobKind.REGULAR,
                                     colorHex = job.colorHex,
                                     date = dateStr,

@@ -291,22 +291,17 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun deleteArchivedGoal(archiveId: String) = stateHolder.deleteArchivedGoal(archiveId)
 
     fun updateTheme(option: ThemeOption) = stateHolder.updateSettings { it.copy(themeOption = option) }
-    fun updateNavBarStyle(style: NavBarStyle) = stateHolder.updateSettings { it.copy(navBarStyle = style) }
+    fun updateAmoledBlack(enabled: Boolean) = stateHolder.updateSettings { it.copy(amoledBlackEnabled = enabled) }
     fun updateWideDualLayout(enabled: Boolean) = stateHolder.updateSettings { it.copy(wideDualLayoutEnabled = enabled) }
-    fun updateThemeColorStyle(style: ThemeColorStyle) = stateHolder.updateSettings {
-        it.copy(
-            themeColorStyle = style,
-            monetEnabled = style != ThemeColorStyle.DEFAULT,
-            customKeyColorHex = if (style == ThemeColorStyle.CUSTOM) (it.customKeyColorHex ?: 0xFF3482FF) else it.customKeyColorHex
-        )
-    }
-    fun updateCustomKeyColor(colorHex: Long?) = stateHolder.updateSettings {
-        it.copy(
-            customKeyColorHex = colorHex,
-            themeColorStyle = if (colorHex != null) ThemeColorStyle.CUSTOM else it.themeColorStyle,
-            monetEnabled = if (colorHex != null) true else it.monetEnabled
-        )
-    }
+    fun toggleRecordPinned(recordId: String) = stateHolder.toggleRecordPinned(recordId)
+    fun batchSetRecordsPinned(recordIds: Set<String>, pinned: Boolean) =
+        stateHolder.batchSetRecordsPinned(recordIds, pinned)
+    fun updateRecordTags(recordId: String, tags: List<String>) =
+        stateHolder.updateRecordTags(recordId, tags)
+    fun refreshAll() = stateHolder.refreshAll()
+    fun listLocalSnapshots(): List<LocalSnapshotMeta> = stateHolder.listLocalSnapshots()
+    fun createLocalSnapshot(reason: String = "수동 스냅샷") = stateHolder.createLocalSnapshot(reason)
+    fun restoreLocalSnapshot(snapshotId: Long): Result<Unit> = stateHolder.restoreLocalSnapshot(snapshotId)
     fun updateOngoingNotification(enabled: Boolean) = stateHolder.updateSettings { it.copy(ongoingNotificationEnabled = enabled) }
     fun updateAutoDnd(enabled: Boolean) = stateHolder.updateSettings { it.copy(autoDndEnabled = enabled) }
     fun updatePreShiftReminder(enabled: Boolean) = stateHolder.updateSettings { it.copy(preShiftReminderEnabled = enabled) }
