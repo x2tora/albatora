@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -40,8 +42,10 @@ import kotlin.math.roundToLong
 @Composable
 fun CalculatorScreen(
     defaultMinWage: Long,
-    onBack: () -> Unit,
-    onCreateJobWithWage: (Long) -> Unit
+    onCreateJobWithWage: (Long) -> Unit,
+    onBack: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    bottomPadding: androidx.compose.ui.unit.Dp = 16.dp
 ) {
     val colors = ToraTheme.colors
     var tab by remember { mutableIntStateOf(0) } // 0=시급, 1=주휴, 2=퇴직금, 3=세금
@@ -91,20 +95,23 @@ fun CalculatorScreen(
             .fillMaxSize()
             .background(colors.canvas)
     ) {
-        CollapsingTopBar(
-            title = "급여 계산기",
-            collapseFraction = 1f,
-            navigationIcon = {
-                ToraIconButton(ToraIcons.Back, "뒤로", onBack, size = 44.dp)
-            }
-        )
+        if (onBack != null) {
+            CollapsingTopBar(
+                title = "급여 계산기",
+                collapseFraction = 1f,
+                navigationIcon = {
+                    ToraIconButton(ToraIcons.Back, "뒤로", onBack, size = 44.dp)
+                }
+            )
+        }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .elasticOverscroll(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {

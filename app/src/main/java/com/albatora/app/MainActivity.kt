@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         val hasStopwatch = intent.getBooleanExtra(AlbaToraWidgetUpdater.EXTRA_OPEN_STOPWATCH, false)
         if (hasTab || hasStopwatch) {
             val rawTab = intent.getIntExtra(AlbaToraWidgetUpdater.EXTRA_OPEN_TAB, 0)
-            launchTargetTab = if (rawTab == 0) 0 else 1
+            launchTargetTab = rawTab.coerceIn(0, 3)
             launchOpenStopwatch = hasStopwatch
             launchActionNonce++
         }

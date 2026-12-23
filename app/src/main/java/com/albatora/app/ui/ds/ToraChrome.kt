@@ -140,7 +140,7 @@ fun CollapsingTopBar(
 }
 
 /**
- * Fixed 3-slot bottom bar: [근무] / [+ Quick Register] / [리포트].
+ * Fixed 4-tab bottom bar: [홈] / [달력] / [기록] / [계산기].
  * Zero liquid glass, zero floating blur pill.
  */
 @Composable
@@ -148,11 +148,18 @@ fun ToraBottomBar(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onRetapTab: (Int) -> Unit,
-    onClickQuickAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = ToraTheme.colors
     val haptic = LocalHapticFeedback.current
+    val tabs = remember {
+        listOf(
+            Triple(0, "홈", ToraIcons.Home),
+            Triple(1, "달력", ToraIcons.Calendar),
+            Triple(2, "기록", ToraIcons.Wallet),
+            Triple(3, "계산기", ToraIcons.Calculator)
+        )
+    }
 
     Column(
         modifier = modifier
@@ -165,71 +172,26 @@ fun ToraBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(62.dp)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomTabItem(
-                label = "근무",
-                icon = ToraIcons.Home,
-                selected = selectedTab == 0,
-                onClick = {
-                    if (selectedTab == 0) {
-                        onRetapTab(0)
-                    } else {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectTab(0)
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
-
-            // Center thumb-zone Quick Register (+) button
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .pressScale(interactionSource, 0.93f)
-                        .size(width = 58.dp, height = 40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.brand)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onClickQuickAdd()
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ToraDuotoneIcon(
-                        icon = ToraIcons.Plus,
-                        tint = Color.White,
-                        size = 24.dp,
-                        secondaryAlpha = 0.0f,
-                        contentDescription = "빠른 등록"
-                    )
-                }
+            tabs.forEach { (index, label, icon) ->
+                BottomTabItem(
+                    label = label,
+                    icon = icon,
+                    selected = selectedTab == index,
+                    onClick = {
+                        if (selectedTab == index) {
+                            onRetapTab(index)
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectTab(index)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
-
-            BottomTabItem(
-                label = "리포트",
-                icon = ToraIcons.Report,
-                selected = selectedTab == 1,
-                onClick = {
-                    if (selectedTab == 1) {
-                        onRetapTab(1)
-                    } else {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectTab(1)
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
         }
     }
 }

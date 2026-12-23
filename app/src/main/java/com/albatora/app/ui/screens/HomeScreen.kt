@@ -1,20 +1,19 @@
 package com.albatora.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,15 +21,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,103 +42,121 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
-import com.albatora.app.domain.ExportManager
+import androidx.compose.ui.unit.sp
 import com.albatora.app.domain.LiveDashboardSnapshot
+import com.albatora.app.domain.LiveShiftSnapshot
+import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
-import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.BreakPayType
+import com.albatora.app.model.Job
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
-import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.ShiftStatus
-import com.albatora.app.model.WorkRecord
+import com.albatora.app.model.TangibleItem
+import com.albatora.app.model.UserPersona
+import com.albatora.app.model.WishlistGoal
 import com.albatora.app.ui.ds.OdometerText
-import com.albatora.app.ui.ds.ToraAnchoredMenu
 import com.albatora.app.ui.ds.ToraAvatarBadge
 import com.albatora.app.ui.ds.ToraBadge
+import com.albatora.app.ui.ds.ToraBottomSheet
 import com.albatora.app.ui.ds.ToraButton
 import com.albatora.app.ui.ds.ToraButtonStyle
 import com.albatora.app.ui.ds.ToraCard
 import com.albatora.app.ui.ds.ToraChip
 import com.albatora.app.ui.ds.ToraDivider
 import com.albatora.app.ui.ds.ToraDuotoneIcon
-import com.albatora.app.ui.ds.ToraEmptyState
 import com.albatora.app.ui.ds.ToraIconButton
 import com.albatora.app.ui.ds.ToraIcons
-import com.albatora.app.ui.ds.ToraMenuItem
 import com.albatora.app.ui.ds.ToraPullToRefresh
-import com.albatora.app.ui.ds.ToraSkeletonShimmer
-import com.albatora.app.ui.ds.ToraSwipeableRow
+import com.albatora.app.ui.ds.ToraSectionHeader
+import com.albatora.app.ui.ds.ToraSegmentedControl
 import com.albatora.app.ui.ds.ToraTextField
 import com.albatora.app.ui.ds.ToraTheme
 import com.albatora.app.ui.ds.elasticOverscroll
 import com.albatora.app.ui.ds.tnum
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
-import kotlin.math.roundToInt
+import java.util.UUID
 
-private enum class HomeSortMode(val label: String) {
-    LATEST("최신순"),
-    AMOUNT_DESC("금액 높은순"),
-    TITLE_ASC("근무지순")
-}
-
-private enum class InboxGroup(val label: String) {
-    UNPAID("입금 대기"),
-    SCHEDULED("예정 근무"),
-    PAID("입금 완료")
-}
-
+/**
+ * Restored v2.1.1 Home layout built strictly with ToraDS 2.0:
+ * - Live Focus Timer / Standby Focus hero card
+ * - Weekly Holiday & Payday summary card
+ * - Monthly Overview card
+ * - Wishlist Goals & Goal Archive section
+ * - Upcoming Paydays D-Day section
+ * - Registered Regular Jobs list
+ * Respects UserPersona ordering.
+ */
 @Composable
 fun HomeScreen(
     state: AlbaToraDataState,
     liveDashboard: LiveDashboardSnapshot,
-    listState: LazyListState,
-    topPadding: Dp,
-    bottomPadding: Dp,
-    externalSearchVisible: Boolean,
-    selectionMode: Boolean,
-    selectedIds: Set<String>,
-    onEnterSelectionMode: (String) -> Unit,
-    onToggleSelect: (String) -> Unit,
-    onOpenDetail: (ResolvedRecordItem) -> Unit,
-    onTogglePaymentStatus: (String) -> Unit,
-    onTogglePin: (String) -> Unit,
-    onConfirmVirtual: (WorkRecord) -> Unit,
-    onDeleteRecord: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    bottomPadding: Dp = 16.dp,
+    openStopwatchTrigger: Int = 0,
+    onConsumeStopwatchTrigger: () -> Unit = {},
+    onAddRegularJob: () -> Unit,
+    onEditRegularJob: (String) -> Unit,
+    onQuickAddShortTerm: () -> Unit,
+    onOpenUnpaidRecords: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     onToggleBreak: (String) -> Unit,
     onClockOut: (String) -> Unit,
-    onStartQuickShift: (title: String, iconKey: String, kind: JobKind, payType: PayType, unitAmount: Long, jobId: String?, colorHex: Long) -> Unit,
-    onOpenQuickRegister: () -> Unit,
-    onRefresh: suspend () -> Unit,
-    onShowQrDialog: (title: String, payload: String) -> Unit,
-    onNotify: (String) -> Unit
+    onStartStopwatch: (
+        title: String,
+        iconKey: String,
+        kind: JobKind,
+        payType: PayType,
+        unitAmount: Long,
+        jobId: String?,
+        colorHex: Long,
+        plannedDurationMinutes: Int?,
+        unpaidBreakMinutes: Int,
+        breakPayType: BreakPayType
+    ) -> Unit,
+    onSelectTangibleItem: (String) -> Unit,
+    onUpsertTangibleItem: (TangibleItem) -> Unit,
+    onDeleteTangibleItem: (String) -> Unit,
+    onUpsertWishlistGoal: (WishlistGoal) -> Unit,
+    onDeleteWishlistGoal: (String) -> Unit,
+    onArchiveWishlistGoal: (String, Long) -> Unit,
+    onDeleteArchivedGoal: (String) -> Unit,
+    onRefresh: () -> Unit = {},
+    onNotify: (String) -> Unit = {}
 ) {
     val colors = ToraTheme.colors
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
 
-    val today = remember { LocalDate.now() }
-    val todayIso = remember(today) { PayrollCalculator.formatDate(today) }
-    val currentMonth = remember(today) { YearMonth.from(today) }
+    var showStopwatchSheet by remember { mutableStateOf(false) }
+    var showTangibleManager by remember { mutableStateOf(false) }
+    var showGoalSheet by remember { mutableStateOf(false) }
+    var editingGoal by remember { mutableStateOf<WishlistGoal?>(null) }
+    var showGoalArchiveSheet by remember { mutableStateOf(false) }
+    var selectedLiveKey by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(openStopwatchTrigger) {
+        if (openStopwatchTrigger > 0) {
+            showStopwatchSheet = true
+            onConsumeStopwatchTrigger()
+        }
+    }
+
+    val currentMonth = remember { YearMonth.now() }
     val monthSummary = remember(state, currentMonth) {
         PayrollCalculator.calculateSettlementSummary(
             state = state,
@@ -143,101 +164,452 @@ fun HomeScreen(
             toDate = currentMonth.atEndOfMonth()
         )
     }
-    val globalUnpaid = remember(state.records, state.jobs) {
-        PayrollCalculator.calculateGlobalUnpaidSummary(state, today)
-    }
-    val scheduledPending = remember(state.records, state.jobs) {
-        PayrollCalculator.calculateScheduledPendingUnpaidSummary(state, today)
-    }
-    val weekMinutes = remember(state, today) {
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val sunday = monday.plusDays(6)
-        PayrollCalculator.calculateSettlementSummary(state, monday, sunday).totalWorkMinutes
-    }
-
-    val allTags = remember(state.records) {
-        state.records.flatMap { it.tags }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
-    }
-
-    var sortMode by remember { mutableStateOf(HomeSortMode.LATEST) }
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-    var sortAnchorBounds by remember { mutableStateOf<IntRect?>(null) }
-
-    var searchVisible by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var onlyUnpaid by remember { mutableStateOf(false) }
-    var onlyPinned by remember { mutableStateOf(false) }
-    var selectedTag by remember { mutableStateOf<String?>(null) }
-    var groupByStatus by remember { mutableStateOf(false) }
-    var expandedGroups by remember { mutableStateOf(setOf(InboxGroup.UNPAID, InboxGroup.SCHEDULED, InboxGroup.PAID)) }
-
-    var isSkeletonLoading by remember { mutableStateOf(false) }
-
-    LaunchedEffect(externalSearchVisible) {
-        if (externalSearchVisible) searchVisible = true
-    }
-
-    // Build inbox items from current & previous month
-    val rawInboxItems = remember(state, currentMonth) {
-        val prevSummary = PayrollCalculator.calculateSettlementSummary(
+    val paydays = remember(state) { PayrollCalculator.calculateNextPaydays(state) }
+    val unpaidPair = remember(state) { PayrollCalculator.calculateGlobalUnpaidSummary(state) }
+    val scheduledUnpaidPair = remember(state) { PayrollCalculator.calculateScheduledPendingUnpaidSummary(state) }
+    val cumulativeEarned = remember(state) {
+        PayrollCalculator.calculateSettlementSummary(
             state = state,
-            fromDate = currentMonth.minusMonths(1).atDay(1),
-            toDate = currentMonth.minusMonths(1).atEndOfMonth()
-        )
-        (monthSummary.items + prevSummary.items).distinctBy { it.record.id }
+            fromDate = LocalDate.of(2020, 1, 1),
+            toDate = LocalDate.now().plusDays(1)
+        ).totalNetPay
     }
 
-    val filteredItems = remember(rawInboxItems, searchQuery, onlyUnpaid, onlyPinned, selectedTag, sortMode) {
-        val q = searchQuery.trim()
-        val filtered = rawInboxItems.filter { item ->
-            val rec = item.record
-            val matchUnpaid = !onlyUnpaid || (!item.isVirtualSchedule && rec.paymentStatus == PaymentStatus.UNPAID)
-            val matchPinned = !onlyPinned || rec.isPinned
-            val matchTag = selectedTag == null || rec.tags.any { it.equals(selectedTag, ignoreCase = true) }
-            val matchQuery = q.isEmpty() ||
-                rec.title.contains(q, ignoreCase = true) ||
-                rec.memo.contains(q, ignoreCase = true) ||
-                rec.date.contains(q, ignoreCase = true) ||
-                rec.tags.any { it.contains(q, ignoreCase = true) }
-            matchUnpaid && matchPinned && matchTag && matchQuery
-        }
-        when (sortMode) {
-            HomeSortMode.LATEST -> filtered.sortedWith(
-                compareByDescending<ResolvedRecordItem> { it.record.isPinned }
-                    .thenByDescending { it.record.date }
-                    .thenByDescending { it.record.createdAtMillis }
-            )
-            HomeSortMode.AMOUNT_DESC -> filtered.sortedWith(
-                compareByDescending<ResolvedRecordItem> { it.record.isPinned }
-                    .thenByDescending { it.breakdown.netPay }
-            )
-            HomeSortMode.TITLE_ASC -> filtered.sortedWith(
-                compareByDescending<ResolvedRecordItem> { it.record.isPinned }
-                    .thenBy { it.record.title }
-                    .thenByDescending { it.record.date }
-            )
+    val currentWeekWorkMinutes = remember(state) {
+        val today = LocalDate.now()
+        val nowDt = LocalDateTime.now()
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        (0..6).sumOf { offset ->
+            PayrollCalculator.resolveCalendarDayItems(state, weekStart.plusDays(offset.toLong()), nowDt)
+                .filter { it.status != ShiftStatus.ABSENT }
+                .sumOf { item ->
+                    val rec = item.record
+                    if (rec != null) {
+                        val raw = PayrollCalculator.rawDurationMinutes(rec.startMinute, rec.endMinute)
+                        if (rec.breakPayType == BreakPayType.UNPAID) (raw - rec.breakMinutes).coerceAtLeast(0) else raw
+                    } else {
+                        val slot = item.scheduleSlot
+                        val raw = PayrollCalculator.rawDurationMinutes(item.startMinute, item.endMinute)
+                        if (slot != null && slot.breakPayType == BreakPayType.UNPAID) (raw - slot.breakMinutes).coerceAtLeast(0) else raw
+                    }
+                }
         }
     }
 
-    val todayScheduledJob = remember(state.jobs, today) {
-        val dow = today.dayOfWeek.value
-        state.jobs.firstOrNull { job ->
-            !job.isArchived && job.schedules.any { it.dayOfWeek == dow }
+    val selectedTangible = state.tangibleItems.find { it.id == state.settings.selectedTangibleItemId }
+        ?: state.tangibleItems.firstOrNull()
+
+    val completelyEmpty = state.jobs.isEmpty() &&
+        state.records.isEmpty() &&
+        liveDashboard.activeShifts.isEmpty()
+
+    val liveCumulative = cumulativeEarned + liveDashboard.totalEarnedWon
+
+    val focusSection: LazyListScope.() -> Unit = {
+        item(key = "home_focus_hero") {
+            when {
+                liveDashboard.activeShifts.isNotEmpty() -> {
+                    val activeShift = liveDashboard.activeShifts.find { it.runtimeKey == selectedLiveKey }
+                        ?: liveDashboard.activeShifts.first()
+                    ActiveFocusTimerCard(
+                        allShifts = liveDashboard.activeShifts,
+                        selectedShift = activeShift,
+                        selectedTangible = selectedTangible,
+                        onSelectShift = { selectedLiveKey = it },
+                        onOpenTangibleManager = { showTangibleManager = true },
+                        onToggleBreak = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleBreak(activeShift.runtimeKey)
+                        },
+                        onClockOut = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onClockOut(activeShift.runtimeKey)
+                            onNotify("${activeShift.title} 퇴근 처리했습니다")
+                        },
+                        onOpenStopwatch = { showStopwatchSheet = true }
+                    )
+                }
+                completelyEmpty -> {
+                    EmptyOnboardingFocusCard(
+                        defaultMinWage = state.settings.defaultMinWage,
+                        userPersona = state.settings.userPersona,
+                        onAddRegularJob = onAddRegularJob,
+                        onQuickAddShortTerm = onQuickAddShortTerm,
+                        onOpenStopwatch = { showStopwatchSheet = true }
+                    )
+                }
+                else -> {
+                    StandbyFocusCard(
+                        jobs = state.jobs,
+                        templates = state.templates,
+                        onStartJob = { job ->
+                            val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                            onStartStopwatch(
+                                job.name,
+                                job.emoji,
+                                job.kind,
+                                job.payType,
+                                wage,
+                                job.id,
+                                job.colorHex,
+                                null,
+                                0,
+                                BreakPayType.PAID
+                            )
+                            onNotify("${job.name} 출근을 시작했습니다")
+                        },
+                        onStartTemplate = { tpl ->
+                            onStartStopwatch(
+                                tpl.name,
+                                tpl.emoji,
+                                JobKind.SHORT_TERM,
+                                tpl.payType,
+                                tpl.unitAmount,
+                                null,
+                                tpl.colorHex,
+                                null,
+                                tpl.breakMinutes,
+                                tpl.breakPayType
+                            )
+                            onNotify("${tpl.name} 출근을 시작했습니다")
+                        },
+                        onOpenStopwatch = { showStopwatchSheet = true }
+                    )
+                }
+            }
         }
     }
 
-    val livePlusMonthNet = monthSummary.totalNetPay + liveDashboard.totalEarnedWon.toLong()
-    val totalUnpaidCount = globalUnpaid.second.size + scheduledPending.second.size
-    val totalUnpaidWon = globalUnpaid.first + scheduledPending.first
+    val weeklyHolidaySection: LazyListScope.() -> Unit = {
+        if (!completelyEmpty) {
+            item(key = "weekly_holiday_payday") {
+                WeeklyHolidayAndPaydayCard(
+                    weekWorkedMinutes = currentWeekWorkMinutes,
+                    nearestPayday = paydays.firstOrNull(),
+                    unpaidAmount = unpaidPair.first,
+                    unpaidCount = unpaidPair.second.size,
+                    scheduledPendingAmount = scheduledUnpaidPair.first,
+                    scheduledPendingCount = scheduledUnpaidPair.second.size,
+                    onClickPayday = { paydays.firstOrNull()?.let { onEditRegularJob(it.jobId) } },
+                    onClickUnpaid = onOpenUnpaidRecords
+                )
+            }
+        }
+    }
+
+    val overviewSection: LazyListScope.() -> Unit = {
+        if (!completelyEmpty) {
+            item(key = "monthly_overview") {
+                val livePlusMonth = monthSummary.totalNetPay + liveDashboard.totalEarnedWon.toLong()
+                ToraCard(
+                    onClick = onOpenAnalytics,
+                    contentPadding = PaddingValues(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicText(
+                                text = "${currentMonth.monthValue}월 누적 실수령 (실시간 포함)",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary)
+                            )
+                            ToraBadge(
+                                text = "통계 보기 ›",
+                                backgroundColor = colors.brandSoft,
+                                contentColor = colors.onBrandSoft
+                            )
+                        }
+                        OdometerText(
+                            text = PayrollCalculator.formatWon(livePlusMonth),
+                            style = ToraTheme.typography.display,
+                            color = colors.textPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicText(
+                                text = "근무 ${monthSummary.shiftCount}회",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                            )
+                            BasicText(
+                                text = "총 ${PayrollCalculator.formatDurationKorean(monthSummary.totalWorkMinutes)}",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                            )
+                        }
+                        if (selectedTangible != null && selectedTangible.unitPrice > 0L && livePlusMonth > 0L) {
+                            val count = livePlusMonth.toDouble() / selectedTangible.unitPrice.toDouble()
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceSecondary)
+                                    .clickable { showTangibleManager = true }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ToraDuotoneIcon(
+                                    icon = ToraIcons.resolveWorkplace(selectedTangible.emoji),
+                                    tint = colors.brand,
+                                    size = 14.dp
+                                )
+                                BasicText(
+                                    text = "이번 달 ${selectedTangible.name} 약 ${String.format(Locale.US, "%.1f", count)}개 상당",
+                                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                                )
+                            }
+                        } else if (selectedTangible == null) {
+                            ToraBadge(
+                                text = "+ 체감 항목 추가",
+                                backgroundColor = colors.surfaceSecondary,
+                                contentColor = colors.textSecondary,
+                                onClick = { showTangibleManager = true }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val wishlistSection: LazyListScope.() -> Unit = {
+        item(key = "wishlist_header") {
+            ToraSectionHeader(
+                title = "위시리스트 목표",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.archivedGoals.isNotEmpty()) {
+                            BasicText(
+                                text = "보관함 (${state.archivedGoals.size})",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showGoalArchiveSheet = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                        BasicText(
+                            text = "+ 목표 추가",
+                            style = ToraTheme.typography.caption.copy(color = colors.brand, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    editingGoal = null
+                                    showGoalSheet = true
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            )
+        }
+        if (state.wishlistGoals.isEmpty()) {
+            item(key = "wishlist_empty") {
+                ToraCard(
+                    onClick = {
+                        editingGoal = null
+                        showGoalSheet = true
+                    },
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ToraAvatarBadge(iconKey = "star", accentColor = colors.warning, size = 36.dp)
+                            Column {
+                                BasicText(
+                                    text = "모으고 싶은 목표가 있나요?",
+                                    style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                                )
+                                BasicText(
+                                    text = "누적 수익과 연동해 달성률을 계산합니다",
+                                    style = ToraTheme.typography.caption.copy(color = colors.textTertiary)
+                                )
+                            }
+                        }
+                        ToraDuotoneIcon(ToraIcons.ChevronRight, colors.textTertiary, size = 18.dp)
+                    }
+                }
+            }
+        } else {
+            items(state.wishlistGoals, key = { "goal_${it.id}" }) { goal ->
+                val progress = if (goal.targetAmount > 0L) {
+                    (liveCumulative / goal.targetAmount.toDouble()).toFloat().coerceIn(0f, 1f)
+                } else 0f
+                val achieved = progress >= 1f
+                ToraCard(
+                    onClick = {
+                        editingGoal = goal
+                        showGoalSheet = true
+                    },
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ToraAvatarBadge(
+                                iconKey = goal.emoji.ifBlank { "star" },
+                                accentColor = if (achieved) colors.success else colors.brand,
+                                size = 38.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                BasicText(
+                                    text = goal.title,
+                                    style = ToraTheme.typography.headline.copy(color = colors.textPrimary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                BasicText(
+                                    text = "${PayrollCalculator.formatWon(liveCumulative.toLong().coerceAtMost(goal.targetAmount))} / ${PayrollCalculator.formatWon(goal.targetAmount)}",
+                                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                                )
+                            }
+                            if (achieved) {
+                                ToraBadge(
+                                    text = "달성 보관",
+                                    backgroundColor = colors.successSoft,
+                                    contentColor = colors.onSuccessSoft,
+                                    onClick = {
+                                        onArchiveWishlistGoal(goal.id, liveCumulative.toLong())
+                                        onNotify("${goal.title} 목표를 달성 보관했습니다")
+                                    }
+                                )
+                            } else {
+                                BasicText(
+                                    text = "${(progress * 100).toInt()}%",
+                                    style = ToraTheme.typography.headline.copy(color = colors.brand).tnum()
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceSecondary)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(if (achieved) colors.success else colors.brand)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val paydaysAndJobsSection: LazyListScope.() -> Unit = {
+        if (paydays.size > 1) {
+            item(key = "paydays_header") {
+                ToraSectionHeader(title = "예정된 월급날")
+            }
+            items(paydays.drop(1), key = { "payday_${it.jobId}" }) { info ->
+                ToraCard(
+                    onClick = { onEditRegularJob(info.jobId) },
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(Color(info.colorHex))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicText(
+                                text = info.jobName,
+                                style = ToraTheme.typography.headline.copy(color = colors.textPrimary)
+                            )
+                            BasicText(
+                                text = "${info.adjustedPayday.monthValue}월 ${info.adjustedPayday.dayOfMonth}일 입금 예정",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                            )
+                        }
+                        ToraBadge(
+                            text = if (info.dDay <= 0L) "D-Day" else "D-${info.dDay}",
+                            backgroundColor = if (info.dDay <= 3L) colors.warningSoft else colors.brandSoft,
+                            contentColor = if (info.dDay <= 3L) colors.onWarningSoft else colors.onBrandSoft
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.jobs.isNotEmpty()) {
+            item(key = "regular_jobs_header") {
+                ToraSectionHeader(
+                    title = "등록된 고정 근무지 (${state.jobs.size})",
+                    trailing = {
+                        BasicText(
+                            text = "+ 추가",
+                            style = ToraTheme.typography.caption.copy(color = colors.brand, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onAddRegularJob)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                )
+            }
+            items(state.jobs, key = { "job_${it.id}" }) { job ->
+                val accent = Color(job.colorHex)
+                val todayWage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                ToraCard(
+                    onClick = { onEditRegularJob(job.id) },
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ToraAvatarBadge(iconKey = job.emoji, accentColor = accent, size = 42.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            BasicText(
+                                text = job.name,
+                                style = ToraTheme.typography.headline.copy(color = colors.textPrimary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            BasicText(
+                                text = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel} · 매월 ${job.paydayDay}일",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ToraDuotoneIcon(ToraIcons.ChevronRight, colors.textTertiary, size = 18.dp)
+                    }
+                }
+            }
+        }
+    }
 
     ToraPullToRefresh(
         onRefresh = {
-            isSkeletonLoading = true
             onRefresh()
-            delay(180L)
-            isSkeletonLoading = false
-        },
-        topPadding = topPadding
+            delay(280L)
+        }
     ) {
         LazyColumn(
             state = listState,
@@ -245,714 +617,743 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(colors.canvas)
                 .elasticOverscroll(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = topPadding + 8.dp,
-                bottom = bottomPadding + 24.dp
-            ),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. 3-cell Status KPI Strip
-            item(key = "kpi_strip") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    KpiCellCard(
-                        label = "${currentMonth.monthValue}월 실수령",
-                        valueText = PayrollCalculator.formatWon(livePlusMonthNet),
-                        subText = "${monthSummary.shiftCount}건 근무",
-                        accentColor = colors.brand,
-                        useOdometer = true,
-                        modifier = Modifier.weight(1.15f),
-                        onClick = {
-                            onlyUnpaid = false
-                            onlyPinned = false
-                            selectedTag = null
-                        }
-                    )
-                    KpiCellCard(
-                        label = "이번 주 주휴",
-                        valueText = String.format(Locale.US, "%.1fh", weekMinutes / 60.0),
-                        subText = if (weekMinutes >= 900) "15h 달성" else "15h까지 ${((900 - weekMinutes) / 60.0).let { String.format(Locale.US, "%.1fh", it) }}",
-                        accentColor = if (weekMinutes >= 900) colors.success else colors.textSecondary,
-                        modifier = Modifier.weight(0.95f)
-                    )
-                    KpiCellCard(
-                        label = "미수금 대기",
-                        valueText = "${totalUnpaidCount}건",
-                        subText = PayrollCalculator.formatWon(totalUnpaidWon),
-                        accentColor = if (globalUnpaid.first > 0L) colors.warning else colors.textSecondary,
-                        highlighted = onlyUnpaid,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = { onlyUnpaid = !onlyUnpaid }
-                    )
+            focusSection()
+            when (state.settings.userPersona) {
+                UserPersona.REGULAR_FOCUSED -> {
+                    weeklyHolidaySection()
+                    overviewSection()
+                    wishlistSection()
+                    paydaysAndJobsSection()
                 }
-            }
-
-            // 2. Today / Urgent Briefing Card
-            item(key = "briefing_card") {
-                if (liveDashboard.activeShifts.isNotEmpty()) {
-                    val active = liveDashboard.activeShifts.first()
-                    val allPaused = liveDashboard.activeShifts.all { it.isPaused }
-                    ToraCard(
-                        backgroundColor = if (allPaused) colors.warningSoft else colors.brandSoft,
-                        borderColor = (if (allPaused) colors.warning else colors.brand).copy(alpha = 0.25f),
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ToraDuotoneIcon(
-                                        icon = if (allPaused) ToraIcons.Pause else ToraIcons.Clock,
-                                        tint = if (allPaused) colors.onWarningSoft else colors.onBrandSoft,
-                                        size = 20.dp
-                                    )
-                                    BasicText(
-                                        text = if (liveDashboard.activeShifts.size > 1) {
-                                            "${liveDashboard.activeShifts.size}개 동시 근무 중"
-                                        } else if (allPaused) {
-                                            "휴게 중 · ${active.title}"
-                                        } else {
-                                            "근무 진행 중 · ${active.title}"
-                                        },
-                                        style = ToraTheme.typography.headline.copy(
-                                            color = if (allPaused) colors.onWarningSoft else colors.onBrandSoft
-                                        )
-                                    )
-                                }
-                                ToraBadge(
-                                    text = if (liveDashboard.anyBoostActive) "${liveDashboard.maxBoostMultiplier}배 가산" else String.format(Locale.US, "+%.1f원/초", liveDashboard.totalPerSecondRateWon),
-                                    backgroundColor = colors.surface.copy(alpha = 0.85f),
-                                    contentColor = if (allPaused) colors.onWarningSoft else colors.onBrandSoft
-                                )
-                            }
-                            OdometerText(
-                                text = PayrollCalculator.formatWon(liveDashboard.totalEarnedWon.toLong()),
-                                style = ToraTheme.typography.display,
-                                color = if (allPaused) colors.onWarningSoft else colors.onBrandSoft
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ToraButton(
-                                    text = if (allPaused) "휴게 종료" else "휴게 전환",
-                                    leadingIcon = if (allPaused) ToraIcons.Play else ToraIcons.Pause,
-                                    style = ToraButtonStyle.SECONDARY,
-                                    height = 40.dp,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onToggleBreak(active.runtimeKey) }
-                                )
-                                ToraButton(
-                                    text = "퇴근 기록",
-                                    leadingIcon = ToraIcons.Stop,
-                                    style = ToraButtonStyle.PRIMARY,
-                                    height = 40.dp,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onClockOut(active.runtimeKey) }
-                                )
-                            }
-                        }
-                    }
-                } else if (globalUnpaid.first > 0L) {
-                    ToraCard(
-                        backgroundColor = colors.warningSoft,
-                        borderColor = colors.warning.copy(alpha = 0.28f),
-                        contentPadding = PaddingValues(14.dp),
-                        onClick = { onlyUnpaid = true }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ToraDuotoneIcon(ToraIcons.AlertTriangle, colors.onWarningSoft, size = 22.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText(
-                                    text = "정산일이 지난 미수금 ${globalUnpaid.second.size}건",
-                                    style = ToraTheme.typography.headline.copy(color = colors.onWarningSoft)
-                                )
-                                BasicText(
-                                    text = "${PayrollCalculator.formatWon(globalUnpaid.first)} 입금 여부를 확인하세요",
-                                    style = ToraTheme.typography.caption.copy(color = colors.onWarningSoft.copy(alpha = 0.85f)).tnum()
-                                )
-                            }
-                            ToraBadge(
-                                text = "확인",
-                                backgroundColor = colors.surface.copy(alpha = 0.9f),
-                                contentColor = colors.onWarningSoft
-                            )
-                        }
-                    }
-                } else if (todayScheduledJob != null) {
-                    val slot = todayScheduledJob.schedules.first { it.dayOfWeek == today.dayOfWeek.value }
-                    ToraCard(contentPadding = PaddingValues(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ToraAvatarBadge(todayScheduledJob.emoji, Color(todayScheduledJob.colorHex), size = 40.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText(
-                                    text = "오늘 예정 · ${todayScheduledJob.name}",
-                                    style = ToraTheme.typography.headline.copy(color = colors.textPrimary)
-                                )
-                                BasicText(
-                                    text = "${PayrollCalculator.formatMinutes(slot.startMinute)}-${PayrollCalculator.formatMinutes(slot.endMinute)}",
-                                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
-                                )
-                            }
-                            ToraButton(
-                                text = "출근",
-                                leadingIcon = ToraIcons.Play,
-                                height = 36.dp,
-                                onClick = {
-                                    onStartQuickShift(
-                                        todayScheduledJob.name,
-                                        todayScheduledJob.emoji,
-                                        todayScheduledJob.kind,
-                                        todayScheduledJob.payType,
-                                        PayrollCalculator.effectiveJobWage(todayScheduledJob, today),
-                                        todayScheduledJob.id,
-                                        todayScheduledJob.colorHex
-                                    )
-                                }
-                            )
-                        }
-                    }
+                UserPersona.MULTI_JOB -> {
+                    overviewSection()
+                    weeklyHolidaySection()
+                    wishlistSection()
+                    paydaysAndJobsSection()
                 }
-            }
-
-            // 3. Filter Chip Row (Sort AnchoredMenu, Search toggle, Unpaid, Pinned, #Tags, Group-by-Status)
-            item(key = "filter_row") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        item {
-                            ToraChip(
-                                label = sortMode.label,
-                                selected = sortMode != HomeSortMode.LATEST,
-                                leadingIcon = ToraIcons.Sort,
-                                modifier = Modifier.onGloballyPositioned { coords ->
-                                    val r = coords.boundsInWindow()
-                                    sortAnchorBounds = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
-                                },
-                                onClick = { sortMenuExpanded = true }
-                            )
-                        }
-                        item {
-                            ToraChip(
-                                label = "검색",
-                                selected = searchVisible || searchQuery.isNotEmpty(),
-                                leadingIcon = ToraIcons.Search,
-                                onClick = {
-                                    searchVisible = !searchVisible
-                                    if (!searchVisible) searchQuery = ""
-                                }
-                            )
-                        }
-                        item {
-                            ToraChip(
-                                label = "미수금",
-                                selected = onlyUnpaid,
-                                leadingIcon = ToraIcons.AlertTriangle,
-                                selectedBg = colors.warningSoft,
-                                selectedFg = colors.onWarningSoft,
-                                onClick = { onlyUnpaid = !onlyUnpaid }
-                            )
-                        }
-                        item {
-                            ToraChip(
-                                label = "고정됨",
-                                selected = onlyPinned,
-                                leadingIcon = ToraIcons.Pin,
-                                onClick = { onlyPinned = !onlyPinned }
-                            )
-                        }
-                        item {
-                            ToraChip(
-                                label = "상태별 묶기",
-                                selected = groupByStatus,
-                                leadingIcon = ToraIcons.Layers,
-                                onClick = { groupByStatus = !groupByStatus }
-                            )
-                        }
-                        items(allTags) { tag ->
-                            ToraChip(
-                                label = "#$tag",
-                                selected = selectedTag == tag,
-                                onClick = { selectedTag = if (selectedTag == tag) null else tag }
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = searchVisible,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        ToraTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = "근무지, 날짜, #태그, 메모 검색",
-                            leadingIcon = ToraIcons.Search
-                        )
-                    }
-                }
-            }
-
-            // 4. Neutral Skeleton Shimmer while refreshing
-            if (isSkeletonLoading) {
-                items(3, key = { "skel_$it" }) {
-                    ToraCard(contentPadding = PaddingValues(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ToraSkeletonShimmer(Modifier.size(42.dp), cornerRadius = 12.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ToraSkeletonShimmer(Modifier.fillMaxWidth(0.55f).height(14.dp))
-                                ToraSkeletonShimmer(Modifier.fillMaxWidth(0.8f).height(12.dp))
-                            }
-                            ToraSkeletonShimmer(Modifier.width(64.dp).height(18.dp))
-                        }
-                    }
-                }
-            } else if (filteredItems.isEmpty()) {
-                item(key = "empty_inbox") {
-                    ToraEmptyState(
-                        icon = ToraIcons.Wallet,
-                        title = if (rawInboxItems.isEmpty()) "등록된 근무 내역이 없습니다" else "조건에 맞는 항목이 없습니다",
-                        subtitle = if (rawInboxItems.isEmpty()) {
-                            "하단 가운데 + 버튼을 눌러 10초 만에 근무를 등록하거나 스톱워치를 시작해 보세요."
-                        } else {
-                            "검색어나 필터 조건을 해제하면 전체 목록을 볼 수 있습니다."
-                        },
-                        actionLabel = if (rawInboxItems.isEmpty()) "빠른 등록 열기" else "필터 초기화",
-                        onAction = {
-                            if (rawInboxItems.isEmpty()) {
-                                onOpenQuickRegister()
-                            } else {
-                                searchQuery = ""
-                                onlyUnpaid = false
-                                onlyPinned = false
-                                selectedTag = null
-                            }
-                        }
-                    )
-                }
-            } else if (groupByStatus) {
-                val grouped = mapOf(
-                    InboxGroup.UNPAID to filteredItems.filter { !it.isVirtualSchedule && it.record.paymentStatus == PaymentStatus.UNPAID },
-                    InboxGroup.SCHEDULED to filteredItems.filter { it.isVirtualSchedule },
-                    InboxGroup.PAID to filteredItems.filter { !it.isVirtualSchedule && it.record.paymentStatus == PaymentStatus.PAID }
-                )
-                InboxGroup.entries.forEach { group ->
-                    val list = grouped[group].orEmpty()
-                    if (list.isNotEmpty()) {
-                        item(key = "hdr_${group.name}") {
-                            val expanded = group in expandedGroups
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        expandedGroups = if (expanded) expandedGroups - group else expandedGroups + group
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BasicText(
-                                    text = "${group.label} · ${list.size}건",
-                                    style = ToraTheme.typography.caption.copy(
-                                        color = colors.textSecondary,
-                                        fontWeight = FontWeight.Bold
-                                    ).tnum()
-                                )
-                                ToraDuotoneIcon(
-                                    icon = if (expanded) ToraIcons.ChevronLeft else ToraIcons.ChevronRight,
-                                    tint = colors.textTertiary,
-                                    size = 16.dp
-                                )
-                            }
-                        }
-                        if (group in expandedGroups) {
-                            items(list, key = { "grp_${group.name}_${it.record.id}" }) { item ->
-                                HomeWorkCard(
-                                    item = item,
-                                    todayIso = todayIso,
-                                    selectionMode = selectionMode,
-                                    isSelected = item.record.id in selectedIds,
-                                    onCardTap = {
-                                        if (selectionMode && !item.isVirtualSchedule) onToggleSelect(item.record.id)
-                                        else onOpenDetail(item)
-                                    },
-                                    onCardLongPress = {
-                                        if (!item.isVirtualSchedule) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onEnterSelectionMode(item.record.id)
-                                        }
-                                    },
-                                    onCopySummary = {
-                                        clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
-                                        onNotify("근무 정보를 복사했습니다")
-                                    },
-                                    onTogglePin = {
-                                        if (!item.isVirtualSchedule) onTogglePin(item.record.id)
-                                    },
-                                    onTogglePaid = {
-                                        if (item.isVirtualSchedule) onConfirmVirtual(item.record)
-                                        else onTogglePaymentStatus(item.record.id)
-                                    },
-                                    onSharePng = {
-                                        ExportManager.renderWorkDetailCardPngUri(context, item)
-                                            .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
-                                            .onFailure { onNotify("이미지 생성 실패") }
-                                    },
-                                    onShareQr = {
-                                        onShowQrDialog(item.record.title, ExportManager.buildWorkSharePayload(item))
-                                    },
-                                    onDelete = {
-                                        if (!item.isVirtualSchedule) onDeleteRecord(item.record.id)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                items(filteredItems, key = { it.record.id }) { item ->
-                    HomeWorkCard(
-                        item = item,
-                        todayIso = todayIso,
-                        selectionMode = selectionMode,
-                        isSelected = item.record.id in selectedIds,
-                        onCardTap = {
-                            if (selectionMode && !item.isVirtualSchedule) onToggleSelect(item.record.id)
-                            else onOpenDetail(item)
-                        },
-                        onCardLongPress = {
-                            if (!item.isVirtualSchedule) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onEnterSelectionMode(item.record.id)
-                            }
-                        },
-                        onCopySummary = {
-                            clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
-                            onNotify("근무 정보를 복사했습니다")
-                        },
-                        onTogglePin = {
-                            if (!item.isVirtualSchedule) onTogglePin(item.record.id)
-                        },
-                        onTogglePaid = {
-                            if (item.isVirtualSchedule) onConfirmVirtual(item.record)
-                            else onTogglePaymentStatus(item.record.id)
-                        },
-                        onSharePng = {
-                            ExportManager.renderWorkDetailCardPngUri(context, item)
-                                .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
-                                .onFailure { onNotify("이미지 생성 실패") }
-                        },
-                        onShareQr = {
-                            onShowQrDialog(item.record.title, ExportManager.buildWorkSharePayload(item))
-                        },
-                        onDelete = {
-                            if (!item.isVirtualSchedule) onDeleteRecord(item.record.id)
-                        }
-                    )
+                UserPersona.SHORT_TERM_FREELANCE -> {
+                    overviewSection()
+                    wishlistSection()
+                    weeklyHolidaySection()
+                    paydaysAndJobsSection()
                 }
             }
         }
     }
 
-    ToraAnchoredMenu(
-        expanded = sortMenuExpanded,
-        onDismiss = { sortMenuExpanded = false },
-        anchorBoundsInWindow = sortAnchorBounds,
-        items = HomeSortMode.entries.map { mode ->
-            ToraMenuItem(
-                label = mode.label,
-                icon = ToraIcons.Sort,
-                isSelected = sortMode == mode,
-                onClick = { sortMode = mode }
-            )
+    // Manual Stopwatch Sheet
+    ManualStopwatchBottomSheet(
+        show = showStopwatchSheet,
+        jobs = state.jobs,
+        defaultMinWage = state.settings.defaultMinWage,
+        onDismiss = { showStopwatchSheet = false },
+        onStart = { title, iconKey, kind, payType, unit, jobId, colorHex, breakMin, breakType ->
+            onStartStopwatch(title, iconKey, kind, payType, unit, jobId, colorHex, null, breakMin, breakType)
+            showStopwatchSheet = false
+            onNotify("$title 스톱워치를 시작했습니다")
+        }
+    )
+
+    // Tangible Items Manager Sheet
+    TangibleItemsManagerSheet(
+        show = showTangibleManager,
+        items = state.tangibleItems,
+        selectedId = state.settings.selectedTangibleItemId,
+        onDismiss = { showTangibleManager = false },
+        onSelect = {
+            onSelectTangibleItem(it)
+            showTangibleManager = false
+        },
+        onUpsert = onUpsertTangibleItem,
+        onDelete = onDeleteTangibleItem
+    )
+
+    // Wishlist Goal Sheet
+    WishlistGoalEditSheet(
+        show = showGoalSheet,
+        existingGoal = editingGoal,
+        onDismiss = { showGoalSheet = false },
+        onSave = { goal ->
+            onUpsertWishlistGoal(goal)
+            showGoalSheet = false
+            onNotify("${goal.title} 목표가 저장되었습니다")
+        },
+        onDelete = { id ->
+            onDeleteWishlistGoal(id)
+            showGoalSheet = false
+            onNotify("목표가 삭제되었습니다")
+        }
+    )
+
+    // Goal Archive Sheet
+    GoalArchiveBottomSheet(
+        show = showGoalArchiveSheet,
+        archives = state.archivedGoals,
+        onDismiss = { showGoalArchiveSheet = false },
+        onDelete = { id ->
+            onDeleteArchivedGoal(id)
+            onNotify("보관 항목이 삭제되었습니다")
         }
     )
 }
 
 @Composable
-private fun KpiCellCard(
-    label: String,
-    valueText: String,
-    subText: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-    useOdometer: Boolean = false,
-    highlighted: Boolean = false,
-    onClick: (() -> Unit)? = null
+private fun ActiveFocusTimerCard(
+    allShifts: List<LiveShiftSnapshot>,
+    selectedShift: LiveShiftSnapshot,
+    selectedTangible: TangibleItem?,
+    onSelectShift: (String) -> Unit,
+    onOpenTangibleManager: () -> Unit,
+    onToggleBreak: () -> Unit,
+    onClockOut: () -> Unit,
+    onOpenStopwatch: () -> Unit
 ) {
     val colors = ToraTheme.colors
+    val accent = Color(selectedShift.colorHex)
     ToraCard(
-        modifier = modifier,
-        backgroundColor = if (highlighted) colors.warningSoft else colors.surface,
-        borderColor = if (highlighted) colors.warning.copy(alpha = 0.45f) else colors.border,
-        cornerRadius = 14.dp,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
-        onClick = onClick
+        backgroundColor = colors.surface,
+        borderColor = accent.copy(alpha = 0.4f),
+        contentPadding = PaddingValues(18.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(
-                text = label,
-                style = ToraTheme.typography.label.copy(color = colors.textTertiary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (useOdometer) {
-                OdometerText(
-                    text = valueText,
-                    style = ToraTheme.typography.title3,
-                    color = colors.textPrimary
-                )
-            } else {
-                BasicText(
-                    text = valueText,
-                    style = ToraTheme.typography.title3.copy(color = accentColor).tnum(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (allShifts.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(allShifts, key = { it.runtimeKey }) { s ->
+                        ToraChip(
+                            label = s.title,
+                            selected = s.runtimeKey == selectedShift.runtimeKey,
+                            onClick = { onSelectShift(s.runtimeKey) }
+                        )
+                    }
+                }
             }
-            BasicText(
-                text = subText,
-                style = ToraTheme.typography.label.copy(color = colors.textSecondary).tnum(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-internal fun HomeWorkCard(
-    item: ResolvedRecordItem,
-    todayIso: String,
-    selectionMode: Boolean,
-    isSelected: Boolean,
-    onCardTap: () -> Unit,
-    onCardLongPress: () -> Unit,
-    onCopySummary: () -> Unit,
-    onTogglePin: () -> Unit,
-    onTogglePaid: () -> Unit,
-    onSharePng: () -> Unit,
-    onShareQr: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val colors = ToraTheme.colors
-    val rec = item.record
-    val br = item.breakdown
-    var menuExpanded by remember { mutableStateOf(false) }
-    var menuAnchorBounds by remember { mutableStateOf<IntRect?>(null) }
-
-    val statusBg: Color
-    val statusFg: Color
-    val statusLabel: String
-    when {
-        item.isVirtualSchedule && rec.date <= todayIso -> {
-            statusBg = colors.infoSoft; statusFg = colors.onInfoSoft; statusLabel = "확정 필요"
-        }
-        item.isVirtualSchedule -> {
-            statusBg = colors.surfaceSecondary; statusFg = colors.textSecondary; statusLabel = "예정"
-        }
-        rec.paymentStatus == PaymentStatus.UNPAID -> {
-            statusBg = colors.warningSoft; statusFg = colors.onWarningSoft; statusLabel = "입금 대기"
-        }
-        else -> {
-            statusBg = colors.successSoft; statusFg = colors.onSuccessSoft; statusLabel = "입금 완료"
-        }
-    }
-
-    val swipeContent: @Composable () -> Unit = {
-        ToraCard(
-            backgroundColor = if (isSelected) colors.brandSoft else colors.surface,
-            borderColor = if (isSelected) colors.brand.copy(alpha = 0.5f) else colors.border,
-            contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-            onClick = onCardTap,
-            onLongClick = onCardLongPress
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (selectionMode && !item.isVirtualSchedule) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) colors.brand else colors.surfaceSecondary)
-                            .border(1.5.dp, if (isSelected) colors.brand else colors.textTertiary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) {
-                            ToraDuotoneIcon(ToraIcons.CheckCircle, Color.White, size = 16.dp, secondaryAlpha = 0f)
-                        }
-                    }
-                } else {
-                    ToraAvatarBadge(
-                        iconKey = rec.emoji,
-                        accentColor = Color(rec.colorHex),
-                        size = 42.dp
+                ToraAvatarBadge(iconKey = selectedShift.emoji, accentColor = accent, size = 40.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                        text = selectedShift.title,
+                        style = ToraTheme.typography.headline.copy(color = colors.textPrimary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    BasicText(
+                        text = if (selectedShift.isPaused) "휴게 중 · ${selectedShift.pauseReason ?: "일시정지"}" else "실시간 근무 중 · ${PayrollCalculator.formatWon(selectedShift.unitAmount)}",
+                        style = ToraTheme.typography.caption.copy(color = if (selectedShift.isPaused) colors.warning else colors.textSecondary).tnum()
                     )
                 }
+                if (selectedShift.isBoostActive) {
+                    ToraBadge(
+                        text = String.format(Locale.US, "%.1fx", selectedShift.boostMultiplier),
+                        backgroundColor = colors.warningSoft,
+                        contentColor = colors.onWarningSoft
+                    )
+                }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+            OdometerText(
+                text = PayrollCalculator.formatWon(selectedShift.liveEarnedWon.toLong()),
+                style = ToraTheme.typography.display.copy(fontSize = 34.sp, lineHeight = 40.sp),
+                color = if (selectedShift.isPaused) colors.textSecondary else colors.brand
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicText(
+                    text = "경과 ${PayrollCalculator.formatDurationKorean((selectedShift.elapsedWorkMillis / 60_000L).toInt())}",
+                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                )
+                BasicText(
+                    text = "분당 +${String.format(Locale.US, "%,.0f", selectedShift.perMinuteRateWon)}원",
+                    style = ToraTheme.typography.caption.copy(color = colors.brand, fontWeight = FontWeight.SemiBold).tnum()
+                )
+            }
+
+            selectedShift.progressFraction?.let { frac ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceSecondary)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (rec.isPinned) {
-                            ToraDuotoneIcon(ToraIcons.Pin, colors.brand, size = 13.dp)
-                        }
-                        BasicText(
-                            text = rec.title,
-                            style = ToraTheme.typography.headline.copy(color = colors.textPrimary),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(frac.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+            }
+
+            if (selectedTangible != null && selectedTangible.unitPrice > 0L) {
+                val qty = selectedShift.liveEarnedWon / selectedTangible.unitPrice.toDouble()
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceSecondary)
+                        .clickable(onClick = onOpenTangibleManager)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ToraDuotoneIcon(ToraIcons.resolveWorkplace(selectedTangible.emoji), colors.brand, size = 14.dp)
+                    BasicText(
+                        text = "${selectedTangible.name} 약 ${String.format(Locale.US, "%.2f", qty)}개",
+                        style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ToraButton(
+                    text = if (selectedShift.isPaused) "재개" else "휴게",
+                    style = ToraButtonStyle.SECONDARY,
+                    leadingIcon = if (selectedShift.isPaused) ToraIcons.Play else ToraIcons.Pause,
+                    onClick = onToggleBreak,
+                    modifier = Modifier.weight(1f)
+                )
+                ToraButton(
+                    text = "퇴근",
+                    style = ToraButtonStyle.DESTRUCTIVE,
+                    leadingIcon = ToraIcons.Stop,
+                    onClick = onClockOut,
+                    modifier = Modifier.weight(1f)
+                )
+                ToraIconButton(
+                    icon = ToraIcons.Plus,
+                    contentDescription = "추가 스톱워치",
+                    containerColor = colors.surfaceSecondary,
+                    size = 46.dp,
+                    onClick = onOpenStopwatch
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyOnboardingFocusCard(
+    defaultMinWage: Long,
+    userPersona: UserPersona,
+    onAddRegularJob: () -> Unit,
+    onQuickAddShortTerm: () -> Unit,
+    onOpenStopwatch: () -> Unit
+) {
+    val colors = ToraTheme.colors
+    ToraCard(contentPadding = PaddingValues(20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToraBadge(
+                text = userPersona.label,
+                backgroundColor = colors.brandSoft,
+                contentColor = colors.onBrandSoft
+            )
+            BasicText(
+                text = "첫 근무지를 등록하고\n실시간 급여 계산을 시작하세요",
+                style = ToraTheme.typography.title2.copy(color = colors.textPrimary)
+            )
+            BasicText(
+                text = "기본 최저시급 ${PayrollCalculator.formatWon(defaultMinWage)} 기준 · 주휴수당·세금 자동 계산",
+                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToraButton(
+                    text = "고정 근무 등록",
+                    onClick = onAddRegularJob,
+                    modifier = Modifier.weight(1f)
+                )
+                ToraButton(
+                    text = "단기 알바 등록",
+                    style = ToraButtonStyle.SECONDARY,
+                    onClick = onQuickAddShortTerm,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            ToraButton(
+                text = "스톱워치 바로 시작",
+                style = ToraButtonStyle.GHOST,
+                leadingIcon = ToraIcons.Play,
+                onClick = onOpenStopwatch,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun StandbyFocusCard(
+    jobs: List<Job>,
+    templates: List<com.albatora.app.model.ShortTermTemplate>,
+    onStartJob: (Job) -> Unit,
+    onStartTemplate: (com.albatora.app.model.ShortTermTemplate) -> Unit,
+    onOpenStopwatch: () -> Unit
+) {
+    val colors = ToraTheme.colors
+    ToraCard(contentPadding = PaddingValues(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(
+                        text = "진행 중인 근무가 없어요",
+                        style = ToraTheme.typography.title3.copy(color = colors.textPrimary)
+                    )
+                    BasicText(
+                        text = "근무지를 눌러 실시간 시급 카운트를 시작하세요",
+                        style = ToraTheme.typography.caption.copy(color = colors.textSecondary)
+                    )
+                }
+                ToraDuotoneIcon(ToraIcons.Clock, colors.brand, size = 24.dp)
+            }
+            if (jobs.isNotEmpty() || templates.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(jobs, key = { "qs_job_${it.id}" }) { job ->
+                        ToraChip(
+                            label = job.name,
+                            selected = false,
+                            leadingIcon = ToraIcons.Play,
+                            onClick = { onStartJob(job) }
                         )
                     }
+                    items(templates, key = { "qs_tpl_${it.id}" }) { tpl ->
+                        ToraChip(
+                            label = tpl.name,
+                            selected = false,
+                            leadingIcon = ToraIcons.Play,
+                            onClick = { onStartTemplate(tpl) }
+                        )
+                    }
+                }
+            }
+            ToraButton(
+                text = "새 근무 직접 스톱워치 시작",
+                leadingIcon = ToraIcons.Play,
+                onClick = onOpenStopwatch,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
 
-                    // Hyphen-formatted identifier + STRICTLY bounded copy icon hitbox (32dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+@Composable
+private fun WeeklyHolidayAndPaydayCard(
+    weekWorkedMinutes: Int,
+    nearestPayday: PaydayCountdownInfo?,
+    unpaidAmount: Long,
+    unpaidCount: Int,
+    scheduledPendingAmount: Long,
+    scheduledPendingCount: Int,
+    onClickPayday: () -> Unit,
+    onClickUnpaid: () -> Unit
+) {
+    val colors = ToraTheme.colors
+    val targetMinutes = 15 * 60
+    val progress = (weekWorkedMinutes.toFloat() / targetMinutes.toFloat()).coerceIn(0f, 1f)
+    val eligible = weekWorkedMinutes >= targetMinutes
+
+    ToraCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicText(
+                    text = "이번 주 주휴수당 조건",
+                    style = ToraTheme.typography.caption.copy(color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+                )
+                ToraBadge(
+                    text = if (eligible) "달성 완료" else "${PayrollCalculator.formatDurationKorean(targetMinutes - weekWorkedMinutes)} 남음",
+                    backgroundColor = if (eligible) colors.successSoft else colors.brandSoft,
+                    contentColor = if (eligible) colors.onSuccessSoft else colors.onBrandSoft
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicText(
+                    text = "${String.format(Locale.US, "%.1f", weekWorkedMinutes / 60.0)}시간 / 15.0시간",
+                    style = ToraTheme.typography.headline.copy(color = colors.textPrimary).tnum()
+                )
+                BasicText(
+                    text = "${(progress * 100).toInt()}%",
+                    style = ToraTheme.typography.caption.copy(color = if (eligible) colors.success else colors.brand, fontWeight = FontWeight.Bold).tnum()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceSecondary)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(if (eligible) colors.success else colors.brand)
+                )
+            }
+            ToraDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceSecondary)
+                        .clickable(enabled = nearestPayday != null, onClick = onClickPayday)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    BasicText(
+                        text = "가장 가까운 월급날",
+                        style = ToraTheme.typography.label.copy(color = colors.textTertiary)
+                    )
+                    if (nearestPayday != null) {
                         BasicText(
-                            text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
-                            style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum(),
+                            text = "${nearestPayday.jobName} · ${if (nearestPayday.dDay <= 0) "D-Day" else "D-${nearestPayday.dDay}"}",
+                            style = ToraTheme.typography.caption.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold).tnum(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onCopySummary
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ToraDuotoneIcon(
-                                icon = ToraIcons.Copy,
-                                tint = colors.textTertiary,
-                                size = 14.dp,
-                                contentDescription = "근무 정보 복사"
+                    } else {
+                        BasicText(
+                            text = "등록된 고정 근무 없음",
+                            style = ToraTheme.typography.caption.copy(color = colors.textTertiary)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (unpaidCount > 0) colors.warningSoft else colors.surfaceSecondary)
+                        .clickable(onClick = onClickUnpaid)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    BasicText(
+                        text = if (unpaidCount > 0) "미수금 ${unpaidCount}건" else "입금 예정 ${scheduledPendingCount}건",
+                        style = ToraTheme.typography.label.copy(color = if (unpaidCount > 0) colors.onWarningSoft else colors.textTertiary)
+                    )
+                    BasicText(
+                        text = PayrollCalculator.formatWon(if (unpaidCount > 0) unpaidAmount else scheduledPendingAmount),
+                        style = ToraTheme.typography.caption.copy(
+                            color = if (unpaidCount > 0) colors.onWarningSoft else colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        ).tnum(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualStopwatchBottomSheet(
+    show: Boolean,
+    jobs: List<Job>,
+    defaultMinWage: Long,
+    onDismiss: () -> Unit,
+    onStart: (
+        title: String,
+        iconKey: String,
+        kind: JobKind,
+        payType: PayType,
+        unitAmount: Long,
+        jobId: String?,
+        colorHex: Long,
+        breakMinutes: Int,
+        breakPayType: BreakPayType
+    ) -> Unit
+) {
+    val colors = ToraTheme.colors
+    var title by remember(show) { mutableStateOf("") }
+    var amountText by remember(show) { mutableStateOf(defaultMinWage.toString()) }
+    var payTypeIdx by remember(show) { mutableIntStateOf(0) } // 0=시급, 1=일당, 2=건당
+    var selectedJobId by remember(show) { mutableStateOf<String?>(null) }
+
+    ToraBottomSheet(show = show, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BasicText("즉석 스톱워치 시작", style = ToraTheme.typography.title3.copy(color = colors.textPrimary))
+            if (jobs.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(jobs, key = { it.id }) { job ->
+                        ToraChip(
+                            label = job.name,
+                            selected = selectedJobId == job.id,
+                            onClick = {
+                                selectedJobId = job.id
+                                title = job.name
+                                amountText = PayrollCalculator.effectiveJobWage(job, LocalDate.now()).toString()
+                                payTypeIdx = when (job.payType) {
+                                    PayType.HOURLY -> 0
+                                    PayType.DAILY -> 1
+                                    PayType.PER_TASK -> 2
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+            ToraTextField(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = "예: 카페 대타, 물류 야간",
+                label = "근무명"
+            )
+            ToraSegmentedControl(
+                options = listOf("시급", "일당", "건당"),
+                selectedIndex = payTypeIdx,
+                onSelect = { payTypeIdx = it }
+            )
+            ToraTextField(
+                value = amountText,
+                onValueChange = { amountText = it.filter(Char::isDigit).take(8) },
+                placeholder = defaultMinWage.toString(),
+                label = "금액 (원)",
+                useTnum = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            ToraButton(
+                text = "지금 바로 출근",
+                leadingIcon = ToraIcons.Play,
+                onClick = {
+                    val unit = amountText.toLongOrNull()?.coerceAtLeast(1L) ?: defaultMinWage
+                    val job = jobs.find { it.id == selectedJobId }
+                    val payType = when (payTypeIdx) {
+                        1 -> PayType.DAILY
+                        2 -> PayType.PER_TASK
+                        else -> PayType.HOURLY
+                    }
+                    onStart(
+                        title.trim().ifBlank { job?.name ?: "즉석 근무" },
+                        job?.emoji ?: "store",
+                        job?.kind ?: JobKind.SHORT_TERM,
+                        payType,
+                        unit,
+                        job?.id,
+                        job?.colorHex ?: 0xFF2563EB,
+                        0,
+                        BreakPayType.PAID
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun TangibleItemsManagerSheet(
+    show: Boolean,
+    items: List<TangibleItem>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+    onUpsert: (TangibleItem) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val colors = ToraTheme.colors
+    var name by remember(show) { mutableStateOf("") }
+    var priceText by remember(show) { mutableStateOf("") }
+
+    ToraBottomSheet(show = show, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BasicText("체감 환산 항목", style = ToraTheme.typography.title3.copy(color = colors.textPrimary))
+            items.forEach { item ->
+                val isSel = item.id == selectedId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSel) colors.brandSoft else colors.surfaceSecondary)
+                        .clickable { onSelect(item.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ToraDuotoneIcon(
+                            ToraIcons.resolveWorkplace(item.emoji),
+                            if (isSel) colors.onBrandSoft else colors.textSecondary,
+                            size = 18.dp
+                        )
+                        Column {
+                            BasicText(
+                                item.name,
+                                style = ToraTheme.typography.bodyMedium.copy(
+                                    color = if (isSel) colors.onBrandSoft else colors.textPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                            BasicText(
+                                PayrollCalculator.formatWon(item.unitPrice),
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
                             )
                         }
                     }
+                    ToraIconButton(ToraIcons.Trash, "삭제", { onDelete(item.id) }, tint = colors.danger, size = 34.dp, iconSize = 16.dp)
+                }
+            }
+            ToraDivider()
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToraTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = "아메리카노",
+                    label = "항목명",
+                    modifier = Modifier.weight(1f)
+                )
+                ToraTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it.filter(Char::isDigit).take(8) },
+                    placeholder = "4500",
+                    label = "가격 (원)",
+                    useTnum = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            ToraButton(
+                text = "항목 추가",
+                enabled = name.isNotBlank() && (priceText.toLongOrNull() ?: 0L) > 0L,
+                onClick = {
+                    val price = priceText.toLongOrNull() ?: return@ToraButton
+                    onUpsert(
+                        TangibleItem(
+                            id = "tan_${UUID.randomUUID()}",
+                            name = name.trim(),
+                            emoji = "coffee",
+                            unitPrice = price
+                        )
+                    )
+                    name = ""
+                    priceText = ""
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
 
-                    if (rec.tags.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            rec.tags.take(3).forEach { tag ->
-                                BasicText(
-                                    text = "#$tag",
-                                    style = ToraTheme.typography.label.copy(color = colors.brand)
-                                )
-                            }
+@Composable
+private fun WishlistGoalEditSheet(
+    show: Boolean,
+    existingGoal: WishlistGoal?,
+    onDismiss: () -> Unit,
+    onSave: (WishlistGoal) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val colors = ToraTheme.colors
+    var title by remember(show, existingGoal) { mutableStateOf(existingGoal?.title ?: "") }
+    var targetText by remember(show, existingGoal) { mutableStateOf(existingGoal?.targetAmount?.toString() ?: "") }
+
+    ToraBottomSheet(show = show, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BasicText(
+                if (existingGoal == null) "위시리스트 목표 추가" else "위시리스트 목표 수정",
+                style = ToraTheme.typography.title3.copy(color = colors.textPrimary)
+            )
+            ToraTextField(value = title, onValueChange = { title = it }, placeholder = "예: 일본 여행 항공권", label = "목표명")
+            ToraTextField(
+                value = targetText,
+                onValueChange = { targetText = it.filter(Char::isDigit).take(9) },
+                placeholder = "500000",
+                label = "목표 금액 (원)",
+                useTnum = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (existingGoal != null) {
+                    ToraButton(
+                        text = "삭제",
+                        style = ToraButtonStyle.DESTRUCTIVE,
+                        onClick = { onDelete(existingGoal.id) },
+                        modifier = Modifier.weight(0.7f)
+                    )
+                }
+                ToraButton(
+                    text = "저장",
+                    enabled = title.isNotBlank() && (targetText.toLongOrNull() ?: 0L) > 0L,
+                    onClick = {
+                        val amount = targetText.toLongOrNull() ?: return@ToraButton
+                        onSave(
+                            WishlistGoal(
+                                id = existingGoal?.id ?: "goal_${UUID.randomUUID()}",
+                                title = title.trim(),
+                                emoji = existingGoal?.emoji?.ifBlank { "star" } ?: "star",
+                                targetAmount = amount
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalArchiveBottomSheet(
+    show: Boolean,
+    archives: List<com.albatora.app.model.ArchivedGoalAchievement>,
+    onDismiss: () -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val colors = ToraTheme.colors
+    ToraBottomSheet(show = show, onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            BasicText("달성 목표 보관함", style = ToraTheme.typography.title3.copy(color = colors.textPrimary))
+            if (archives.isEmpty()) {
+                BasicText("아직 보관된 목표가 없습니다", style = ToraTheme.typography.bodySmall.copy(color = colors.textTertiary))
+            } else {
+                archives.forEach { arch ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceSecondary)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicText(arch.title, style = ToraTheme.typography.headline.copy(color = colors.textPrimary))
+                            val date = Instant.ofEpochMilli(arch.achievedAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                            BasicText(
+                                "${PayrollCalculator.formatWon(arch.targetAmount)} · $date 달성",
+                                style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                            )
                         }
+                        ToraIconButton(ToraIcons.Trash, "삭제", { onDelete(arch.id) }, tint = colors.danger, size = 34.dp, iconSize = 16.dp)
                     }
                 }
-
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    BasicText(
-                        text = PayrollCalculator.formatWon(br.netPay),
-                        style = ToraTheme.typography.headline.copy(color = colors.textPrimary).tnum(),
-                        maxLines = 1
-                    )
-                    ToraBadge(
-                        text = statusLabel,
-                        backgroundColor = statusBg,
-                        contentColor = statusFg
-                    )
-                }
-
-                ToraIconButton(
-                    icon = ToraIcons.MoreDots,
-                    contentDescription = "빠른 액션 메뉴",
-                    size = 36.dp,
-                    iconSize = 18.dp,
-                    tint = colors.textTertiary,
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        val r = coords.boundsInWindow()
-                        menuAnchorBounds = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
-                    },
-                    onClick = { menuExpanded = true }
-                )
             }
         }
     }
-
-    if (selectionMode || item.isVirtualSchedule) {
-        swipeContent()
-    } else {
-        ToraSwipeableRow(
-            onSwipeRight = onTogglePaid,
-            onSwipeLeft = onDelete,
-            rightIcon = ToraIcons.CheckCircle,
-            rightColor = if (rec.paymentStatus == PaymentStatus.UNPAID) colors.success else colors.warning,
-            leftIcon = ToraIcons.Trash,
-            leftColor = colors.danger
-        ) {
-            swipeContent()
-        }
-    }
-
-    ToraAnchoredMenu(
-        expanded = menuExpanded,
-        onDismiss = { menuExpanded = false },
-        anchorBoundsInWindow = menuAnchorBounds,
-        items = buildList {
-            add(ToraMenuItem("요약 복사", ToraIcons.Copy, onClick = onCopySummary))
-            if (!item.isVirtualSchedule) {
-                add(
-                    ToraMenuItem(
-                        label = if (rec.isPinned) "고정 해제" else "상단 고정",
-                        icon = ToraIcons.Pin,
-                        onClick = onTogglePin
-                    )
-                )
-                add(
-                    ToraMenuItem(
-                        label = if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료 처리" else "입금 대기로 변경",
-                        icon = ToraIcons.CheckCircle,
-                        onClick = onTogglePaid
-                    )
-                )
-            } else if (rec.date <= todayIso) {
-                add(ToraMenuItem("정상 근무로 확정", ToraIcons.CheckCircle, onClick = onTogglePaid))
-            }
-            add(ToraMenuItem("PNG 카드 공유", ToraIcons.Share, onClick = onSharePng))
-            add(ToraMenuItem("QR 코드 공유", ToraIcons.QrCode, onClick = onShareQr))
-            if (!item.isVirtualSchedule) {
-                add(ToraMenuItem("삭제", ToraIcons.Trash, isDestructive = true, onClick = onDelete))
-            }
-        }
-    )
 }

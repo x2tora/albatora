@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
 import android.app.Activity
-import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -34,7 +33,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.domain.PayrollCalculator
@@ -44,10 +46,12 @@ import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.WorkRecord
 import com.albatora.app.ui.components.AppUpdateDialog
 import com.albatora.app.ui.ds.CollapsingTopBar
+import com.albatora.app.ui.ds.ToraAnchoredMenu
 import com.albatora.app.ui.ds.ToraBottomBar
 import com.albatora.app.ui.ds.ToraConfirmDialog
 import com.albatora.app.ui.ds.ToraIconButton
 import com.albatora.app.ui.ds.ToraIcons
+import com.albatora.app.ui.ds.ToraMenuItem
 import com.albatora.app.ui.ds.ToraMotion
 import com.albatora.app.ui.ds.ToraSelectionFloatingBar
 import com.albatora.app.ui.ds.ToraSnackbarHost
@@ -58,6 +62,7 @@ import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
+import kotlin.math.roundToInt
 
 @Serializable
 sealed interface ToraRoute {
@@ -68,7 +73,7 @@ sealed interface ToraRoute {
     data class WorkDetail(val recordId: String, val dateIso: String) : ToraRoute
 
     @Serializable
-    data object Calculator : ToraRoute
+    data object Analytics : ToraRoute
 
     @Serializable
     data object Settings : ToraRoute
@@ -106,9 +111,13 @@ fun MainScaffoldScreen(
     }
 
     val backStack = remember { mutableStateListOf<ToraRoute>(ToraRoute.Main) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = 근무, 1 = 리포트
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=홈, 1=달력, 2=기록, 3=계산기
+    var showHomeAddMenu by remember { mutableStateOf(false) }
+    var homeAddAnchor by remember { mutableStateOf<IntRect?>(null) }
     var showQuickRegisterSheet by remember { mutableStateOf(false) }
-    var homeSearchTrigger by remember { mutableStateOf(false) }
+    var stopwatchTrigger by remember { mutableIntStateOf(0) }
+    var unpaidFilterNonce by remember { mutableIntStateOf(0) }
+    var calendarSelectedDate by remember { mutableStateOf(LocalDate.now()) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -116,18 +125,21 @@ fun MainScaffoldScreen(
     var lastBackPressedAtMs by remember { mutableLongStateOf(0L) }
 
     val homeListState = rememberLazyListState()
-    val reportsListState = rememberLazyListState()
+    val calendarListState = rememberLazyListState()
+    val recordsListState = rememberLazyListState()
+    val calculatorListState = rememberLazyListState()
 
-    val homeCollapse by remember {
-        derivedStateOf {
-            if (homeListState.firstVisibleItemIndex > 0) 1f
-            else (homeListState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
-        }
+    val activeListState = when (selectedTab) {
+        0 -> homeListState
+        1 -> calendarListState
+        2 -> recordsListState
+        else -> calculatorListState
     }
-    val reportsCollapse by remember {
+
+    val activeCollapse by remember(selectedTab) {
         derivedStateOf {
-            if (reportsListState.firstVisibleItemIndex > 0) 1f
-            else (reportsListState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+            if (activeListState.firstVisibleItemIndex > 0) 1f
+            else (activeListState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
         }
     }
 
@@ -135,9 +147,10 @@ fun MainScaffoldScreen(
         if (launchActionNonce > 0) {
             backStack.clear()
             backStack.add(ToraRoute.Main)
-            selectedTab = launchTargetTab.coerceIn(0, 1)
+            selectedTab = launchTargetTab.coerceIn(0, 3)
             if (launchOpenStopwatch) {
-                showQuickRegisterSheet = true
+                selectedTab = 0
+                stopwatchTrigger++
             }
         }
     }
@@ -152,6 +165,7 @@ fun MainScaffoldScreen(
     BackHandler {
         when {
             qrDialogState != null -> qrDialogState = null
+            showHomeAddMenu -> showHomeAddMenu = false
             showQuickRegisterSheet -> showQuickRegisterSheet = false
             selectionMode -> {
                 selectionMode = false
@@ -198,6 +212,8 @@ fun MainScaffoldScreen(
         notify("${rec.title} 근무가 확정되었습니다")
     }
 
+    val tabTitles = listOf("알바토라", "달력", "기록 · 정산", "급여 계산기")
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -231,24 +247,51 @@ fun MainScaffoldScreen(
                         is ToraRoute.Main -> {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 CollapsingTopBar(
-                                    title = if (selectedTab == 0) "알바토라" else "기록 · 리포트",
-                                    subtitle = if (selectedTab == 0) "오늘의 근무와 정산을 한눈에" else null,
-                                    collapseFraction = if (selectedTab == 0) homeCollapse else reportsCollapse,
+                                    title = tabTitles.getOrElse(selectedTab) { "알바토라" },
+                                    collapseFraction = activeCollapse,
                                     actions = {
-                                        if (selectedTab == 0) {
-                                            ToraIconButton(
-                                                icon = ToraIcons.Search,
-                                                contentDescription = "검색",
-                                                size = 40.dp,
-                                                onClick = { homeSearchTrigger = !homeSearchTrigger }
-                                            )
+                                        when (selectedTab) {
+                                            0 -> {
+                                                ToraIconButton(
+                                                    icon = ToraIcons.Plus,
+                                                    contentDescription = "추가",
+                                                    size = 40.dp,
+                                                    onClick = { showHomeAddMenu = true },
+                                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                                        val b = coords.boundsInWindow()
+                                                        homeAddAnchor = IntRect(
+                                                            left = b.left.roundToInt(),
+                                                            top = b.top.roundToInt(),
+                                                            right = b.right.roundToInt(),
+                                                            bottom = b.bottom.roundToInt()
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            1 -> {
+                                                ToraIconButton(
+                                                    icon = ToraIcons.Plus,
+                                                    contentDescription = "근무 추가",
+                                                    size = 40.dp,
+                                                    onClick = {
+                                                        backStack.add(
+                                                            ToraRoute.QuickAddShortTerm(
+                                                                null,
+                                                                PayrollCalculator.formatDate(calendarSelectedDate)
+                                                            )
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            2 -> {
+                                                ToraIconButton(
+                                                    icon = ToraIcons.Report,
+                                                    contentDescription = "통계",
+                                                    size = 40.dp,
+                                                    onClick = { backStack.add(ToraRoute.Analytics) }
+                                                )
+                                            }
                                         }
-                                        ToraIconButton(
-                                            icon = ToraIcons.Calculator,
-                                            contentDescription = "급여 계산기",
-                                            size = 40.dp,
-                                            onClick = { backStack.add(ToraRoute.Calculator) }
-                                        )
                                         ToraIconButton(
                                             icon = ToraIcons.Settings,
                                             contentDescription = "설정",
@@ -259,14 +302,70 @@ fun MainScaffoldScreen(
                                 )
 
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    if (selectedTab == 0) {
-                                        HomeScreen(
+                                    when (selectedTab) {
+                                        0 -> HomeScreen(
                                             state = state,
                                             liveDashboard = liveDashboard,
                                             listState = homeListState,
-                                            topPadding = 0.dp,
-                                            bottomPadding = 8.dp,
-                                            externalSearchVisible = homeSearchTrigger,
+                                            bottomPadding = 16.dp,
+                                            openStopwatchTrigger = stopwatchTrigger,
+                                            onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
+                                            onAddRegularJob = { backStack.add(ToraRoute.AddEditRegularJob(null, null)) },
+                                            onEditRegularJob = { id -> backStack.add(ToraRoute.AddEditRegularJob(id, null)) },
+                                            onQuickAddShortTerm = { backStack.add(ToraRoute.QuickAddShortTerm(null, null)) },
+                                            onOpenUnpaidRecords = {
+                                                selectedTab = 2
+                                                unpaidFilterNonce++
+                                            },
+                                            onOpenAnalytics = { backStack.add(ToraRoute.Analytics) },
+                                            onToggleBreak = viewModel::toggleBreak,
+                                            onClockOut = viewModel::clockOut,
+                                            onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
+                                                viewModel.startStopwatch(
+                                                    title = title,
+                                                    emoji = iconKey,
+                                                    kind = kind,
+                                                    payType = payType,
+                                                    unitAmount = unit,
+                                                    jobId = jobId,
+                                                    colorHex = color,
+                                                    plannedDurationMinutes = planned,
+                                                    unpaidBreakMinutes = breakMin,
+                                                    breakPayType = breakType
+                                                )
+                                            },
+                                            onSelectTangibleItem = viewModel::selectTangibleItem,
+                                            onUpsertTangibleItem = viewModel::upsertTangibleItem,
+                                            onDeleteTangibleItem = viewModel::deleteTangibleItem,
+                                            onUpsertWishlistGoal = viewModel::upsertWishlistGoal,
+                                            onDeleteWishlistGoal = viewModel::deleteWishlistGoal,
+                                            onArchiveWishlistGoal = viewModel::archiveWishlistGoal,
+                                            onDeleteArchivedGoal = viewModel::deleteArchivedGoal,
+                                            onRefresh = { viewModel.refreshAll() },
+                                            onNotify = notify
+                                        )
+                                        1 -> CalendarScreen(
+                                            state = state,
+                                            listState = calendarListState,
+                                            bottomPadding = 16.dp,
+                                            onSelectedDateChanged = { calendarSelectedDate = it },
+                                            onOpenDetail = { id, dateIso -> backStack.add(ToraRoute.WorkDetail(id, dateIso)) },
+                                            onAddShortTermOnDate = { dateIso -> backStack.add(ToraRoute.QuickAddShortTerm(null, dateIso)) },
+                                            onConfirmVirtual = ::confirmVirtual,
+                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                            onExtendOneHour = viewModel::extendOneHour,
+                                            onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
+                                            onMarkAbsent = viewModel::markAbsent,
+                                            onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
+                                            onStampTemplateOnDate = viewModel::stampTemplateOnDate,
+                                            onUndoStampRecord = viewModel::deleteRecord,
+                                            onNotify = notify
+                                        )
+                                        2 -> RecordsScreen(
+                                            state = state,
+                                            listState = recordsListState,
+                                            bottomPadding = 16.dp,
+                                            externalUnpaidFilterNonce = unpaidFilterNonce,
                                             selectionMode = selectionMode,
                                             selectedIds = selectedIds,
                                             onEnterSelectionMode = { id ->
@@ -277,65 +376,25 @@ fun MainScaffoldScreen(
                                                 selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
                                                 if (selectedIds.isEmpty()) selectionMode = false
                                             },
-                                            onOpenDetail = { item ->
-                                                backStack.add(ToraRoute.WorkDetail(item.record.id, item.record.date))
-                                            },
-                                            onTogglePaymentStatus = { id ->
-                                                viewModel.togglePaymentStatus(id)
-                                                notify("입금 상태를 변경했습니다")
-                                            },
-                                            onTogglePin = { id ->
-                                                viewModel.toggleRecordPinned(id)
-                                            },
+                                            onOpenAnalytics = { backStack.add(ToraRoute.Analytics) },
+                                            onOpenDetail = { item -> backStack.add(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
                                             onConfirmVirtual = ::confirmVirtual,
-                                            onDeleteRecord = { id ->
-                                                viewModel.deleteRecord(id)
-                                                notify("근무 기록을 삭제했습니다")
-                                            },
-                                            onToggleBreak = viewModel::toggleBreak,
-                                            onClockOut = viewModel::clockOut,
-                                            onStartQuickShift = { title, iconKey, kind, payType, unit, jobId, color ->
-                                                viewModel.startStopwatch(
-                                                    title = title,
-                                                    emoji = iconKey,
-                                                    kind = kind,
-                                                    payType = payType,
-                                                    unitAmount = unit,
-                                                    jobId = jobId,
-                                                    colorHex = color,
-                                                    plannedDurationMinutes = null,
-                                                    unpaidBreakMinutes = 0,
-                                                    breakPayType = BreakPayType.PAID
-                                                )
-                                                notify("$title 출근을 시작했습니다")
-                                            },
-                                            onOpenQuickRegister = { showQuickRegisterSheet = true },
-                                            onRefresh = { viewModel.refreshAll() },
-                                            onShowQrDialog = { t, p -> qrDialogState = t to p },
+                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
                                             onNotify = notify
                                         )
-                                    } else {
-                                        ReportsScreen(
-                                            state = state,
-                                            listState = reportsListState,
-                                            topPadding = 0.dp,
-                                            bottomPadding = 8.dp,
-                                            onOpenDetail = { item ->
-                                                backStack.add(ToraRoute.WorkDetail(item.record.id, item.record.date))
-                                            },
-                                            onAddRecordForDate = { dateIso ->
-                                                backStack.add(ToraRoute.QuickAddShortTerm(null, dateIso))
-                                            },
-                                            onConfirmVirtual = ::confirmVirtual,
-                                            onUpdateMonthlyGoal = viewModel::updateMonthlyIncomeGoal,
-                                            onUpdateAnnualThreshold = viewModel::updateAnnualIncomeThreshold,
-                                            onNotify = notify
+                                        else -> CalculatorScreen(
+                                            defaultMinWage = state.settings.defaultMinWage,
+                                            listState = calculatorListState,
+                                            bottomPadding = 16.dp,
+                                            onCreateJobWithWage = { wage ->
+                                                backStack.add(ToraRoute.AddEditRegularJob(null, wage))
+                                            }
                                         )
                                     }
                                 }
 
-                                // Fixed 3-slot bottom bar swaps smoothly with spring selection floating bar
-                                if (selectionMode) {
+                                // Fixed 4-tab bottom bar swaps cleanly with spring selection floating bar
+                                if (selectionMode && selectedTab == 2) {
                                     ToraSelectionFloatingBar(
                                         visible = true,
                                         selectedCount = selectedIds.size,
@@ -362,14 +421,23 @@ fun MainScaffoldScreen(
                                 } else {
                                     ToraBottomBar(
                                         selectedTab = selectedTab,
-                                        onSelectTab = { selectedTab = it },
+                                        onSelectTab = {
+                                            if (selectionMode && it != 2) {
+                                                selectionMode = false
+                                                selectedIds = emptySet()
+                                            }
+                                            selectedTab = it
+                                        },
                                         onRetapTab = { tab ->
                                             scope.launch {
-                                                if (tab == 0) homeListState.animateScrollToItem(0)
-                                                else reportsListState.animateScrollToItem(0)
+                                                when (tab) {
+                                                    0 -> homeListState.animateScrollToItem(0)
+                                                    1 -> calendarListState.animateScrollToItem(0)
+                                                    2 -> recordsListState.animateScrollToItem(0)
+                                                    else -> calculatorListState.animateScrollToItem(0)
+                                                }
                                             }
-                                        },
-                                        onClickQuickAdd = { showQuickRegisterSheet = true }
+                                        }
                                     )
                                 }
                             }
@@ -410,13 +478,13 @@ fun MainScaffoldScreen(
                             }
                         }
 
-                        is ToraRoute.Calculator -> {
-                            CalculatorScreen(
-                                defaultMinWage = state.settings.defaultMinWage,
+                        is ToraRoute.Analytics -> {
+                            AnalyticsScreen(
+                                state = state,
                                 onBack = ::popRoute,
-                                onCreateJobWithWage = { wage ->
-                                    backStack.add(ToraRoute.AddEditRegularJob(null, wage))
-                                }
+                                onUpdateMonthlyGoal = viewModel::updateMonthlyIncomeGoal,
+                                onUpdateAnnualThreshold = viewModel::updateAnnualIncomeThreshold,
+                                onNotify = notify
                             )
                         }
 
@@ -522,7 +590,36 @@ fun MainScaffoldScreen(
             }
         }
 
-        // One-stop Quick Register bottom sheet from center '+' slot
+        // Home '+' Anchored Quick Action Menu
+        ToraAnchoredMenu(
+            expanded = showHomeAddMenu,
+            onDismiss = { showHomeAddMenu = false },
+            anchorBoundsInWindow = homeAddAnchor,
+            items = listOf(
+                ToraMenuItem(
+                    label = "고정 근무(매장) 추가",
+                    icon = ToraIcons.Store,
+                    onClick = { backStack.add(ToraRoute.AddEditRegularJob(null, null)) }
+                ),
+                ToraMenuItem(
+                    label = "단기 알바 · 일당 추가",
+                    icon = ToraIcons.Calendar,
+                    onClick = { backStack.add(ToraRoute.QuickAddShortTerm(null, null)) }
+                ),
+                ToraMenuItem(
+                    label = "즉석 스톱워치 출근",
+                    icon = ToraIcons.Play,
+                    onClick = { stopwatchTrigger++ }
+                ),
+                ToraMenuItem(
+                    label = "빠른 문자 등록",
+                    icon = ToraIcons.Paste,
+                    onClick = { showQuickRegisterSheet = true }
+                )
+            )
+        )
+
+        // One-stop Quick Register bottom sheet (reachable via Home '+' menu)
         QuickRegisterBottomSheet(
             show = showQuickRegisterSheet,
             state = state,
