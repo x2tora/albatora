@@ -85,7 +85,7 @@ object AlbaToraWidgetUpdater {
         val cardAlpha = ((effectiveOpacityPercent * 255) / 100).coerceIn(45, 255)
 
         val accentArgb: Int = if (cfg.useAppAccent) {
-            if (darkCard) 0xFF3B82F6.toInt() else 0xFF2563EB.toInt()
+            if (darkCard) 0xFF1A8CFF.toInt() else 0xFF0080FF.toInt()
         } else {
             cfg.customAccentHex.toInt() or 0xFF000000.toInt()
         }
@@ -94,35 +94,35 @@ object AlbaToraWidgetUpdater {
 
         return if (darkCard) {
             WidgetVisualPalette(
-                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFF161922.toInt() else 0xFF1C1F27.toInt(),
+                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFF171717.toInt() else 0xFF1B1B1B.toInt(),
                 cardAlpha = cardAlpha,
                 strokeColor = Color.WHITE,
                 strokeAlpha = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 52 else 36,
-                innerPillBg = 0xFF2B303C.toInt(),
-                textPrimary = 0xFFF3F4F6.toInt(),
-                textSecondary = 0xFFA5AEBC.toInt(),
+                innerPillBg = 0xFF2B2B2B.toInt(),
+                textPrimary = 0xFFF0F0F0.toInt(),
+                textSecondary = 0xFF999999.toInt(),
                 accent = accentArgb,
                 accentSoftAlpha = 52,
                 onAccent = onAccent,
-                green = 0xFF4ADE80.toInt(),
-                amber = 0xFFFBBF24.toInt(),
-                red = 0xFFF87171.toInt()
+                green = 0xFF34C759.toInt(),
+                amber = 0xFFFF9500.toInt(),
+                red = 0xFFFF6C61.toInt()
             )
         } else {
             WidgetVisualPalette(
-                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFFF7F9FC.toInt() else 0xFFFFFFFF.toInt(),
+                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFFF5F5F8.toInt() else 0xFFFFFFFF.toInt(),
                 cardAlpha = cardAlpha,
                 strokeColor = 0xFF111827.toInt(),
                 strokeAlpha = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 32 else 22,
-                innerPillBg = 0xFFECEFF4.toInt(),
-                textPrimary = 0xFF111827.toInt(),
-                textSecondary = 0xFF6B7280.toInt(),
+                innerPillBg = 0xFFE8E8EC.toInt(),
+                textPrimary = 0xFF1A1A1A.toInt(),
+                textSecondary = 0xFF666666.toInt(),
                 accent = accentArgb,
                 accentSoftAlpha = 36,
                 onAccent = onAccent,
                 green = 0xFF16A34A.toInt(),
                 amber = 0xFFD97706.toInt(),
-                red = 0xFFDC2626.toInt()
+                red = 0xFFDB382C.toInt()
             )
         }
     }

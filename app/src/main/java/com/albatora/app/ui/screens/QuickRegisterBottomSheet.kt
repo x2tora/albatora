@@ -1,22 +1,16 @@
 package com.albatora.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,10 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.PayrollCalculator
@@ -40,23 +31,22 @@ import com.albatora.app.model.PayType
 import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.TaxMode
 import com.albatora.app.model.WorkRecord
-import com.albatora.app.ui.ds.ToraBottomSheet
-import com.albatora.app.ui.ds.ToraButton
-import com.albatora.app.ui.ds.ToraButtonStyle
-import com.albatora.app.ui.ds.ToraCard
-import com.albatora.app.ui.ds.ToraChip
-import com.albatora.app.ui.ds.ToraDuotoneIcon
-import com.albatora.app.ui.ds.ToraIcons
-import com.albatora.app.ui.ds.ToraSegmentedControl
-import com.albatora.app.ui.ds.ToraTextField
-import com.albatora.app.ui.ds.ToraTheme
-import com.albatora.app.ui.ds.tnum
+import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.tnum
+import dev.irisui.buttons.IrisPrimaryButton
+import dev.irisui.buttons.IrisSecondaryButton
+import dev.irisui.core.IrisText
+import dev.irisui.core.IrisTheme
+import dev.irisui.inputs.IrisTextField
+import dev.irisui.navigation.IrisChip
+import dev.irisui.navigation.IrisChipRow
+import dev.irisui.navigation.IrisSegmentedTabs
+import dev.irisui.popups.IrisBottomSheet
 import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Center '+' thumb-zone one-stop Quick Register bottom sheet.
- * Supports inline quick entry, paste-and-auto-parse, preset auto-guess, live stopwatch start, and full editor links.
+ * One-stop Quick Register bottom sheet in ColorOS 17 Iris glass styling.
  */
 @Composable
 fun QuickRegisterBottomSheet(
@@ -69,7 +59,7 @@ fun QuickRegisterBottomSheet(
     onOpenFullShortTerm: (dateIso: String) -> Unit,
     onNotify: (String) -> Unit
 ) {
-    val colors = ToraTheme.colors
+    val colors = IrisTheme.colors
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
@@ -82,7 +72,7 @@ fun QuickRegisterBottomSheet(
     var payType by remember(show) { mutableStateOf(PayType.HOURLY) }
     var amountText by remember(show) { mutableStateOf(state.settings.defaultMinWage.toString()) }
     var tagsText by remember(show) { mutableStateOf("") }
-    var selectedColor by remember(show) { mutableStateOf(0xFF2563EB) }
+    var selectedColor by remember(show) { mutableStateOf(0xFF1A8CFFL) }
     var selectedIcon by remember(show) { mutableStateOf("store") }
     var paymentStatus by remember(show) { mutableStateOf(PaymentStatus.UNPAID) }
 
@@ -100,28 +90,40 @@ fun QuickRegisterBottomSheet(
         onNotify("문장에서 근무 정보를 자동으로 채웠습니다")
     }
 
-    ToraBottomSheet(show = show, onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    IrisBottomSheet(
+        visible = show,
+        onDismissRequest = onDismiss,
+        showHandle = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BasicText(
+                IrisText(
                     text = "빠른 등록",
-                    style = ToraTheme.typography.title2.copy(color = colors.textPrimary)
+                    style = IrisTheme.typography.title,
+                    color = colors.content
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToraChip(
-                        label = "정규 알바",
+                    IrisChip(
+                        text = "정규 알바",
                         selected = false,
                         onClick = {
                             onDismiss()
                             onOpenAddRegularJob()
                         }
                     )
-                    ToraChip(
-                        label = "상세 입력",
+                    IrisChip(
+                        text = "상세 입력",
                         selected = false,
                         onClick = {
                             onDismiss()
@@ -137,17 +139,15 @@ fun QuickRegisterBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ToraTextField(
+                IrisTextField(
                     value = pasteText,
                     onValueChange = { pasteText = it },
                     placeholder = "예: 12/22 14:00~20:00 13만원",
-                    leadingIcon = ToraIcons.Paste,
+                    leadingIcon = AlbaIcons.Paste,
                     modifier = Modifier.weight(1f)
                 )
-                ToraButton(
+                IrisSecondaryButton(
                     text = if (pasteText.isBlank()) "붙여넣기" else "분석",
-                    style = ToraButtonStyle.SECONDARY,
-                    height = 42.dp,
                     onClick = {
                         val src = if (pasteText.isBlank()) {
                             clipboard.getText()?.text.orEmpty()
@@ -166,10 +166,10 @@ fun QuickRegisterBottomSheet(
 
             // Existing jobs/templates auto-suggest strip
             if (state.jobs.isNotEmpty() || state.templates.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                     items(state.jobs.filter { !it.isArchived }) { job ->
-                        ToraChip(
-                            label = job.name,
+                        IrisChip(
+                            text = job.name,
                             selected = title == job.name,
                             onClick = {
                                 title = job.name
@@ -181,8 +181,8 @@ fun QuickRegisterBottomSheet(
                         )
                     }
                     items(state.templates) { tpl ->
-                        ToraChip(
-                            label = tpl.name,
+                        IrisChip(
+                            text = tpl.name,
                             selected = title == tpl.name,
                             onClick = {
                                 title = tpl.name
@@ -198,7 +198,7 @@ fun QuickRegisterBottomSheet(
                 }
             }
 
-            ToraTextField(
+            IrisTextField(
                 value = title,
                 onValueChange = { title = it },
                 placeholder = "근무지 이름 (비워두면 '단기 근무')",
@@ -211,21 +211,21 @@ fun QuickRegisterBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ToraChip(
-                    label = "오늘",
+                IrisChip(
+                    text = "오늘",
                     selected = date == today,
                     onClick = { date = today }
                 )
-                ToraChip(
-                    label = "어제",
+                IrisChip(
+                    text = "어제",
                     selected = date == today.minusDays(1),
                     onClick = { date = today.minusDays(1) }
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 listOf(4, 6, 8).forEach { hrs ->
                     val targetEnd = (startMin + hrs * 60) % (24 * 60)
-                    ToraChip(
-                        label = "${hrs}h",
+                    IrisChip(
+                        text = "${hrs}h",
                         selected = PayrollCalculator.rawDurationMinutes(startMin, endMin) == hrs * 60,
                         onClick = { endMin = targetEnd }
                     )
@@ -233,14 +233,14 @@ fun QuickRegisterBottomSheet(
             }
 
             // Pay type & amount
-            ToraSegmentedControl(
+            IrisSegmentedTabs(
                 options = listOf("시급", "일급", "건당"),
                 selectedIndex = when (payType) {
                     PayType.HOURLY -> 0
                     PayType.DAILY -> 1
                     PayType.PER_TASK -> 2
                 },
-                onSelect = { idx ->
+                onSelectedChange = { idx ->
                     payType = when (idx) {
                         0 -> PayType.HOURLY
                         1 -> PayType.DAILY
@@ -258,16 +258,16 @@ fun QuickRegisterBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ToraTextField(
+                IrisTextField(
                     value = amountText,
                     onValueChange = { amountText = it.filter(Char::isDigit).take(7) },
                     placeholder = "금액",
                     label = "${payType.label} (원)",
-                    useTnum = true,
+                    textStyle = IrisTheme.typography.body.tnum(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
-                ToraTextField(
+                IrisTextField(
                     value = tagsText,
                     onValueChange = { tagsText = it },
                     placeholder = "#대타 #야간",
@@ -278,13 +278,14 @@ fun QuickRegisterBottomSheet(
 
             // Primary action buttons
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ToraButton(
+                IrisSecondaryButton(
                     text = "즉시 출근",
-                    leadingIcon = ToraIcons.Play,
-                    style = ToraButtonStyle.SECONDARY,
+                    leadingIcon = AlbaIcons.Play,
                     modifier = Modifier.weight(0.95f),
                     onClick = {
                         val safeTitle = title.trim().ifBlank { "실시간 근무" }
@@ -293,10 +294,9 @@ fun QuickRegisterBottomSheet(
                         onDismiss()
                     }
                 )
-                ToraButton(
+                IrisPrimaryButton(
                     text = "기록 저장",
-                    leadingIcon = ToraIcons.CheckCircle,
-                    style = ToraButtonStyle.PRIMARY,
+                    leadingIcon = AlbaIcons.CheckCircle,
                     modifier = Modifier.weight(1.2f),
                     onClick = {
                         val safeTitle = title.trim().ifBlank { "단기 근무" }

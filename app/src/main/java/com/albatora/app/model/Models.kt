@@ -13,7 +13,7 @@ enum class ThemeOption(val label: String) {
 
 @Serializable
 enum class WidgetThemeStyle(val label: String, val description: String) {
-    AUTO("시스템 자동", "OneUI 다크/라이트 모드에 맞춰 자동 전환"),
+    AUTO("시스템 자동", "시스템 다크/라이트 모드에 맞춰 자동 전환"),
     LIGHT("밝은 카드", "낮·밤 관계없이 깔끔한 화이트 톤 유지"),
     DARK("어두운 카드", "낮·밤 관계없이 깊은 다크 톤 유지"),
     GLASS("글래스 반투명", "홈 화면 배경화면에 부드럽게 어우러지는 반투명")

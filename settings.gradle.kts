@@ -21,4 +21,14 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AlbaTora"
-include(":app")
+include(
+    ":iris-core",
+    ":iris-effects",
+    ":iris-navigation",
+    ":iris-buttons",
+    ":iris-inputs",
+    ":iris-content",
+    ":iris-popups",
+    ":iris-ui",
+    ":app"
+)

@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.albatora.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "3.1.0"
+        versionCode = 57
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -83,13 +83,13 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Pure Jetpack Compose Foundation (ToraDS 2.0) + limited Material3 sheet/snackbar physics
+    // ColorOS 17 style Iris UI Kit (vendored modules)
+    implementation(project(":iris-ui"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.animation)
-    implementation(libs.androidx.compose.material3)
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)

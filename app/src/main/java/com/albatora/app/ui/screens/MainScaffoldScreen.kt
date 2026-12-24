@@ -7,36 +7,23 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.domain.PayrollCalculator
@@ -45,24 +32,31 @@ import com.albatora.app.model.BreakPayType
 import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.WorkRecord
 import com.albatora.app.ui.components.AppUpdateDialog
-import com.albatora.app.ui.ds.CollapsingTopBar
-import com.albatora.app.ui.ds.ToraAnchoredMenu
-import com.albatora.app.ui.ds.ToraBottomBar
-import com.albatora.app.ui.ds.ToraConfirmDialog
-import com.albatora.app.ui.ds.ToraIconButton
-import com.albatora.app.ui.ds.ToraIcons
-import com.albatora.app.ui.ds.ToraMenuItem
-import com.albatora.app.ui.ds.ToraMotion
-import com.albatora.app.ui.ds.ToraSelectionFloatingBar
-import com.albatora.app.ui.ds.ToraSnackbarHost
-import com.albatora.app.ui.ds.ToraTheme
+import com.albatora.app.ui.theme.AlbaGlassToastHost
+import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.AlbaQrShareDialog
+import com.albatora.app.ui.theme.rememberAlbaToastState
 import com.albatora.app.viewmodel.AlbaToraViewModel
+import dev.irisui.buttons.IrisIconButton
+import dev.irisui.buttons.IrisRoundPlusButton
+import dev.irisui.core.IrisIcons
+import dev.irisui.navigation.IrisBottomNavPill
+import dev.irisui.navigation.IrisLargeTitleScaffold
+import dev.irisui.navigation.IrisPageHost
+import dev.irisui.navigation.NavItem
+import dev.irisui.navigation.rememberPageStack
+import dev.irisui.navigation.titleScrollOffset
+import dev.irisui.popups.IrisDialog
+import dev.irisui.popups.IrisFloatingToolbar
+import dev.irisui.popups.IrisMenuDivider
+import dev.irisui.popups.IrisMenuItem
+import dev.irisui.popups.IrisPopupMenuBox
+import dev.irisui.popups.ToolbarAction
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
-import kotlin.math.roundToInt
 
 @Serializable
 sealed interface ToraRoute {
@@ -96,24 +90,19 @@ fun MainScaffoldScreen(
     launchOpenStopwatch: Boolean = false
 ) {
     val context = LocalContext.current
-    val colors = ToraTheme.colors
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val liveDashboard by viewModel.liveDashboard.collectAsStateWithLifecycle()
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    val toastState = rememberAlbaToastState()
     val notify: (String) -> Unit = { message ->
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
-        }
+        toastState.show(message)
     }
 
-    val backStack = remember { mutableStateListOf<ToraRoute>(ToraRoute.Main) }
+    val stack = rememberPageStack<ToraRoute>(ToraRoute.Main)
     var selectedTab by remember { mutableIntStateOf(0) } // 0=홈, 1=달력, 2=기록, 3=계산기
     var showHomeAddMenu by remember { mutableStateOf(false) }
-    var homeAddAnchor by remember { mutableStateOf<IntRect?>(null) }
     var showQuickRegisterSheet by remember { mutableStateOf(false) }
     var stopwatchTrigger by remember { mutableIntStateOf(0) }
     var unpaidFilterNonce by remember { mutableIntStateOf(0) }
@@ -122,7 +111,12 @@ fun MainScaffoldScreen(
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var qrDialogState by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var lastQrDialogState by remember { mutableStateOf<Pair<String, String>?>(null) }
     var lastBackPressedAtMs by remember { mutableLongStateOf(0L) }
+
+    if (qrDialogState != null) {
+        lastQrDialogState = qrDialogState
+    }
 
     val homeListState = rememberLazyListState()
     val calendarListState = rememberLazyListState()
@@ -136,17 +130,30 @@ fun MainScaffoldScreen(
         else -> calculatorListState
     }
 
-    val activeCollapse by remember(selectedTab) {
-        derivedStateOf {
-            if (activeListState.firstVisibleItemIndex > 0) 1f
-            else (activeListState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
-        }
+    val currentMonth = remember { YearMonth.now() }
+    val monthNet = remember(state, currentMonth) {
+        PayrollCalculator.calculateSettlementSummary(
+            state = state,
+            fromDate = currentMonth.atDay(1),
+            toDate = currentMonth.atEndOfMonth()
+        ).totalNetPay
+    }
+    val unpaidCount = remember(state) {
+        PayrollCalculator.calculateGlobalUnpaidSummary(state).second.size
+    }
+
+    val navItems = remember {
+        listOf(
+            NavItem("홈", IrisIcons.Home, IrisIcons.HomeFilled),
+            NavItem("달력", AlbaIcons.Calendar, AlbaIcons.CalendarFilled),
+            NavItem("기록", AlbaIcons.Wallet, AlbaIcons.WalletFilled),
+            NavItem("계산기", AlbaIcons.Calculator, AlbaIcons.CalculatorFilled)
+        )
     }
 
     LaunchedEffect(launchActionNonce) {
         if (launchActionNonce > 0) {
-            backStack.clear()
-            backStack.add(ToraRoute.Main)
+            while (stack.canPop) stack.pop()
             selectedTab = launchTargetTab.coerceIn(0, 3)
             if (launchOpenStopwatch) {
                 selectedTab = 0
@@ -155,23 +162,15 @@ fun MainScaffoldScreen(
         }
     }
 
-    val currentRoute = backStack.lastOrNull() ?: ToraRoute.Main
-    fun popRoute() {
-        if (backStack.size > 1) {
-            backStack.removeAt(backStack.lastIndex)
-        }
-    }
-
-    BackHandler {
+    BackHandler(enabled = !stack.canPop) {
         when {
-            qrDialogState != null -> qrDialogState = null
             showHomeAddMenu -> showHomeAddMenu = false
             showQuickRegisterSheet -> showQuickRegisterSheet = false
+            qrDialogState != null -> qrDialogState = null
             selectionMode -> {
                 selectionMode = false
                 selectedIds = emptySet()
             }
-            backStack.size > 1 -> popRoute()
             selectedTab != 0 -> selectedTab = 0
             else -> {
                 val now = SystemClock.elapsedRealtime()
@@ -213,12 +212,19 @@ fun MainScaffoldScreen(
     }
 
     val tabTitles = listOf("알바토라", "달력", "기록 · 정산", "급여 계산기")
+    val today = remember { LocalDate.now() }
+    val tabSubtitle = when (selectedTab) {
+        0 -> if (liveDashboard.activeShifts.isNotEmpty()) {
+            "실시간 근무 중 · ${liveDashboard.activeShifts.size}건"
+        } else {
+            "${currentMonth.monthValue}월 누적 ${PayrollCalculator.formatWon(monthNet)}"
+        }
+        1 -> "오늘 ${today.monthValue}월 ${today.dayOfMonth}일"
+        2 -> if (unpaidCount > 0) "미수금 ${unpaidCount}건 확인 필요" else "모든 근무 정산 완료"
+        else -> "시급 · 주휴 · 퇴직금 · 세금"
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = state.settings.onboardingCompleted,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
@@ -234,209 +240,241 @@ fun MainScaffoldScreen(
                     }
                 )
             } else {
-                AnimatedContent(
-                    targetState = currentRoute,
-                    transitionSpec = {
-                        val isForward = targetState != ToraRoute.Main
-                        (slideInHorizontally(ToraMotion.OffsetSpring) { if (isForward) it / 4 else -it / 4 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(ToraMotion.OffsetSpring) { if (isForward) -it / 4 else it / 4 } + fadeOut(tween(130)))
-                    },
-                    label = "route_host"
-                ) { route ->
+                IrisPageHost(stack) { route ->
                     when (route) {
                         is ToraRoute.Main -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                CollapsingTopBar(
-                                    title = tabTitles.getOrElse(selectedTab) { "알바토라" },
-                                    collapseFraction = activeCollapse,
-                                    actions = {
-                                        when (selectedTab) {
-                                            0 -> {
-                                                ToraIconButton(
-                                                    icon = ToraIcons.Plus,
-                                                    contentDescription = "추가",
-                                                    size = 40.dp,
-                                                    onClick = { showHomeAddMenu = true },
-                                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                                        val b = coords.boundsInWindow()
-                                                        homeAddAnchor = IntRect(
-                                                            left = b.left.roundToInt(),
-                                                            top = b.top.roundToInt(),
-                                                            right = b.right.roundToInt(),
-                                                            bottom = b.bottom.roundToInt()
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                            1 -> {
-                                                ToraIconButton(
-                                                    icon = ToraIcons.Plus,
-                                                    contentDescription = "근무 추가",
-                                                    size = 40.dp,
-                                                    onClick = {
-                                                        backStack.add(
-                                                            ToraRoute.QuickAddShortTerm(
-                                                                null,
-                                                                PayrollCalculator.formatDate(calendarSelectedDate)
-                                                            )
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                            2 -> {
-                                                ToraIconButton(
-                                                    icon = ToraIcons.Report,
-                                                    contentDescription = "통계",
-                                                    size = 40.dp,
-                                                    onClick = { backStack.add(ToraRoute.Analytics) }
-                                                )
-                                            }
-                                        }
-                                        ToraIconButton(
-                                            icon = ToraIcons.Settings,
-                                            contentDescription = "설정",
-                                            size = 40.dp,
-                                            onClick = { backStack.add(ToraRoute.Settings) }
+                            val showSelectionBar = selectionMode && selectedTab == 2
+                            IrisLargeTitleScaffold(
+                                title = tabTitles.getOrElse(selectedTab) { "알바토라" },
+                                subtitle = tabSubtitle,
+                                scrollOffset = activeListState.titleScrollOffset(),
+                                actions = {
+                                    if (selectedTab == 2) {
+                                        IrisIconButton(
+                                            icon = AlbaIcons.Report,
+                                            onClick = { stack.push(ToraRoute.Analytics) },
+                                            contentDescription = "통계"
                                         )
                                     }
-                                )
-
-                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    when (selectedTab) {
-                                        0 -> HomeScreen(
-                                            state = state,
-                                            liveDashboard = liveDashboard,
-                                            listState = homeListState,
-                                            bottomPadding = 16.dp,
-                                            openStopwatchTrigger = stopwatchTrigger,
-                                            onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
-                                            onAddRegularJob = { backStack.add(ToraRoute.AddEditRegularJob(null, null)) },
-                                            onEditRegularJob = { id -> backStack.add(ToraRoute.AddEditRegularJob(id, null)) },
-                                            onQuickAddShortTerm = { backStack.add(ToraRoute.QuickAddShortTerm(null, null)) },
-                                            onOpenUnpaidRecords = {
-                                                selectedTab = 2
-                                                unpaidFilterNonce++
-                                            },
-                                            onOpenAnalytics = { backStack.add(ToraRoute.Analytics) },
-                                            onToggleBreak = viewModel::toggleBreak,
-                                            onClockOut = viewModel::clockOut,
-                                            onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
-                                                viewModel.startStopwatch(
-                                                    title = title,
-                                                    emoji = iconKey,
-                                                    kind = kind,
-                                                    payType = payType,
-                                                    unitAmount = unit,
-                                                    jobId = jobId,
-                                                    colorHex = color,
-                                                    plannedDurationMinutes = planned,
-                                                    unpaidBreakMinutes = breakMin,
-                                                    breakPayType = breakType
-                                                )
-                                            },
-                                            onSelectTangibleItem = viewModel::selectTangibleItem,
-                                            onUpsertTangibleItem = viewModel::upsertTangibleItem,
-                                            onDeleteTangibleItem = viewModel::deleteTangibleItem,
-                                            onUpsertWishlistGoal = viewModel::upsertWishlistGoal,
-                                            onDeleteWishlistGoal = viewModel::deleteWishlistGoal,
-                                            onArchiveWishlistGoal = viewModel::archiveWishlistGoal,
-                                            onDeleteArchivedGoal = viewModel::deleteArchivedGoal,
-                                            onRefresh = { viewModel.refreshAll() },
-                                            onNotify = notify
-                                        )
-                                        1 -> CalendarScreen(
-                                            state = state,
-                                            listState = calendarListState,
-                                            bottomPadding = 16.dp,
-                                            onSelectedDateChanged = { calendarSelectedDate = it },
-                                            onOpenDetail = { id, dateIso -> backStack.add(ToraRoute.WorkDetail(id, dateIso)) },
-                                            onAddShortTermOnDate = { dateIso -> backStack.add(ToraRoute.QuickAddShortTerm(null, dateIso)) },
-                                            onConfirmVirtual = ::confirmVirtual,
-                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
-                                            onExtendOneHour = viewModel::extendOneHour,
-                                            onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
-                                            onMarkAbsent = viewModel::markAbsent,
-                                            onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
-                                            onStampTemplateOnDate = viewModel::stampTemplateOnDate,
-                                            onUndoStampRecord = viewModel::deleteRecord,
-                                            onNotify = notify
-                                        )
-                                        2 -> RecordsScreen(
-                                            state = state,
-                                            listState = recordsListState,
-                                            bottomPadding = 16.dp,
-                                            externalUnpaidFilterNonce = unpaidFilterNonce,
-                                            selectionMode = selectionMode,
-                                            selectedIds = selectedIds,
-                                            onEnterSelectionMode = { id ->
-                                                selectionMode = true
-                                                selectedIds = setOf(id)
-                                            },
-                                            onToggleSelect = { id ->
-                                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                                if (selectedIds.isEmpty()) selectionMode = false
-                                            },
-                                            onOpenAnalytics = { backStack.add(ToraRoute.Analytics) },
-                                            onOpenDetail = { item -> backStack.add(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
-                                            onConfirmVirtual = ::confirmVirtual,
-                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
-                                            onNotify = notify
-                                        )
-                                        else -> CalculatorScreen(
-                                            defaultMinWage = state.settings.defaultMinWage,
-                                            listState = calculatorListState,
-                                            bottomPadding = 16.dp,
-                                            onCreateJobWithWage = { wage ->
-                                                backStack.add(ToraRoute.AddEditRegularJob(null, wage))
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // Fixed 4-tab bottom bar swaps cleanly with spring selection floating bar
-                                if (selectionMode && selectedTab == 2) {
-                                    ToraSelectionFloatingBar(
-                                        visible = true,
-                                        selectedCount = selectedIds.size,
-                                        onMarkPaid = {
-                                            viewModel.markRecordsPaymentStatusBatch(selectedIds, PaymentStatus.PAID)
-                                            notify("${selectedIds.size}건 입금 완료 처리됨")
-                                            selectionMode = false
-                                            selectedIds = emptySet()
-                                        },
-                                        onTogglePin = {
-                                            viewModel.batchSetRecordsPinned(selectedIds, true)
-                                            notify("${selectedIds.size}건 상단 고정됨")
-                                            selectionMode = false
-                                            selectedIds = emptySet()
-                                        },
-                                        onDelete = {
-                                            showBatchDeleteConfirm = true
-                                        },
-                                        onClose = {
-                                            selectionMode = false
-                                            selectedIds = emptySet()
-                                        }
+                                    IrisIconButton(
+                                        icon = AlbaIcons.Settings,
+                                        onClick = { stack.push(ToraRoute.Settings) },
+                                        contentDescription = "설정"
                                     )
-                                } else {
-                                    ToraBottomBar(
-                                        selectedTab = selectedTab,
-                                        onSelectTab = {
-                                            if (selectionMode && it != 2) {
-                                                selectionMode = false
-                                                selectedIds = emptySet()
-                                            }
-                                            selectedTab = it
-                                        },
-                                        onRetapTab = { tab ->
-                                            scope.launch {
-                                                when (tab) {
-                                                    0 -> homeListState.animateScrollToItem(0)
-                                                    1 -> calendarListState.animateScrollToItem(0)
-                                                    2 -> recordsListState.animateScrollToItem(0)
-                                                    else -> calculatorListState.animateScrollToItem(0)
+                                },
+                                bottomBar = {
+                                    if (showSelectionBar) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            IrisFloatingToolbar(
+                                                actions = listOf(
+                                                    ToolbarAction(
+                                                        label = "완료",
+                                                        icon = AlbaIcons.CheckCircle,
+                                                        onClick = {
+                                                            viewModel.markRecordsPaymentStatusBatch(selectedIds, PaymentStatus.PAID)
+                                                            notify("${selectedIds.size}건 입금 완료 처리됨")
+                                                            selectionMode = false
+                                                            selectedIds = emptySet()
+                                                        }
+                                                    ),
+                                                    ToolbarAction(
+                                                        label = "고정",
+                                                        icon = AlbaIcons.Pin,
+                                                        onClick = {
+                                                            viewModel.batchSetRecordsPinned(selectedIds, true)
+                                                            notify("${selectedIds.size}건 상단 고정됨")
+                                                            selectionMode = false
+                                                            selectedIds = emptySet()
+                                                        }
+                                                    ),
+                                                    ToolbarAction(
+                                                        label = "삭제",
+                                                        icon = IrisIcons.Trash,
+                                                        destructive = true,
+                                                        onClick = { showBatchDeleteConfirm = true }
+                                                    ),
+                                                    ToolbarAction(
+                                                        label = "닫기",
+                                                        icon = IrisIcons.Close,
+                                                        onClick = {
+                                                            selectionMode = false
+                                                            selectedIds = emptySet()
+                                                        }
+                                                    )
+                                                ),
+                                                visible = true
+                                            )
+                                        }
+                                    } else {
+                                        IrisBottomNavPill(
+                                            items = navItems,
+                                            selectedIndex = selectedTab,
+                                            onSelectedChange = { next ->
+                                                if (selectionMode && next != 2) {
+                                                    selectionMode = false
+                                                    selectedIds = emptySet()
+                                                }
+                                                selectedTab = next
+                                            },
+                                            onReselected = { tab ->
+                                                scope.launch {
+                                                    when (tab) {
+                                                        0 -> homeListState.animateScrollToItem(0)
+                                                        1 -> calendarListState.animateScrollToItem(0)
+                                                        2 -> recordsListState.animateScrollToItem(0)
+                                                        else -> calculatorListState.animateScrollToItem(0)
+                                                    }
                                                 }
                                             }
+                                        )
+                                    }
+                                },
+                                floatingActionButton = if (showSelectionBar) null else {
+                                    {
+                                        if (selectedTab == 1) {
+                                            IrisRoundPlusButton(
+                                                onClick = {
+                                                    stack.push(
+                                                        ToraRoute.QuickAddShortTerm(
+                                                            null,
+                                                            PayrollCalculator.formatDate(calendarSelectedDate)
+                                                        )
+                                                    )
+                                                },
+                                                contentDescription = "근무 추가"
+                                            )
+                                        } else {
+                                            IrisPopupMenuBox(
+                                                expanded = showHomeAddMenu,
+                                                onDismissRequest = { showHomeAddMenu = false },
+                                                menu = {
+                                                    IrisMenuItem(
+                                                        text = "고정 근무(매장) 추가",
+                                                        icon = AlbaIcons.Store,
+                                                        onClick = { stack.push(ToraRoute.AddEditRegularJob(null, null)) }
+                                                    )
+                                                    IrisMenuItem(
+                                                        text = "단기 알바 · 일당 추가",
+                                                        icon = AlbaIcons.Calendar,
+                                                        onClick = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) }
+                                                    )
+                                                    IrisMenuDivider()
+                                                    IrisMenuItem(
+                                                        text = "즉석 스톱워치 출근",
+                                                        icon = AlbaIcons.Play,
+                                                        onClick = {
+                                                            selectedTab = 0
+                                                            stopwatchTrigger++
+                                                        }
+                                                    )
+                                                    IrisMenuItem(
+                                                        text = "빠른 문자 등록",
+                                                        icon = AlbaIcons.Paste,
+                                                        onClick = { showQuickRegisterSheet = true }
+                                                    )
+                                                }
+                                            ) {
+                                                IrisRoundPlusButton(
+                                                    onClick = { showHomeAddMenu = true },
+                                                    contentDescription = "추가"
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            ) { padding ->
+                                when (selectedTab) {
+                                    0 -> HomeScreen(
+                                        state = state,
+                                        liveDashboard = liveDashboard,
+                                        listState = homeListState,
+                                        contentPadding = padding,
+                                        header = { item(key = "home_large_title") { LargeTitle() } },
+                                        openStopwatchTrigger = stopwatchTrigger,
+                                        onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
+                                        onAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
+                                        onEditRegularJob = { id -> stack.push(ToraRoute.AddEditRegularJob(id, null)) },
+                                        onQuickAddShortTerm = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) },
+                                        onOpenUnpaidRecords = {
+                                            selectedTab = 2
+                                            unpaidFilterNonce++
+                                        },
+                                        onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
+                                        onToggleBreak = viewModel::toggleBreak,
+                                        onClockOut = viewModel::clockOut,
+                                        onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
+                                            viewModel.startStopwatch(
+                                                title = title,
+                                                emoji = iconKey,
+                                                kind = kind,
+                                                payType = payType,
+                                                unitAmount = unit,
+                                                jobId = jobId,
+                                                colorHex = color,
+                                                plannedDurationMinutes = planned,
+                                                unpaidBreakMinutes = breakMin,
+                                                breakPayType = breakType
+                                            )
+                                        },
+                                        onSelectTangibleItem = viewModel::selectTangibleItem,
+                                        onUpsertTangibleItem = viewModel::upsertTangibleItem,
+                                        onDeleteTangibleItem = viewModel::deleteTangibleItem,
+                                        onUpsertWishlistGoal = viewModel::upsertWishlistGoal,
+                                        onDeleteWishlistGoal = viewModel::deleteWishlistGoal,
+                                        onArchiveWishlistGoal = viewModel::archiveWishlistGoal,
+                                        onDeleteArchivedGoal = viewModel::deleteArchivedGoal,
+                                        onNotify = notify
+                                    )
+                                    1 -> CalendarScreen(
+                                        state = state,
+                                        listState = calendarListState,
+                                        contentPadding = padding,
+                                        header = { item(key = "calendar_large_title") { LargeTitle() } },
+                                        onSelectedDateChanged = { calendarSelectedDate = it },
+                                        onOpenDetail = { id, dateIso -> stack.push(ToraRoute.WorkDetail(id, dateIso)) },
+                                        onAddShortTermOnDate = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
+                                        onConfirmVirtual = ::confirmVirtual,
+                                        onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                        onExtendOneHour = viewModel::extendOneHour,
+                                        onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
+                                        onMarkAbsent = viewModel::markAbsent,
+                                        onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
+                                        onStampTemplateOnDate = viewModel::stampTemplateOnDate,
+                                        onUndoStampRecord = viewModel::deleteRecord,
+                                        onNotify = notify
+                                    )
+                                    2 -> RecordsScreen(
+                                        state = state,
+                                        listState = recordsListState,
+                                        contentPadding = padding,
+                                        header = { item(key = "records_large_title") { LargeTitle() } },
+                                        externalUnpaidFilterNonce = unpaidFilterNonce,
+                                        selectionMode = selectionMode,
+                                        selectedIds = selectedIds,
+                                        onEnterSelectionMode = { id ->
+                                            selectionMode = true
+                                            selectedIds = setOf(id)
+                                        },
+                                        onToggleSelect = { id ->
+                                            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                                            if (selectedIds.isEmpty()) selectionMode = false
+                                        },
+                                        onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
+                                        onOpenDetail = { item -> stack.push(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
+                                        onConfirmVirtual = ::confirmVirtual,
+                                        onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                        onNotify = notify
+                                    )
+                                    else -> CalculatorScreen(
+                                        defaultMinWage = state.settings.defaultMinWage,
+                                        listState = calculatorListState,
+                                        contentPadding = padding,
+                                        header = { item(key = "calculator_large_title") { LargeTitle() } },
+                                        onCreateJobWithWage = { wage ->
+                                            stack.push(ToraRoute.AddEditRegularJob(null, wage))
                                         }
                                     )
                                 }
@@ -446,11 +484,11 @@ fun MainScaffoldScreen(
                         is ToraRoute.WorkDetail -> {
                             val resolved = resolveRecordItem(route.recordId, route.dateIso)
                             if (resolved == null) {
-                                LaunchedEffect(Unit) { popRoute() }
+                                LaunchedEffect(Unit) { stack.pop() }
                             } else {
                                 WorkDetailScreen(
                                     item = resolved,
-                                    onBack = ::popRoute,
+                                    onBack = { stack.pop() },
                                     onEdit = {
                                         if (resolved.isVirtualSchedule) {
                                             val realized = resolved.record.copy(
@@ -458,10 +496,10 @@ fun MainScaffoldScreen(
                                                 isScheduledOverride = true
                                             )
                                             viewModel.upsertRecord(realized)
-                                            popRoute()
-                                            backStack.add(ToraRoute.QuickAddShortTerm(realized.id, realized.date))
+                                            stack.pop()
+                                            stack.push(ToraRoute.QuickAddShortTerm(realized.id, realized.date))
                                         } else {
-                                            backStack.add(ToraRoute.QuickAddShortTerm(resolved.record.id, resolved.record.date))
+                                            stack.push(ToraRoute.QuickAddShortTerm(resolved.record.id, resolved.record.date))
                                         }
                                     },
                                     onTogglePaid = {
@@ -470,7 +508,7 @@ fun MainScaffoldScreen(
                                     },
                                     onConfirmVirtual = {
                                         confirmVirtual(resolved.record)
-                                        popRoute()
+                                        stack.pop()
                                     },
                                     onShowQrDialog = { t, p -> qrDialogState = t to p },
                                     onNotify = notify
@@ -481,7 +519,7 @@ fun MainScaffoldScreen(
                         is ToraRoute.Analytics -> {
                             AnalyticsScreen(
                                 state = state,
-                                onBack = ::popRoute,
+                                onBack = { stack.pop() },
                                 onUpdateMonthlyGoal = viewModel::updateMonthlyIncomeGoal,
                                 onUpdateAnnualThreshold = viewModel::updateAnnualIncomeThreshold,
                                 onNotify = notify
@@ -492,7 +530,7 @@ fun MainScaffoldScreen(
                             MoreSettingsScreen(
                                 state = state,
                                 updateUiState = updateUiState,
-                                onBack = ::popRoute,
+                                onBack = { stack.pop() },
                                 onUpdateTheme = viewModel::updateTheme,
                                 onUpdateAmoledBlack = viewModel::updateAmoledBlack,
                                 onUpdateWideDualLayout = viewModel::updateWideDualLayout,
@@ -506,10 +544,9 @@ fun MainScaffoldScreen(
                                 onUpdateUserPersona = viewModel::updateUserPersona,
                                 onReopenOnboarding = {
                                     viewModel.reopenOnboarding()
-                                    backStack.clear()
-                                    backStack.add(ToraRoute.Main)
+                                    while (stack.canPop) stack.pop()
                                 },
-                                onOpenWidgetStudio = { backStack.add(ToraRoute.WidgetStudio) },
+                                onOpenWidgetStudio = { stack.push(ToraRoute.WidgetStudio) },
                                 onListLocalSnapshots = viewModel::listLocalSnapshots,
                                 onCreateLocalSnapshot = {
                                     viewModel.createLocalSnapshot("수동 스냅샷")
@@ -536,7 +573,7 @@ fun MainScaffoldScreen(
                             WidgetStudioScreen(
                                 state = state,
                                 onUpdateWidgetConfig = viewModel::updateWidgetConfig,
-                                onBack = ::popRoute,
+                                onBack = { stack.pop() },
                                 onNotify = notify
                             )
                         }
@@ -547,16 +584,16 @@ fun MainScaffoldScreen(
                                 existingJob = existing,
                                 defaultMinWage = state.settings.defaultMinWage,
                                 prefillHourlyWage = route.prefillHourlyWage,
-                                onBack = ::popRoute,
+                                onBack = { stack.pop() },
                                 onSave = { job ->
                                     viewModel.upsertJob(job)
                                     notify("${job.name} 저장됨")
-                                    popRoute()
+                                    stack.pop()
                                 },
                                 onDelete = { id ->
                                     viewModel.deleteJob(id, deleteRecords = false)
                                     notify("근무지가 삭제되었습니다")
-                                    popRoute()
+                                    stack.pop()
                                 },
                                 onNotify = notify
                             )
@@ -570,17 +607,17 @@ fun MainScaffoldScreen(
                                 templates = state.templates,
                                 defaultMinWage = state.settings.defaultMinWage,
                                 userPersona = state.settings.userPersona,
-                                onBack = ::popRoute,
+                                onBack = { stack.pop() },
                                 onSave = { rec, optionalTemplate ->
                                     viewModel.upsertRecord(rec)
                                     if (optionalTemplate != null) viewModel.upsertTemplate(optionalTemplate)
                                     notify("${rec.title} 저장됨")
-                                    popRoute()
+                                    stack.pop()
                                 },
                                 onDelete = { id ->
                                     viewModel.deleteRecord(id)
                                     notify("기록이 삭제되었습니다")
-                                    popRoute()
+                                    stack.pop()
                                 },
                                 onNotify = notify
                             )
@@ -590,36 +627,7 @@ fun MainScaffoldScreen(
             }
         }
 
-        // Home '+' Anchored Quick Action Menu
-        ToraAnchoredMenu(
-            expanded = showHomeAddMenu,
-            onDismiss = { showHomeAddMenu = false },
-            anchorBoundsInWindow = homeAddAnchor,
-            items = listOf(
-                ToraMenuItem(
-                    label = "고정 근무(매장) 추가",
-                    icon = ToraIcons.Store,
-                    onClick = { backStack.add(ToraRoute.AddEditRegularJob(null, null)) }
-                ),
-                ToraMenuItem(
-                    label = "단기 알바 · 일당 추가",
-                    icon = ToraIcons.Calendar,
-                    onClick = { backStack.add(ToraRoute.QuickAddShortTerm(null, null)) }
-                ),
-                ToraMenuItem(
-                    label = "즉석 스톱워치 출근",
-                    icon = ToraIcons.Play,
-                    onClick = { stopwatchTrigger++ }
-                ),
-                ToraMenuItem(
-                    label = "빠른 문자 등록",
-                    icon = ToraIcons.Paste,
-                    onClick = { showQuickRegisterSheet = true }
-                )
-            )
-        )
-
-        // One-stop Quick Register bottom sheet (reachable via Home '+' menu)
+        // One-stop Quick Register bottom sheet
         QuickRegisterBottomSheet(
             show = showQuickRegisterSheet,
             state = state,
@@ -641,31 +649,29 @@ fun MainScaffoldScreen(
                 selectedTab = 0
                 notify("$title 출근을 시작했습니다")
             },
-            onOpenAddRegularJob = { backStack.add(ToraRoute.AddEditRegularJob(null, null)) },
-            onOpenFullShortTerm = { dateIso -> backStack.add(ToraRoute.QuickAddShortTerm(null, dateIso)) },
+            onOpenAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
+            onOpenFullShortTerm = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
             onNotify = notify
         )
 
-        // QR Share Dialog
-        val qrPair = qrDialogState
-        if (qrPair != null) {
-            ToraQrShareDialog(
-                show = true,
-                title = qrPair.first,
-                payload = qrPair.second,
-                onDismiss = { qrDialogState = null },
-                onNotify = notify
-            )
-        }
+        // QR Share Dialog (always mounted so exit animation plays)
+        AlbaQrShareDialog(
+            visible = qrDialogState != null,
+            title = (qrDialogState ?: lastQrDialogState)?.first.orEmpty(),
+            payload = (qrDialogState ?: lastQrDialogState)?.second.orEmpty(),
+            onDismiss = { qrDialogState = null },
+            onNotify = notify
+        )
 
         // Batch Delete Confirmation
-        ToraConfirmDialog(
-            show = showBatchDeleteConfirm,
+        IrisDialog(
+            visible = showBatchDeleteConfirm,
+            onDismissRequest = { showBatchDeleteConfirm = false },
             title = "선택 기록 삭제",
-            summary = "선택한 ${selectedIds.size}건의 근무 기록을 삭제할까요?",
+            message = "선택한 ${selectedIds.size}건의 근무 기록을 삭제할까요?",
             confirmText = "삭제",
-            isDestructive = true,
-            onDismiss = { showBatchDeleteConfirm = false },
+            dismissText = "취소",
+            destructive = true,
             onConfirm = {
                 viewModel.deleteRecordsBatch(selectedIds)
                 notify("${selectedIds.size}건 삭제되었습니다")
@@ -683,13 +689,10 @@ fun MainScaffoldScreen(
             onInstallReadyApk = viewModel::retryApkInstall
         )
 
-        // Snackbar Host
-        ToraSnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 78.dp)
+        // Glass Floating Toast Host
+        AlbaGlassToastHost(
+            state = toastState,
+            bottomInsetPadding = 96.dp
         )
     }
 }

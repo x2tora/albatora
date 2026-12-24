@@ -4,12 +4,14 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="Theme.AlbaTora.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#F2F4F6</item>
+        <item name="windowSplashScreenBackground">#F0F1F2</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="windowSplashScreenIconBackgroundColor">#2563EB</item>
+        <item name="windowSplashScreenIconBackgroundColor">#0080FF</item>
         <item name="postSplashScreenTheme">@style/Theme.AlbaTora</item>
     </style>
 </resources>

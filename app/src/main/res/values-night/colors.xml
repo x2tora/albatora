@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg">#161922</color>
-    <color name="widget_card_inner">#202430</color>
-    <color name="widget_border">#1CFFFFFF</color>
-    <color name="widget_text_primary">#F8FAFC</color>
-    <color name="widget_text_secondary">#B4BCCB</color>
-    <color name="widget_accent">#3B82F6</color>
-    <color name="widget_accent_soft">#172554</color>
+    <color name="widget_bg">#1B1B1B</color>
+    <color name="widget_card_inner">#2B2B2B</color>
+    <color name="widget_border">#33FFFFFF</color>
+    <color name="widget_text_primary">#F0F0F0</color>
+    <color name="widget_text_secondary">#999999</color>
+    <color name="widget_accent">#1A8CFF</color>
+    <color name="widget_accent_soft">#1A2B45</color>
     <color name="widget_on_accent">#FFFFFF</color>
 </resources>

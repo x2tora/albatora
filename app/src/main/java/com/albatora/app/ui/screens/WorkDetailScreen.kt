@@ -6,27 +6,22 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -50,21 +44,24 @@ import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.ShiftStatus
-import com.albatora.app.ui.ds.CollapsingTopBar
-import com.albatora.app.ui.ds.OdometerText
-import com.albatora.app.ui.ds.ToraAvatarBadge
-import com.albatora.app.ui.ds.ToraBadge
-import com.albatora.app.ui.ds.ToraButton
-import com.albatora.app.ui.ds.ToraButtonStyle
-import com.albatora.app.ui.ds.ToraCard
-import com.albatora.app.ui.ds.ToraDialog
-import com.albatora.app.ui.ds.ToraDivider
-import com.albatora.app.ui.ds.ToraDuotoneIcon
-import com.albatora.app.ui.ds.ToraIconButton
-import com.albatora.app.ui.ds.ToraIcons
-import com.albatora.app.ui.ds.ToraTheme
-import com.albatora.app.ui.ds.elasticOverscroll
-import com.albatora.app.ui.ds.tnum
+import com.albatora.app.ui.theme.AlbaIconTile
+import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.AlbaStatusPill
+import com.albatora.app.ui.theme.AlbaTheme
+import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.tnum
+import dev.irisui.buttons.IrisIconButton
+import dev.irisui.buttons.IrisPrimaryButton
+import dev.irisui.buttons.IrisSecondaryButton
+import dev.irisui.content.IrisCard
+import dev.irisui.core.IrisIcon
+import dev.irisui.core.IrisText
+import dev.irisui.core.IrisTheme
+import dev.irisui.effects.irisClickable
+import dev.irisui.effects.rememberIrisFlingBehavior
+import dev.irisui.navigation.IrisBackButton
+import dev.irisui.navigation.IrisLargeTitleScaffold
+import dev.irisui.navigation.titleScrollOffset
 import java.time.LocalDate
 
 private data class TimelineEntry(
@@ -85,8 +82,10 @@ fun WorkDetailScreen(
     onShowQrDialog: (title: String, payload: String) -> Unit,
     onNotify: (String) -> Unit
 ) {
-    val colors = ToraTheme.colors
+    val colors = IrisTheme.colors
+    val semantic = AlbaTheme.semantic
     val context = LocalContext.current
+    val listState = rememberLazyListState()
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val rec = item.record
@@ -124,7 +123,7 @@ fun WorkDetailScreen(
 
     val missingLegalBreak = br.rawDurationMinutes >= 240 && rec.breakMinutes == 0 && rec.status != ShiftStatus.ABSENT
 
-    val timeline = remember(item, expectedPayday) {
+    val timeline = remember(item, expectedPayday, colors, semantic) {
         buildList {
             add(
                 TimelineEntry(
@@ -132,7 +131,7 @@ fun WorkDetailScreen(
                     title = "출근 및 기본 급여 산정",
                     subtitle = "${rec.payType.label} ${PayrollCalculator.formatWon(rec.unitAmount)} 기준",
                     amountText = PayrollCalculator.formatWon(br.basePay),
-                    dotColor = colors.brand
+                    dotColor = colors.accent
                 )
             )
             if (rec.breakMinutes > 0) {
@@ -142,7 +141,7 @@ fun WorkDetailScreen(
                         title = "${rec.breakPayType.label} ${rec.breakMinutes}분",
                         subtitle = if (rec.breakPayType.name == "UNPAID") "급여 산정 시간에서 차감" else "유급 휴게로 포함",
                         amountText = null,
-                        dotColor = colors.textTertiary
+                        dotColor = colors.contentTertiary
                     )
                 )
             }
@@ -153,7 +152,7 @@ fun WorkDetailScreen(
                         title = "야간 · 연장 · 휴일 수당",
                         subtitle = "야간 ${br.nightMinutes}분 / 연장 ${br.overtimeMinutes}분 / 휴일 ${br.holidayMinutes}분",
                         amountText = "+${PayrollCalculator.formatWon(br.allowancePay)}",
-                        dotColor = colors.info
+                        dotColor = semantic.info
                     )
                 )
             }
@@ -164,7 +163,7 @@ fun WorkDetailScreen(
                         title = "현장 지원금 · 보너스",
                         subtitle = "추가 지급 항목",
                         amountText = "+${PayrollCalculator.formatWon(br.siteBonus)}",
-                        dotColor = colors.success
+                        dotColor = semantic.success
                     )
                 )
             }
@@ -174,7 +173,7 @@ fun WorkDetailScreen(
                     title = "퇴근 및 세전 합계",
                     subtitle = "총 ${PayrollCalculator.formatDurationKorean(br.paidWorkMinutes)} 인정",
                     amountText = PayrollCalculator.formatWon(br.grossPay),
-                    dotColor = colors.textPrimary
+                    dotColor = colors.content
                 )
             )
             val deductions = br.taxAmount + br.agencyFee + br.transportExpense + br.mealExpense + br.extraDeduction
@@ -190,7 +189,7 @@ fun WorkDetailScreen(
                             if (br.extraDeduction > 0L) add("추가공제 ${PayrollCalculator.formatWon(br.extraDeduction)}")
                         }.joinToString(" · "),
                         amountText = "-${PayrollCalculator.formatWon(deductions)}",
-                        dotColor = colors.danger
+                        dotColor = semantic.danger
                     )
                 )
             }
@@ -200,44 +199,78 @@ fun WorkDetailScreen(
                     title = if (rec.paymentStatus == PaymentStatus.PAID) "입금 완료" else "입금 대기",
                     subtitle = "최종 실수령 예정액",
                     amountText = PayrollCalculator.formatWon(br.netPay),
-                    dotColor = if (rec.paymentStatus == PaymentStatus.PAID) colors.success else colors.warning
+                    dotColor = if (rec.paymentStatus == PaymentStatus.PAID) semantic.success else semantic.warning
                 )
             )
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-    ) {
-        CollapsingTopBar(
-            title = "근무 상세",
-            collapseFraction = 1f,
-            navigationIcon = {
-                ToraIconButton(ToraIcons.Back, "뒤로", onBack, size = 44.dp)
-            },
-            actions = {
-                ToraIconButton(ToraIcons.Edit, "수정", onEdit, size = 44.dp)
+    IrisLargeTitleScaffold(
+        title = "근무 상세",
+        subtitle = rec.date,
+        scrollOffset = listState.titleScrollOffset(),
+        navigationIcon = { IrisBackButton(onBack) },
+        actions = {
+            IrisIconButton(
+                icon = AlbaIcons.Edit,
+                onClick = onEdit,
+                contentDescription = "수정"
+            )
+        },
+        bottomBar = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IrisSecondaryButton(
+                    text = "PNG",
+                    leadingIcon = AlbaIcons.Share,
+                    modifier = Modifier.weight(0.9f),
+                    onClick = {
+                        ExportManager.renderWorkDetailCardPngUri(context, item)
+                            .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
+                            .onFailure { onNotify("이미지 카드 생성 실패") }
+                    }
+                )
+                IrisSecondaryButton(
+                    text = "QR",
+                    leadingIcon = AlbaIcons.QrCode,
+                    modifier = Modifier.weight(0.9f),
+                    onClick = {
+                        onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
+                    }
+                )
+                IrisPrimaryButton(
+                    text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "대기 전환",
+                    modifier = Modifier.weight(1.25f),
+                    onClick = {
+                        if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
+                    }
+                )
             }
-        )
-
+        }
+    ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .elasticOverscroll(),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            flingBehavior = rememberIrisFlingBehavior(),
+            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "wd_large_title") { LargeTitle() }
+
             // 1. Boarding-Pass Hero Card
-            item {
-                ToraCard(cornerRadius = 20.dp, contentPadding = PaddingValues(0.dp)) {
-                    // Top accent band
+            item(key = "wd_hero") {
+                IrisCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(rec.colorHex).copy(alpha = 0.08f))
+                            .background(Color(rec.colorHex).copy(alpha = 0.12f))
                             .padding(18.dp)
                     ) {
                         Row(
@@ -245,45 +278,47 @@ fun WorkDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            ToraAvatarBadge(rec.emoji, Color(rec.colorHex), size = 46.dp, cornerRadius = 14.dp)
+                            AlbaIconTile(rec.emoji, Color(rec.colorHex), size = 46.dp)
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                BasicText(
+                                IrisText(
                                     text = rec.title,
-                                    style = ToraTheme.typography.title2.copy(color = colors.textPrimary)
+                                    style = IrisTheme.typography.title,
+                                    color = colors.content
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    BasicText(
+                                    IrisText(
                                         text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
-                                        style = ToraTheme.typography.caption.copy(color = colors.textSecondary).tnum()
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.contentSecondary
                                     )
                                     Box(
                                         modifier = Modifier
                                             .size(28.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .clickable {
+                                            .clip(IrisTheme.shapes.small)
+                                            .irisClickable(onClick = {
                                                 clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
                                                 onNotify("근무 명세를 복사했습니다")
-                                            },
+                                            }),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        ToraDuotoneIcon(ToraIcons.Copy, colors.textTertiary, size = 14.dp)
+                                        IrisIcon(AlbaIcons.Copy, "복사", tint = colors.contentSecondary, size = 14.dp)
                                     }
                                 }
                             }
-                            ToraBadge(
+                            AlbaStatusPill(
                                 text = if (item.isVirtualSchedule) "예정" else rec.paymentStatus.label,
                                 backgroundColor = when {
-                                    item.isVirtualSchedule -> colors.infoSoft
-                                    rec.paymentStatus == PaymentStatus.PAID -> colors.successSoft
-                                    else -> colors.warningSoft
+                                    item.isVirtualSchedule -> semantic.infoSoft
+                                    rec.paymentStatus == PaymentStatus.PAID -> semantic.successSoft
+                                    else -> semantic.warningSoft
                                 },
                                 contentColor = when {
-                                    item.isVirtualSchedule -> colors.onInfoSoft
-                                    rec.paymentStatus == PaymentStatus.PAID -> colors.onSuccessSoft
-                                    else -> colors.onWarningSoft
+                                    item.isVirtualSchedule -> colors.accentText
+                                    rec.paymentStatus == PaymentStatus.PAID -> semantic.onSuccessSoft
+                                    else -> semantic.onWarningSoft
                                 }
                             )
                         }
@@ -298,7 +333,7 @@ fun WorkDetailScreen(
                             modifier = Modifier
                                 .size(12.dp)
                                 .clip(CircleShape)
-                                .background(colors.canvas)
+                                .background(colors.background)
                         )
                         Canvas(
                             modifier = Modifier
@@ -307,7 +342,7 @@ fun WorkDetailScreen(
                                 .padding(horizontal = 4.dp)
                         ) {
                             drawLine(
-                                color = colors.border,
+                                color = colors.divider,
                                 start = Offset(0f, size.height / 2f),
                                 end = Offset(size.width, size.height / 2f),
                                 strokeWidth = 2f,
@@ -318,40 +353,36 @@ fun WorkDetailScreen(
                             modifier = Modifier
                                 .size(12.dp)
                                 .clip(CircleShape)
-                                .background(colors.canvas)
+                                .background(colors.background)
                         )
                     }
 
-                    // Net pay & unit rate summary
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        BasicText(
-                            text = "실수령액",
-                            style = ToraTheme.typography.caption.copy(color = colors.textTertiary)
-                        )
+                        IrisText("실수령액", style = IrisTheme.typography.caption, color = colors.contentTertiary)
                         OdometerText(
                             text = PayrollCalculator.formatWon(br.netPay),
-                            style = ToraTheme.typography.display,
-                            color = colors.textPrimary
+                            style = IrisTheme.typography.largeTitle,
+                            color = colors.content
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ToraBadge(
+                            AlbaStatusPill(
                                 text = "${rec.payType.label} ${PayrollCalculator.formatWon(rec.unitAmount)}",
-                                backgroundColor = colors.surfaceSecondary,
-                                contentColor = colors.textSecondary
+                                backgroundColor = colors.surfaceVariant,
+                                contentColor = colors.contentSecondary
                             )
-                            ToraBadge(
+                            AlbaStatusPill(
                                 text = PayrollCalculator.formatDurationKorean(br.paidWorkMinutes),
-                                backgroundColor = colors.surfaceSecondary,
-                                contentColor = colors.textSecondary
+                                backgroundColor = colors.surfaceVariant,
+                                contentColor = colors.contentSecondary
                             )
                             if (rec.tags.isNotEmpty()) {
-                                ToraBadge(
+                                AlbaStatusPill(
                                     text = "#${rec.tags.first()}",
-                                    backgroundColor = colors.brandSoft,
-                                    contentColor = colors.onBrandSoft
+                                    backgroundColor = semantic.infoSoft,
+                                    contentColor = colors.accentText
                                 )
                             }
                         }
@@ -359,13 +390,19 @@ fun WorkDetailScreen(
                 }
             }
 
-            // 2. Interactive 5-stage progress track with tooltip card
-            item {
-                ToraCard(contentPadding = PaddingValues(16.dp)) {
+            // 2. Interactive 5-stage progress track
+            item(key = "wd_stages") {
+                IrisCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        BasicText(
+                        IrisText(
                             text = "진행 단계 (노드를 탭해 상세 보기)",
-                            style = ToraTheme.typography.caption.copy(color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+                            style = IrisTheme.typography.sectionHeader,
+                            color = colors.contentSecondary
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -378,15 +415,15 @@ fun WorkDetailScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
+                                        .clip(IrisTheme.shapes.small)
+                                        .irisClickable(onClick = {
                                             if (inspectedStage == idx && showStageTooltip) {
                                                 showStageTooltip = false
                                             } else {
                                                 inspectedStage = idx
                                                 showStageTooltip = true
                                             }
-                                        }
+                                        })
                                         .padding(vertical = 4.dp),
                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
@@ -394,19 +431,19 @@ fun WorkDetailScreen(
                                         modifier = Modifier
                                             .size(if (selected) 20.dp else 16.dp)
                                             .clip(CircleShape)
-                                            .background(if (reached) colors.brand else colors.surfaceSecondary)
+                                            .background(if (reached) colors.accent else colors.surfaceVariant)
                                             .border(
                                                 width = if (selected) 2.5.dp else 1.dp,
-                                                color = if (selected) colors.onBrandSoft else if (reached) colors.brand else colors.border,
+                                                color = if (selected) colors.accentText else if (reached) colors.accent else colors.divider,
                                                 shape = CircleShape
                                             )
                                     )
-                                    BasicText(
+                                    IrisText(
                                         text = label,
-                                        style = ToraTheme.typography.label.copy(
-                                            color = if (reached) colors.textPrimary else colors.textTertiary,
+                                        style = IrisTheme.typography.caption.copy(
                                             fontWeight = if (idx == activeStageIndex) FontWeight.Bold else FontWeight.Medium
                                         ),
+                                        color = if (reached) colors.content else colors.contentTertiary,
                                         maxLines = 1
                                     )
                                 }
@@ -421,13 +458,14 @@ fun WorkDetailScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.brandSoft)
+                                    .clip(IrisTheme.shapes.small)
+                                    .background(semantic.infoSoft)
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                BasicText(
+                                IrisText(
                                     text = "[${stages[inspectedStage]}] ${stageDescriptions[inspectedStage]}",
-                                    style = ToraTheme.typography.bodySmall.copy(color = colors.onBrandSoft).tnum()
+                                    style = IrisTheme.typography.bodySmall.tnum(),
+                                    color = colors.accentText
                                 )
                             }
                         }
@@ -437,7 +475,7 @@ fun WorkDetailScreen(
 
             // 3. Anomaly / Warning One-Tap Resolution Banner
             if (isOverdue || (item.isVirtualSchedule && rec.date <= todayIso) || missingLegalBreak) {
-                item {
+                item(key = "wd_anomaly") {
                     val (bannerTitle, bannerSub, actionLabel, onAction) = when {
                         item.isVirtualSchedule && rec.date <= todayIso -> Quadruple(
                             "미확정 자동 스케줄",
@@ -458,9 +496,11 @@ fun WorkDetailScreen(
                             onEdit
                         )
                     }
-                    ToraCard(
-                        backgroundColor = colors.warningSoft,
-                        borderColor = colors.warning.copy(alpha = 0.30f),
+                    IrisCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        color = semantic.warningSoft,
                         contentPadding = PaddingValues(14.dp)
                     ) {
                         Row(
@@ -468,14 +508,15 @@ fun WorkDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ToraDuotoneIcon(ToraIcons.AlertTriangle, colors.onWarningSoft, size = 20.dp)
+                            IrisIcon(AlbaIcons.AlertTriangle, null, tint = semantic.onWarningSoft, size = 20.dp)
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText(bannerTitle, style = ToraTheme.typography.headline.copy(color = colors.onWarningSoft))
-                                BasicText(bannerSub, style = ToraTheme.typography.caption.copy(color = colors.onWarningSoft.copy(alpha = 0.85f)))
+                                IrisText(bannerTitle, style = IrisTheme.typography.headline, color = semantic.onWarningSoft)
+                                IrisText(bannerSub, style = IrisTheme.typography.caption, color = semantic.onWarningSoft.copy(alpha = 0.85f))
                             }
-                            ToraButton(
+                            AlbaStatusPill(
                                 text = actionLabel,
-                                height = 34.dp,
+                                backgroundColor = semantic.warning,
+                                contentColor = Color.White,
                                 onClick = onAction
                             )
                         }
@@ -484,12 +525,18 @@ fun WorkDetailScreen(
             }
 
             // 4. 2-Column Scan Timeline
-            item {
-                ToraCard(contentPadding = PaddingValues(16.dp)) {
+            item(key = "wd_timeline") {
+                IrisCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        BasicText(
+                        IrisText(
                             text = "정산 스캔 타임라인",
-                            style = ToraTheme.typography.caption.copy(color = colors.textSecondary, fontWeight = FontWeight.SemiBold),
+                            style = IrisTheme.typography.sectionHeader,
+                            color = colors.contentSecondary,
                             modifier = Modifier.padding(bottom = 10.dp)
                         )
                         timeline.forEachIndexed { idx, entry ->
@@ -497,16 +544,14 @@ fun WorkDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                // Left time column
-                                BasicText(
+                                IrisText(
                                     text = entry.leftLabel,
-                                    style = ToraTheme.typography.caption.copy(
-                                        color = colors.textSecondary,
-                                        fontWeight = FontWeight.SemiBold
-                                    ).tnum(),
-                                    modifier = Modifier.width(52.dp).padding(top = 2.dp)
+                                    style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                    color = colors.contentSecondary,
+                                    modifier = Modifier
+                                        .width(52.dp)
+                                        .padding(top = 2.dp)
                                 )
-                                // Vertical rail & dot
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.width(24.dp)
@@ -521,13 +566,12 @@ fun WorkDetailScreen(
                                     if (idx < timeline.lastIndex) {
                                         Box(
                                             modifier = Modifier
-                                                .width(2.dp)
+                                                .width(1.5.dp)
                                                 .height(42.dp)
                                                 .background(colors.divider)
                                         )
                                     }
                                 }
-                                // Right description & amount
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
@@ -536,22 +580,14 @@ fun WorkDetailScreen(
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        BasicText(
-                                            text = entry.title,
-                                            style = ToraTheme.typography.bodyMedium.copy(color = colors.textPrimary)
-                                        )
-                                        BasicText(
-                                            text = entry.subtitle,
-                                            style = ToraTheme.typography.caption.copy(color = colors.textTertiary).tnum()
-                                        )
+                                        IrisText(entry.title, style = IrisTheme.typography.headline, color = colors.content)
+                                        IrisText(entry.subtitle, style = IrisTheme.typography.caption.tnum(), color = colors.contentTertiary)
                                     }
                                     if (entry.amountText != null) {
-                                        BasicText(
+                                        IrisText(
                                             text = entry.amountText,
-                                            style = ToraTheme.typography.bodyMedium.copy(
-                                                color = if (entry.amountText.startsWith("-")) colors.danger else colors.textPrimary,
-                                                fontWeight = FontWeight.SemiBold
-                                            ).tnum(),
+                                            style = IrisTheme.typography.headline.tnum(),
+                                            color = if (entry.amountText.startsWith("-")) semantic.danger else colors.content,
                                             modifier = Modifier.padding(start = 8.dp)
                                         )
                                     }
@@ -561,107 +597,6 @@ fun WorkDetailScreen(
                     }
                 }
             }
-        }
-
-        // Bottom share action strip
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface)
-                .navigationBarsPadding()
-        ) {
-            ToraDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ToraButton(
-                    text = "PNG",
-                    leadingIcon = ToraIcons.Share,
-                    style = ToraButtonStyle.SECONDARY,
-                    modifier = Modifier.weight(0.9f),
-                    onClick = {
-                        ExportManager.renderWorkDetailCardPngUri(context, item)
-                            .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
-                            .onFailure { onNotify("이미지 카드 생성 실패") }
-                    }
-                )
-                ToraButton(
-                    text = "QR",
-                    leadingIcon = ToraIcons.QrCode,
-                    style = ToraButtonStyle.SECONDARY,
-                    modifier = Modifier.weight(0.9f),
-                    onClick = {
-                        onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
-                    }
-                )
-                ToraButton(
-                    text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "대기 전환",
-                    style = ToraButtonStyle.PRIMARY,
-                    modifier = Modifier.weight(1.2f),
-                    onClick = {
-                        if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ToraQrShareDialog(
-    show: Boolean,
-    title: String,
-    payload: String,
-    onDismiss: () -> Unit,
-    onNotify: (String) -> Unit
-) {
-    if (!show) return
-    val colors = ToraTheme.colors
-    val context = LocalContext.current
-    val qrBitmap = remember(payload) {
-        runCatching { ExportManager.generateQrBitmap(payload, 560) }.getOrNull()
-    }
-    ToraDialog(
-        show = true,
-        title = "$title · QR 명세",
-        summary = "스캔하여 근무 및 정산 요약 정보를 확인할 수 있습니다.",
-        onDismiss = onDismiss
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White)
-                .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (qrBitmap != null) {
-                Image(
-                    bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "QR 코드",
-                    modifier = Modifier.size(210.dp)
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ToraButton("닫기", onDismiss, style = ToraButtonStyle.SECONDARY, modifier = Modifier.weight(1f))
-            ToraButton(
-                text = "QR 이미지 공유",
-                leadingIcon = ToraIcons.Share,
-                modifier = Modifier.weight(1.2f),
-                onClick = {
-                    ExportManager.renderQrPngUri(context, title, payload)
-                        .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "QR 명세 카드 공유") }
-                        .onFailure { onNotify("QR 이미지 생성 실패") }
-                }
-            )
         }
     }
 }

@@ -17,15 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalView
 import androidx.core.animation.doOnEnd
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.albatora.app.model.ThemeOption
-import com.albatora.app.ui.ds.ToraTheme
 import com.albatora.app.ui.screens.MainScaffoldScreen
+import com.albatora.app.ui.theme.AlbaIrisApp
 import com.albatora.app.viewmodel.AlbaToraViewModel
 import com.albatora.app.widget.AlbaToraWidgetUpdater
 
@@ -33,6 +32,25 @@ class MainActivity : ComponentActivity() {
     private var launchActionNonce by mutableIntStateOf(0)
     private var launchTargetTab by mutableIntStateOf(0)
     private var launchOpenStopwatch by mutableStateOf(false)
+    private var currentEffectiveDark: Boolean = false
+
+    private fun applySystemBarAppearance(dark: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applySystemBarAppearance(currentEffectiveDark)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -60,7 +78,11 @@ class MainActivity : ComponentActivity() {
             }
             AnimatorSet().apply {
                 playTogether(animators)
-                doOnEnd { splashViewProvider.remove() }
+                doOnEnd {
+                    splashViewProvider.remove()
+                    applySystemBarAppearance(currentEffectiveDark)
+                    window.decorView.post { applySystemBarAppearance(currentEffectiveDark) }
+                }
                 start()
             }
         }
@@ -77,8 +99,8 @@ class MainActivity : ComponentActivity() {
                 ThemeOption.DARK -> true
             }
 
-            val view = LocalView.current
             LaunchedEffect(effectiveDark) {
+                currentEffectiveDark = effectiveDark
                 enableEdgeToEdge(
                     statusBarStyle = if (effectiveDark) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -91,13 +113,11 @@ class MainActivity : ComponentActivity() {
                         SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     }
                 )
-                WindowCompat.getInsetsController(this@MainActivity.window, view).apply {
-                    isAppearanceLightStatusBars = !effectiveDark
-                    isAppearanceLightNavigationBars = !effectiveDark
-                }
+                applySystemBarAppearance(effectiveDark)
+                window.decorView.post { applySystemBarAppearance(effectiveDark) }
             }
 
-            ToraTheme(
+            AlbaIrisApp(
                 themeOption = state.settings.themeOption,
                 amoledBlack = state.settings.amoledBlackEnabled,
                 wideDualLayoutEnabled = state.settings.wideDualLayoutEnabled
