@@ -38,7 +38,6 @@ import com.albatora.app.ui.theme.AlbaQrShareDialog
 import com.albatora.app.ui.theme.rememberAlbaToastState
 import com.albatora.app.viewmodel.AlbaToraViewModel
 import dev.irisui.buttons.IrisIconButton
-import dev.irisui.buttons.IrisRoundPlusButton
 import dev.irisui.core.IrisIcons
 import dev.irisui.navigation.IrisBottomNavPill
 import dev.irisui.navigation.IrisLargeTitleScaffold
@@ -249,12 +248,66 @@ fun MainScaffoldScreen(
                                 subtitle = tabSubtitle,
                                 scrollOffset = activeListState.titleScrollOffset(),
                                 actions = {
-                                    if (selectedTab == 2) {
-                                        IrisIconButton(
-                                            icon = AlbaIcons.Report,
-                                            onClick = { stack.push(ToraRoute.Analytics) },
-                                            contentDescription = "통계"
-                                        )
+                                    when (selectedTab) {
+                                        0 -> {
+                                            IrisPopupMenuBox(
+                                                expanded = showHomeAddMenu,
+                                                onDismissRequest = { showHomeAddMenu = false },
+                                                menu = {
+                                                    IrisMenuItem(
+                                                        text = "고정 근무(매장) 추가",
+                                                        icon = AlbaIcons.Store,
+                                                        onClick = { stack.push(ToraRoute.AddEditRegularJob(null, null)) }
+                                                    )
+                                                    IrisMenuItem(
+                                                        text = "단기 알바 · 일당 추가",
+                                                        icon = AlbaIcons.Calendar,
+                                                        onClick = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) }
+                                                    )
+                                                    IrisMenuDivider()
+                                                    IrisMenuItem(
+                                                        text = "즉석 스톱워치 출근",
+                                                        icon = AlbaIcons.Play,
+                                                        onClick = {
+                                                            selectedTab = 0
+                                                            stopwatchTrigger++
+                                                        }
+                                                    )
+                                                    IrisMenuItem(
+                                                        text = "빠른 문자 등록",
+                                                        icon = AlbaIcons.Paste,
+                                                        onClick = { showQuickRegisterSheet = true }
+                                                    )
+                                                }
+                                            ) {
+                                                IrisIconButton(
+                                                    icon = IrisIcons.Plus,
+                                                    onClick = { showHomeAddMenu = true },
+                                                    contentDescription = "추가"
+                                                )
+                                            }
+                                        }
+                                        1 -> {
+                                            IrisIconButton(
+                                                icon = IrisIcons.Plus,
+                                                onClick = {
+                                                    stack.push(
+                                                        ToraRoute.QuickAddShortTerm(
+                                                            null,
+                                                            PayrollCalculator.formatDate(calendarSelectedDate)
+                                                        )
+                                                    )
+                                                },
+                                                contentDescription = "근무 추가"
+                                            )
+                                        }
+                                        2 -> {
+                                            IrisIconButton(
+                                                icon = AlbaIcons.Report,
+                                                onClick = { stack.push(ToraRoute.Analytics) },
+                                                contentDescription = "통계"
+                                            )
+                                        }
                                     }
                                     IrisIconButton(
                                         icon = AlbaIcons.Settings,
@@ -313,6 +366,7 @@ fun MainScaffoldScreen(
                                             items = navItems,
                                             selectedIndex = selectedTab,
                                             onSelectedChange = { next ->
+                                                showHomeAddMenu = false
                                                 if (selectionMode && next != 2) {
                                                     selectionMode = false
                                                     selectedIds = emptySet()
@@ -330,59 +384,6 @@ fun MainScaffoldScreen(
                                                 }
                                             }
                                         )
-                                    }
-                                },
-                                floatingActionButton = if (showSelectionBar) null else {
-                                    {
-                                        if (selectedTab == 1) {
-                                            IrisRoundPlusButton(
-                                                onClick = {
-                                                    stack.push(
-                                                        ToraRoute.QuickAddShortTerm(
-                                                            null,
-                                                            PayrollCalculator.formatDate(calendarSelectedDate)
-                                                        )
-                                                    )
-                                                },
-                                                contentDescription = "근무 추가"
-                                            )
-                                        } else {
-                                            IrisPopupMenuBox(
-                                                expanded = showHomeAddMenu,
-                                                onDismissRequest = { showHomeAddMenu = false },
-                                                menu = {
-                                                    IrisMenuItem(
-                                                        text = "고정 근무(매장) 추가",
-                                                        icon = AlbaIcons.Store,
-                                                        onClick = { stack.push(ToraRoute.AddEditRegularJob(null, null)) }
-                                                    )
-                                                    IrisMenuItem(
-                                                        text = "단기 알바 · 일당 추가",
-                                                        icon = AlbaIcons.Calendar,
-                                                        onClick = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) }
-                                                    )
-                                                    IrisMenuDivider()
-                                                    IrisMenuItem(
-                                                        text = "즉석 스톱워치 출근",
-                                                        icon = AlbaIcons.Play,
-                                                        onClick = {
-                                                            selectedTab = 0
-                                                            stopwatchTrigger++
-                                                        }
-                                                    )
-                                                    IrisMenuItem(
-                                                        text = "빠른 문자 등록",
-                                                        icon = AlbaIcons.Paste,
-                                                        onClick = { showQuickRegisterSheet = true }
-                                                    )
-                                                }
-                                            ) {
-                                                IrisRoundPlusButton(
-                                                    onClick = { showHomeAddMenu = true },
-                                                    contentDescription = "추가"
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             ) { padding ->

@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>알바토라 (AlbaTora) v4.0.0</h1>
+  <h1>알바토라 (AlbaTora) v4.1.0</h1>
   <p>ColorOS 17 스타일 Iris UI Kit 기반 실시간 급여 트래킹 · 정산 · 4탭(홈/달력/기록/계산기) 안드로이드 앱</p>
 
   <p>
@@ -11,12 +11,12 @@
 
 ---
 
-## 주요 특징 (v4.0.0 · ColorOS 17 / Iris UI Kit 디자인 전면 교체)
+## 주요 특징 (v4.1.0 · ColorOS 17 / Iris UI Kit + v3.1.0 UI 구조)
 
 | 영역 | 설명 |
 | --- | --- |
 | **ColorOS 17 스타일 Iris UI Kit** | `Markus-Q/ColorOS-17-Jetpack-Compose` 8개 모듈을 내장하여 글래스 블러(`RenderEffect`, API 31+ / 이하 플랫 폴백), 스쿼클 카드, 터치·러버밴드 모션, 스프링 팝업/바텀시트, 햅틱, 예측 뒤로가기(`IrisPageHost`) 적용. Material3 의존성 완전 제거, **Wanted Sans** 4굵기 유지 |
-| **플로팅 글래스 4탭 필 + 원형 `+` 버튼** | `IrisLargeTitleScaffold` 하단에 4탭 글래스 `IrisBottomNavPill`(`홈 / 달력 / 기록 / 계산기`)과 컬러 글로우 `IrisRoundPlusButton` 배치 (기록 다중 선택 시 `IrisFloatingToolbar` 전환) |
+| **상단바 탭별 액션 + 풀폭 글래스 4탭 필** | `IrisLargeTitleScaffold` 상단바에 탭별 `+` 빠른 메뉴(홈) · `+` 근무 추가(달력) · 통계(기록) · 설정 버튼을 두고, 하단에는 우측 원형 FAB 없는 풀폭 4탭 글래스 `IrisBottomNavPill`(`홈 / 달력 / 기록 / 계산기`)을 배치 (기록 다중 선택 시 `IrisFloatingToolbar` 전환) |
 | **홈 & 실시간 포커스 타이머** | 실시간 시급 카운터, 체감 환산 항목, 즉석 스톱워치, 주휴수당 진행률 · 가장 가까운 월급날 · 미수금 요약, 월별 누적 실수령, 위시리스트 목표 및 달성 보관함 |
 | **달력 & 원탭 템플릿 스탬프** | 월별 그리드(일별 컬러 도트 · 금액 요약), 단기 템플릿 원탭 스탬프, 선택일 빠른 액션(`+1h 연장`, `조퇴`, `결근`, `확정`, `입금 토글`), 대타 근무 추가 |
 | **기록 · 정산 · 통계 & 계산기** | 정산 기간 명세서 / 미수금 모아보기 2모드, `명세 복사 / PNG / PDF / CSV` 내보내기, 다중 선택 일괄 처리, 6/12개월 통계 차트 및 급여/주휴/퇴직금/세금 계산기 탭 |
