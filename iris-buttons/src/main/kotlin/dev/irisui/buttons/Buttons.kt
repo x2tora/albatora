@@ -21,11 +21,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.irisui.core.IrisIcon
-import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.buttonRim
-import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.GlassDefaults
 import dev.irisui.effects.irisClickable
 import dev.irisui.effects.glass
@@ -197,44 +195,6 @@ fun IrisIconButton(
     ) {
         // 24 dp glyph in the 40 dp toolbar disc
         IrisIcon(icon, contentDescription, tint = iconTint, size = size * 0.6f)
-    }
-}
-
-/**
- * The big round "+" button. Always lit by its colored glow. It shrinks while held and, unlike the
- * toolbar buttons, keeps its pressed state however far the finger is dragged away; it stretches
- * towards the finger and springs back with an overshoot when released.
- */
-@Composable
-fun IrisRoundPlusButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = IrisIcons.Plus,
-    contentDescription: String? = "Add",
-    color: Color = IrisTheme.colors.accent,
-    size: Dp = 56.dp,
-) {
-    val colors = IrisTheme.colors
-    val shape = IrisTheme.shapes.pill
-    Box(
-        modifier
-            .size(size)
-            .touchMotion(
-                shape = shape,
-                cancelOnLeave = false,
-                highlightAlpha = 0f,
-            )
-            // The real glow is a short, narrow ellipse right under the button: 0.3 alpha at the bottom edge, gone after about 8 dp.
-            .persistentGlow(color, spread = 10.dp, offsetY = 2.dp, alpha = 0.34f, halfWidth = 21.dp * (size.value / 56f))
-            .clip(shape)
-            .background(fabGradient(color))
-            .buttonRim(shape, 0.32f)
-            .touchGlow(strength = 0.3f, radius = 70.dp)
-            // The Clock add button is one of the few things that vibrate on tap.
-            .irisClickable(onClick, haptic = IrisHaptic.Tap),
-        contentAlignment = Alignment.Center,
-    ) {
-        IrisIcon(icon, contentDescription, tint = colors.onAccent, size = size * 0.46f)
     }
 }
 

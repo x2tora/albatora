@@ -473,7 +473,7 @@ fun MoreSettingsScreen(
                         item {
                             IrisListItem(
                                 headline = "오픈소스 라이선스",
-                                supporting = "Iris UI Kit · Wanted Sans · ZXing · Jetpack Compose",
+                                supporting = "Iris UI Kit · Solar Icons · Wanted Sans · ZXing",
                                 leading = { IrisIconTile(AlbaIcons.License, Color(0xFF64748B), size = 36.dp) },
                                 showChevron = true,
                                 onClick = { showLicenseDialog = true }
@@ -594,6 +594,7 @@ fun MoreSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 LicenseRow("Iris UI Kit (ColorOS 17 Compose)", "Apache License 2.0 · Copyright 2026 Markus-Q")
+                LicenseRow("Solar Icons (480-Design/Solar-Icon-Set)", "CC BY 4.0 · Linear / Bold / Bold Duotone")
                 LicenseRow("Wanted Sans", "SIL Open Font License 1.1 · Copyright (c) Wanted Lab")
                 LicenseRow("ZXing Core", "Apache License 2.0 · QR code matrix encoder")
                 LicenseRow("Jetpack Compose Foundation", "Apache License 2.0 · Android Open Source Project")

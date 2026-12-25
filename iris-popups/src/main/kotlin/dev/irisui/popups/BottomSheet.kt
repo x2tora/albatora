@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.irisui.core.IrisEasing
@@ -76,6 +77,14 @@ fun IrisBottomSheet(
     var sheetHeight by remember { mutableFloatStateOf(0f) }
     var rawDrag by remember { mutableFloatStateOf(0f) }
     val overscrollLimit = with(LocalDensity.current) { 72.dp.toPx() }
+    val overscrollOverhang = 88.dp
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            dragOffset.snapTo(0f)
+            rawDrag = 0f
+        }
+    }
 
     OverlayPortal {
         BackHandler(enabled = visible) { onDismissRequest() }
@@ -95,7 +104,28 @@ fun IrisBottomSheet(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .then(if (fullHeight) Modifier.fillMaxHeight().statusBarsPadding() else Modifier.statusBarsPadding().padding(top = 24.dp))
-                    .onSizeChanged { sheetHeight = it.height.toFloat() }
+                    // Extend the rendered glass sheet below the bottom edge so upward rubber-band drag never reveals a clipped edge.
+                    .layout { measurable, constraints ->
+                        val extraPx = overscrollOverhang.roundToPx()
+                        val expandedMax = if (constraints.hasBoundedHeight) {
+                            (constraints.maxHeight + extraPx).coerceAtLeast(0)
+                        } else {
+                            constraints.maxHeight
+                        }
+                        val expandedMin = if (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight) {
+                            expandedMax
+                        } else {
+                            constraints.minHeight
+                        }
+                        val placeable = measurable.measure(
+                            constraints.copy(minHeight = expandedMin, maxHeight = expandedMax),
+                        )
+                        val visibleHeight = (placeable.height - extraPx).coerceAtLeast(0)
+                        sheetHeight = visibleHeight.toFloat()
+                        layout(placeable.width, visibleHeight) {
+                            placeable.place(0, 0)
+                        }
+                    }
                     .graphicsLayer {
                         val h = if (sheetHeight > 0f) sheetHeight else 2400f
                         translationY = (1f - transition.progress.value) * h + dragOffset.value
@@ -149,7 +179,13 @@ fun IrisBottomSheet(
                             .background(colors.content.copy(alpha = 0.22f)),
                     )
                 }
-                Column(Modifier.navigationBarsPadding().imePadding(), content = content)
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(bottom = overscrollOverhang),
+                    content = content,
+                )
             }
         }
     }

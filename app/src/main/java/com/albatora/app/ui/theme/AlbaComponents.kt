@@ -256,7 +256,7 @@ fun AlbaGlassToastHost(
         ) {
             AnimatedVisibility(
                 visible = activeMessage != null,
-                enter = slideInVertically(IrisTheme.motion.soft.let { tween(220, easing = IrisEasing.Decelerate) }) { it / 2 } +
+                enter = slideInVertically(tween(220, easing = IrisEasing.Decelerate)) { it / 2 } +
                     scaleIn(tween(200, easing = IrisEasing.Decelerate), initialScale = 0.92f) +
                     fadeIn(tween(180)),
                 exit = slideOutVertically(tween(180, easing = IrisEasing.Accelerate)) { it / 3 } +

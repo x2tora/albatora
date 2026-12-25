@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -144,9 +145,9 @@ fun MainScaffoldScreen(
     val navItems = remember {
         listOf(
             NavItem("홈", IrisIcons.Home, IrisIcons.HomeFilled),
-            NavItem("달력", AlbaIcons.Calendar, AlbaIcons.CalendarFilled),
-            NavItem("기록", AlbaIcons.Wallet, AlbaIcons.WalletFilled),
-            NavItem("계산기", AlbaIcons.Calculator, AlbaIcons.CalculatorFilled)
+            NavItem("달력", AlbaIcons.CalendarLinear, AlbaIcons.Calendar),
+            NavItem("기록", AlbaIcons.WalletLinear, AlbaIcons.Wallet),
+            NavItem("계산기", AlbaIcons.CalculatorLinear, AlbaIcons.Calculator)
         )
     }
 
@@ -365,6 +366,7 @@ fun MainScaffoldScreen(
                                         IrisBottomNavPill(
                                             items = navItems,
                                             selectedIndex = selectedTab,
+                                            modifier = Modifier.widthIn(max = 296.dp),
                                             onSelectedChange = { next ->
                                                 showHomeAddMenu = false
                                                 if (selectionMode && next != 2) {

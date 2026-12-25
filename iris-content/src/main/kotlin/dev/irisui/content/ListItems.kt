@@ -2,8 +2,8 @@ package dev.irisui.content
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,16 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -140,56 +137,18 @@ fun IrisListItem(
     }
 }
 
-/** The 14 dp wide "go to" chevron at the end of a row (ink 7.3 x 13.3 dp, right aligned, 30 % label color). */
+/** Solar chevron at the end of a navigation row. */
 @Composable
 private fun RowChevron(color: Color) {
-    Canvas(Modifier.size(width = 14.dp, height = 24.dp)) {
-        val w = 7.3.dp.toPx()
-        val h = 13.3.dp.toPx()
-        val stroke = 1.3.dp.toPx()
-        val x1 = size.width - 0.7.dp.toPx() - stroke / 2f
-        val x0 = x1 - w + stroke
-        val y0 = (size.height - h) / 2f + stroke / 2f
-        val path = Path().apply {
-            moveTo(x0, y0)
-            lineTo(x1, size.height / 2f)
-            lineTo(x0, y0 + h - stroke)
-        }
-        drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+    IrisIcon(IrisIcons.ChevronRight, null, tint = color, size = 18.dp)
 }
 
-/** The small up / down arrows of a row that opens a choice menu (ink 10.7 x 15.3 dp, 30 % label color). */
+/** Up / down Solar chevrons for a row that opens a choice menu. */
 @Composable
 private fun RowDropdownArrows(color: Color) {
-    Canvas(Modifier.size(width = 14.dp, height = 24.dp)) {
-        // Two separate 45 degree chevrons: arms 4.67 dp, 4.67 dp between the arm ends (measured ink 32 x 46 px).
-        val stroke = 1.33.dp.toPx()
-        val arm = 4.67.dp.toPx()
-        val gap = 4.67.dp.toPx()
-        val cx = size.width - 0.3.dp.toPx() - stroke / 2f - arm
-        val top = (size.height - (3f * arm)) / 2f
-        val up = Path().apply {
-            moveTo(cx - arm, top + arm)
-            lineTo(cx, top)
-            lineTo(cx + arm, top + arm)
-        }
-        val down = Path().apply {
-            moveTo(cx - arm, top + arm + gap)
-            lineTo(cx, top + 2f * arm + gap)
-            lineTo(cx + arm, top + arm + gap)
-        }
-        val style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawPath(up, color, style = style)
-        drawPath(down, color, style = style)
-    }
-}
-
-/** Free-standing colored glyph as used in Settings rows (24 dp box: the text then starts 56 dp from the card edge). */
-@Composable
-fun IrisListIcon(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        IrisIcon(icon, null, tint = tint, size = 24.dp)
+    Column(verticalArrangement = Arrangement.spacedBy((-7).dp)) {
+        IrisIcon(IrisIcons.ChevronRight, null, Modifier.rotate(-90f), tint = color, size = 15.dp)
+        IrisIcon(IrisIcons.ChevronRight, null, Modifier.rotate(90f), tint = color, size = 15.dp)
     }
 }
 

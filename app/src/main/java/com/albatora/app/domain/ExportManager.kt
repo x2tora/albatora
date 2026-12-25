@@ -129,7 +129,7 @@ object ExportManager {
         canvas.drawText(title, width / 2f, 134f, titlePaint)
         canvas.drawText("알바토라 근무 명세 QR 카드", width / 2f, 178f, subPaint)
         canvas.drawBitmap(qrBmp, (width - qrSize) / 2f, 224f, null)
-        canvas.drawText("AlbaTora · ToraDS 2.0", width / 2f, 956f, subPaint)
+        canvas.drawText("AlbaTora", width / 2f, 956f, subPaint)
         qrBmp.recycle()
 
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -241,7 +241,7 @@ object ExportManager {
             textSize = 24f
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("AlbaTora · ToraDS 2.0", width / 2f, (height - 96).toFloat(), footerPaint)
+        canvas.drawText("AlbaTora", width / 2f, (height - 96).toFloat(), footerPaint)
 
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(exportDir, "work_card_${System.currentTimeMillis()}.png")

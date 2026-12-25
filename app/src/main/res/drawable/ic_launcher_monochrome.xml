@@ -4,22 +4,40 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Crown neck & cap -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M47,26 h14 c1.66,0 3,1.34 3,3 v3 H44 v-3 c0,-1.66 1.34,-3 3,-3 z" />
+        android:pathData="M50.6,31.6 L57.0,31.6 L57.0,36.6 L50.6,36.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46.6,28.2 C46.6,26.9 47.65,25.85 48.95,25.85 L57.65,25.85 C58.95,25.85 60.0,26.9 60.0,28.2 L60.0,29.6 C60.0,30.9 58.95,31.95 57.65,31.95 L48.95,31.95 C47.65,31.95 46.6,30.9 46.6,29.6 Z" />
+    <!-- Top-right pusher -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M65.6,38.8 L69.2,35.2 L72.2,38.2 L68.6,41.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66.9,33.0 C67.75,32.15 69.1,32.15 69.95,33.0 L73.3,36.35 C74.15,37.2 74.15,38.55 73.3,39.4 L72.5,40.2 C71.65,41.05 70.3,41.05 69.45,40.2 L66.1,36.85 C65.25,36.0 65.25,34.65 66.1,33.8 Z" />
+    <!-- Outer dial ring -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="5.5"
-        android:pathData="M54,34 c12.15,0 22,9.85 22,22 s-9.85,22 -22,22 s-22,-9.85 -22,-22 s9.85,-22 22,-22 z" />
+        android:strokeWidth="4.4"
+        android:pathData="M53.3,37.8 a18.2,18.2 0 1,0 0.01,0 Z" />
+    <!-- Won mark -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.2"
+        android:strokeWidth="3.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M43,49 L48,64 L54,51 L60,64 L65,49" />
+        android:pathData="M45.7,51.2 L49.3,61.6 L53.3,52.4 L57.3,61.6 L60.9,51.2" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.6"
+        android:strokeWidth="2.35"
         android:strokeLineCap="round"
-        android:pathData="M40,56.5 L68,56.5" />
+        android:pathData="M43.4,55.5 L63.2,55.5" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.15"
+        android:strokeLineCap="round"
+        android:pathData="M44.5,58.8 L62.1,58.8" />
 </vector>

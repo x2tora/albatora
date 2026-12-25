@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>알바토라 (AlbaTora) v4.1.0</h1>
+  <h1>알바토라 (AlbaTora) v4.2.0</h1>
   <p>ColorOS 17 스타일 Iris UI Kit 기반 실시간 급여 트래킹 · 정산 · 4탭(홈/달력/기록/계산기) 안드로이드 앱</p>
 
   <p>
@@ -11,7 +11,7 @@
 
 ---
 
-## 주요 특징 (v4.1.0 · ColorOS 17 / Iris UI Kit + v3.1.0 UI 구조)
+## 주요 특징 (v4.2.0 · ColorOS 17 / Iris UI Kit + v3.1.0 UI 구조)
 
 | 영역 | 설명 |
 | --- | --- |
@@ -38,6 +38,8 @@ JDK 21 및 Android SDK(`compileSdk 37` / `targetSdk 36` / `minSdk 26`) 환경에
 - **Iris UI Kit (`Markus-Q/ColorOS-17-Jetpack-Compose`)** — Apache License 2.0
   - Copyright 2026 Markus-Q (`third_party/iris-ui/LICENSE`, `third_party/iris-ui/NOTICE`).
   - 비공식 커뮤니티 UI 키트이며 OPPO 또는 OnePlus와 제휴·보증 관계가 없습니다.
+- **Solar Icons (`480-Design/Solar-Icon-Set`)** — Creative Commons Attribution 4.0 International (**CC BY 4.0**)
+  - Iconify `solar:*` (Linear / Bold / Bold Duotone) 공식 벡터 경로 사용.
 - **Wanted Sans** — SIL Open Font License 1.1 (**SIL OFL 1.1**)
   - Copyright (c) Wanted Lab (`wanteddev/wanted-sans`). 앱 내 4굵기(Regular / Medium / SemiBold / Bold)가 번들링되어 있습니다.
 - **ZXing Core** — Apache License 2.0

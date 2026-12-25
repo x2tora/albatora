@@ -9,5 +9,4 @@
     <string name="widget_weekly_schedule_desc">이번 주 예정된 정규·단기 근무 일정을 한눈에 확인합니다.</string>
     <string name="widget_monthly_summary_label">이번 달 수익 · 미수금</string>
     <string name="widget_monthly_summary_desc">이번 달 예상 누적 급여와 입금 대기 중인 미수금을 확인합니다.</string>
-    <string name="widget_configure_title">바탕화면 위젯 꾸미기</string>
 </resources>
