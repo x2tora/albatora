@@ -1,5 +1,6 @@
 package com.albatora.app.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,13 +37,16 @@ import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaMetricTile
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
 import dev.irisui.content.IrisSectionHeader
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisProgressBar
 import dev.irisui.inputs.IrisUnderlineTextField
@@ -98,25 +101,29 @@ fun AnalyticsScreen(
                 )
             }
 
-            // KPI Summary Card
+            // KPI Summary Card (Tier 1 Hero)
             item(key = "analytics_kpi") {
-                IrisCard(
+                AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(18.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    accentColor = colors.accent,
+                    contentPadding = PaddingValues(AlbaIris.spacing.lg)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText("기간 총 실수령액", style = IrisTheme.typography.caption, color = colors.contentSecondary)
                         OdometerText(
                             text = PayrollCalculator.formatWon(snapshot.totalNetWon),
                             style = IrisTheme.typography.largeTitle,
                             color = colors.accentText
                         )
-                        IrisDivider()
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MetricColumn("총 근무시간", PayrollCalculator.formatDurationKorean(snapshot.totalWorkMinutes), Modifier.weight(1f))
-                            MetricColumn("평균 실질 시급", PayrollCalculator.formatWon(snapshot.averageEffectiveHourlyWon), Modifier.weight(1f))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                            AlbaMetricTile(modifier = Modifier.weight(1f)) {
+                                MetricColumn("총 근무시간", PayrollCalculator.formatDurationKorean(snapshot.totalWorkMinutes), Modifier.fillMaxWidth())
+                            }
+                            AlbaMetricTile(modifier = Modifier.weight(1f)) {
+                                MetricColumn("평균 실질 시급", PayrollCalculator.formatWon(snapshot.averageEffectiveHourlyWon), Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
@@ -125,13 +132,13 @@ fun AnalyticsScreen(
             // Monthly Bar Chart
             item(key = "analytics_chart") {
                 val activePoint = snapshot.months.getOrNull(selectedBarIndex.coerceIn(0, (snapshot.months.size - 1).coerceAtLeast(0)))
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -158,13 +165,13 @@ fun AnalyticsScreen(
             // Goal & Annual Threshold Tracker
             item(key = "analytics_goals") {
                 val g = snapshot.goalInsight
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -178,28 +185,33 @@ fun AnalyticsScreen(
                                 onClick = { showGoalDialog = true }
                             )
                         }
-                        ProgressGaugeRow(
-                            title = "이번 달 수입 목표",
-                            currentLabel = PayrollCalculator.formatWon(g.monthCurrentWon),
-                            targetLabel = if (g.monthTargetWon > 0L) PayrollCalculator.formatWon(g.monthTargetWon) else "미설정",
-                            fraction = g.monthProgressFraction,
-                            color = colors.accent
-                        )
-                        g.estimatedRemainingHours?.let { hrs ->
-                            IrisText(
-                                text = "목표 달성까지 약 ${String.format(Locale.US, "%.1f", hrs)}시간 근무 필요",
-                                style = IrisTheme.typography.caption.tnum(),
-                                color = colors.contentSecondary
+                        AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                                ProgressGaugeRow(
+                                    title = "이번 달 수입 목표",
+                                    currentLabel = PayrollCalculator.formatWon(g.monthCurrentWon),
+                                    targetLabel = if (g.monthTargetWon > 0L) PayrollCalculator.formatWon(g.monthTargetWon) else "미설정",
+                                    fraction = g.monthProgressFraction,
+                                    color = colors.accent
+                                )
+                                g.estimatedRemainingHours?.let { hrs ->
+                                    IrisText(
+                                        text = "목표 달성까지 약 ${String.format(Locale.US, "%.1f", hrs)}시간 근무 필요",
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.contentSecondary
+                                    )
+                                }
+                            }
+                        }
+                        AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
+                            ProgressGaugeRow(
+                                title = "올해 누적 실수령 기준선",
+                                currentLabel = PayrollCalculator.formatWon(g.annualNetWon),
+                                targetLabel = if (g.annualThresholdWon > 0L) PayrollCalculator.formatWon(g.annualThresholdWon) else "미설정",
+                                fraction = g.annualThresholdFraction,
+                                color = if (g.annualThresholdFraction >= 0.85f) semantic.warning else semantic.success
                             )
                         }
-                        IrisDivider()
-                        ProgressGaugeRow(
-                            title = "올해 누적 실수령 기준선",
-                            currentLabel = PayrollCalculator.formatWon(g.annualNetWon),
-                            targetLabel = if (g.annualThresholdWon > 0L) PayrollCalculator.formatWon(g.annualThresholdWon) else "미설정",
-                            fraction = g.annualThresholdFraction,
-                            color = if (g.annualThresholdFraction >= 0.85f) semantic.warning else semantic.success
-                        )
                     }
                 }
             }
@@ -207,18 +219,18 @@ fun AnalyticsScreen(
             // Workplace Shares
             if (snapshot.workplaceShares.isNotEmpty()) {
                 item(key = "analytics_shares_header") {
-                    IrisSectionHeader("근무지별 수입 비중", topPadding = 8.dp)
+                    IrisSectionHeader("근무지별 수입 비중", topPadding = AlbaIris.spacing.xs)
                 }
                 item(key = "analytics_shares") {
-                    IrisCard(
+                    AlbaSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(16.dp)
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        contentPadding = PaddingValues(AlbaIris.spacing.md)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                             snapshot.workplaceShares.forEach { share ->
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
@@ -244,25 +256,33 @@ fun AnalyticsScreen(
 
             // Pay Breakdown
             item(key = "analytics_breakdown_header") {
-                IrisSectionHeader("급여 구성 상세", topPadding = 8.dp)
+                IrisSectionHeader("급여 구성 상세", topPadding = AlbaIris.spacing.xs)
             }
             item(key = "analytics_breakdown") {
                 val br = snapshot.payBreakdown
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                         BreakdownLine("기본급", PayrollCalculator.formatWon(br.basePay), colors.content)
                         BreakdownLine("주휴수당", "+${PayrollCalculator.formatWon(br.weeklyHolidayPay)}", semantic.success)
                         BreakdownLine("가산수당", "+${PayrollCalculator.formatWon(br.allowancePay)}", semantic.success)
                         BreakdownLine("보너스/지원금", "+${PayrollCalculator.formatWon(br.siteBonus)}", semantic.success)
                         BreakdownLine("세금·수수료", "-${PayrollCalculator.formatWon(br.taxAndFeeDeductions)}", semantic.danger)
                         BreakdownLine("교통·식비 경비", "-${PayrollCalculator.formatWon(br.expenses)}", colors.contentSecondary)
-                        IrisDivider()
-                        BreakdownLine("총 실수령액", PayrollCalculator.formatWon(br.netPay), colors.accentText)
+                        AlbaMetricTile(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = AlbaIris.spacing.xxs),
+                            containerColor = semantic.infoSoft,
+                            borderColor = colors.accent.copy(alpha = 0.24f),
+                            contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
+                        ) {
+                            BreakdownLine("총 실수령액", PayrollCalculator.formatWon(br.netPay), colors.accentText)
+                        }
                     }
                 }
             }
@@ -302,22 +322,32 @@ private fun MonthlyBarChart(
             verticalAlignment = Alignment.Bottom
         ) {
             points.forEachIndexed { idx, pt ->
-                val frac = (pt.netPay.toFloat() / maxVal.toFloat()).coerceIn(0.04f, 1f)
+                val rawFrac = (pt.netPay.toFloat() / maxVal.toFloat()).coerceIn(0.04f, 1f)
+                val animatedFrac by animateFloatAsState(
+                    targetValue = rawFrac,
+                    animationSpec = AlbaIris.motion.smoothSpring,
+                    label = "bar_frac_$idx"
+                )
                 val isSel = idx == selectedIndex
                 val barColor = if (isSel) colors.accent else colors.accent.copy(alpha = 0.28f)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(IrisTheme.shapes.small)
-                        .irisClickable(onClick = { onSelect(idx) }),
+                        .albaPressable(
+                            shape = AlbaIris.shapes.xs,
+                            pressedScale = 0.96f,
+                            haptic = IrisHaptic.Tick,
+                            highlightAlpha = 0f,
+                            onClick = { onSelect(idx) }
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom
                 ) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth(0.68f)
-                            .fillMaxHeight(frac * 0.84f)
+                            .fillMaxHeight((animatedFrac * 0.84f).coerceIn(0.02f, 0.92f))
                     ) {
                         drawRoundRect(
                             color = barColor,
@@ -332,7 +362,7 @@ private fun MonthlyBarChart(
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
                         ).tnum(),
                         color = if (isSel) colors.accentText else colors.contentTertiary,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = AlbaIris.spacing.xxs)
                     )
                 }
             }

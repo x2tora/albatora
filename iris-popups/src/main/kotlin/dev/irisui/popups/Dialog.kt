@@ -128,7 +128,7 @@ internal fun DialogButton(text: String, color: Color, modifier: Modifier, enable
             .background(tint.copy(alpha = if (enabled) 0.25f else 0.14f))
             .buttonRim(IrisTheme.shapes.pill, if (colors.isDark) 0.14f else 0.8f)
             .touchGlow(enabled = enabled)
-            .irisClickable(onClick, enabled),
+            .irisClickable(onClick, enabled, haptic = IrisHaptic.Tap),
         contentAlignment = Alignment.Center,
     ) {
         IrisText(text, style = IrisTheme.typography.body, color = if (enabled) color else colors.contentTertiary)

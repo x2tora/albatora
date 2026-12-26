@@ -3,7 +3,6 @@ package com.albatora.app.ui.screens
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.BuildConfig
@@ -42,18 +38,18 @@ import com.albatora.app.ui.components.AppUpdateUiState
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
+import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaMetricTile
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisGroupedList
 import dev.irisui.content.IrisIconTile
 import dev.irisui.content.IrisListItem
 import dev.irisui.content.IrisSectionHeader
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
 import dev.irisui.navigation.IrisBackButton
@@ -176,11 +172,11 @@ fun MoreSettingsScreen(
 
             // Theme & Display
             item(key = "sec_theme") {
-                IrisSectionHeader("화면 · 테마", topPadding = 12.dp)
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 68.dp) {
+                IrisSectionHeader("화면 · 테마", topPadding = AlbaIris.spacing.sm)
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm)) {
                                 IrisSegmentedTabs(
                                     options = listOf("시스템", "라이트", "다크"),
                                     selectedIndex = when (state.settings.themeOption) {
@@ -204,7 +200,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "AMOLED 순수 블랙",
                                 supporting = "다크 모드에서 #000000 순수 블랙 배경 사용",
-                                leading = { IrisIconTile(AlbaIcons.Moon, Color(0xFF475569), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.Moon, AlbaIris.colors.categorySlate, size = 36.dp) },
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.amoledBlackEnabled,
@@ -230,7 +226,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "위젯 스튜디오",
                                 supporting = "${state.settings.widgetConfig.themeStyle.label} · 투명도 ${state.settings.widgetConfig.opacity.label}",
-                                leading = { IrisIconTile(AlbaIcons.Widget, Color(0xFF30B0C7), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.Widget, AlbaIris.colors.categoryCyan, size = 36.dp) },
                                 showChevron = true,
                                 onClick = onOpenWidgetStudio
                             )
@@ -242,8 +238,8 @@ fun MoreSettingsScreen(
             // Notifications & Automation
             item(key = "sec_noti") {
                 IrisSectionHeader("알림 · 자동화")
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 68.dp) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
                             IrisListItem(
                                 headline = "상단바 실시간 수익 알림",
@@ -273,7 +269,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "알바 중 자동 방해금지",
                                 supporting = if (hasDndAccess) "근무 시작 시 자동 방해금지 전환" else "권한 허용 필요",
-                                leading = { IrisIconTile(IrisIcons.Bell, Color(0xFF5E5CE6), size = 36.dp) },
+                                leading = { IrisIconTile(IrisIcons.Bell, AlbaIris.colors.categoryIndigo, size = 36.dp) },
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.autoDndEnabled && hasDndAccess,
@@ -305,7 +301,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "퇴근 후 기록 확정 알림",
                                 supporting = "예정 퇴근 15분 뒤 원탭 정상 근무 확정",
-                                leading = { IrisIconTile(AlbaIcons.CheckCircle, Color(0xFF30B0C7), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.CheckCircle, AlbaIris.colors.categoryCyan, size = 36.dp) },
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.postShiftReminderEnabled,
@@ -343,8 +339,8 @@ fun MoreSettingsScreen(
             // Work Preferences
             item(key = "sec_work") {
                 IrisSectionHeader("급여 · 근무 설정")
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 68.dp) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
                             IrisListItem(
                                 headline = "기본 최저시급 설정",
@@ -370,7 +366,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "초기 온보딩 다시 보기",
                                 supporting = "근무 스타일 설정 마법사 열기",
-                                leading = { IrisIconTile(AlbaIcons.Play, Color(0xFF64748B), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.Play, AlbaIris.colors.categorySlate, size = 36.dp) },
                                 showChevron = true,
                                 onClick = onReopenOnboarding
                             )
@@ -382,8 +378,8 @@ fun MoreSettingsScreen(
             // Data & Snapshots
             item(key = "sec_data") {
                 IrisSectionHeader("데이터 · SQLite 로컬 스냅샷")
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 68.dp) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
                             IrisListItem(
                                 headline = "자동 로컬 스냅샷 (최근 7개)",
@@ -412,7 +408,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "JSON 백업 가져오기",
                                 supporting = "병합 또는 덮어쓰기 복원 선택",
-                                leading = { IrisIconTile(AlbaIcons.Paste, Color(0xFF30B0C7), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.Paste, AlbaIris.colors.categoryCyan, size = 36.dp) },
                                 showChevron = true,
                                 onClick = {
                                     importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -423,7 +419,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "SAF 자동 백업 폴더",
                                 supporting = if (state.settings.autoBackupTreeUri != null) "연결됨 (최대 7개 회전 보관)" else "폴더 선택하여 안전 보관",
-                                leading = { IrisIconTile(AlbaIcons.Archive, Color(0xFFAF52DE), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.Archive, AlbaIris.colors.categoryPurple, size = 36.dp) },
                                 showChevron = true,
                                 onClick = { backupTreeLauncher.launch(null) }
                             )
@@ -459,8 +455,8 @@ fun MoreSettingsScreen(
             // App Info & Licenses
             item(key = "sec_about") {
                 IrisSectionHeader("앱 정보 · 라이선스")
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 68.dp) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
                             IrisListItem(
                                 headline = "앱 업데이트 확인",
@@ -474,7 +470,7 @@ fun MoreSettingsScreen(
                             IrisListItem(
                                 headline = "오픈소스 라이선스",
                                 supporting = "Iris UI Kit · Solar Icons · Wanted Sans · ZXing",
-                                leading = { IrisIconTile(AlbaIcons.License, Color(0xFF64748B), size = 36.dp) },
+                                leading = { IrisIconTile(AlbaIcons.License, AlbaIris.colors.categorySlate, size = 36.dp) },
                                 showChevron = true,
                                 onClick = { showLicenseDialog = true }
                             )
@@ -548,28 +544,29 @@ fun MoreSettingsScreen(
                     )
                 } else {
                     snapshots.forEach { snap ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(IrisTheme.shapes.small)
-                                .background(colors.surfaceElevated)
-                                .irisClickable(onClick = {
-                                    showSnapshotDialog = false
-                                    onRestoreLocalSnapshot(snap.id)
-                                })
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                IrisText(snap.reason, style = IrisTheme.typography.headline, color = colors.content)
-                                IrisText(
-                                    text = "${fmt.format(Date(snap.createdAtMillis))} · 알바 ${snap.jobCount} / 기록 ${snap.recordCount}",
-                                    style = IrisTheme.typography.caption.tnum(),
-                                    color = colors.contentSecondary
-                                )
+                        AlbaMetricTile(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs),
+                            onClick = {
+                                showSnapshotDialog = false
+                                onRestoreLocalSnapshot(snap.id)
                             }
-                            AlbaStatusPill("복원", semantic.infoSoft, colors.accentText)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    IrisText(snap.reason, style = IrisTheme.typography.headline, color = colors.content)
+                                    IrisText(
+                                        text = "${fmt.format(Date(snap.createdAtMillis))} · 알바 ${snap.jobCount} / 기록 ${snap.recordCount}",
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.contentSecondary
+                                    )
+                                }
+                                AlbaStatusPill("복원", semantic.infoSoft, colors.accentText)
+                            }
                         }
                     }
                 }
@@ -667,10 +664,9 @@ fun MoreSettingsScreen(
 @Composable
 private fun LicenseRow(title: String, detail: String) {
     val colors = IrisTheme.colors
-    IrisCard(
-        color = colors.surfaceElevated,
-        shape = IrisTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+    AlbaMetricTile(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             IrisText(title, style = IrisTheme.typography.headline, color = colors.content)

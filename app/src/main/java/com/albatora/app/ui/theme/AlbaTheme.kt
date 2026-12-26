@@ -15,6 +15,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.albatora.app.R
 import com.albatora.app.model.ThemeOption
+import com.albatora.app.ui.theme.iris.AlbaIrisMotion
+import com.albatora.app.ui.theme.iris.AlbaIrisShapes
+import com.albatora.app.ui.theme.iris.AlbaIrisSpacing
+import com.albatora.app.ui.theme.iris.AlbaIrisTypography
+import com.albatora.app.ui.theme.iris.AmoledAlbaIrisColors
+import com.albatora.app.ui.theme.iris.DarkAlbaIrisColors
+import com.albatora.app.ui.theme.iris.LightAlbaIrisColors
+import com.albatora.app.ui.theme.iris.LocalAlbaIrisColors
+import com.albatora.app.ui.theme.iris.LocalAlbaIrisMotion
+import com.albatora.app.ui.theme.iris.LocalAlbaIrisShapes
+import com.albatora.app.ui.theme.iris.LocalAlbaIrisSpacing
+import com.albatora.app.ui.theme.iris.LocalAlbaIrisTypography
 import dev.irisui.core.IrisTheme
 import dev.irisui.core.IrisTypography
 import dev.irisui.core.irisDarkColors
@@ -135,17 +147,35 @@ fun AlbaIrisApp(
         ThemeOption.LIGHT -> false
         ThemeOption.DARK -> true
     }
-    val colors = remember(effectiveDark, amoledBlack) {
+    val albaIrisColors = remember(effectiveDark, amoledBlack) {
         when {
-            !effectiveDark -> irisLightColors()
-            amoledBlack -> irisDarkColors()
-            else -> irisDarkColors().copy(
-                background = Color(0xFF0E1014),
-                surface = Color(0xFF1A1D24)
-            )
+            !effectiveDark -> LightAlbaIrisColors
+            amoledBlack -> AmoledAlbaIrisColors
+            else -> DarkAlbaIrisColors
         }
     }
+    val colors = remember(albaIrisColors) {
+        val base = if (albaIrisColors.isDark) irisDarkColors() else irisLightColors()
+        base.copy(
+            background = albaIrisColors.canvas,
+            surface = albaIrisColors.surfaceBase,
+            surfaceElevated = albaIrisColors.surfaceElevated,
+            surfaceVariant = albaIrisColors.surfaceVariant,
+            field = albaIrisColors.surfaceField,
+            glass = albaIrisColors.surfaceGlass,
+            sheet = albaIrisColors.surfaceOverlay,
+            dialog = albaIrisColors.surfaceOverlay,
+            divider = albaIrisColors.dividerSubtle,
+            rimHighlight = albaIrisColors.borderHighlight,
+            rimShade = albaIrisColors.borderSubtle,
+            trackEmpty = albaIrisColors.borderSubtle
+        )
+    }
     val typography = remember { albaIrisTypography() }
+    val albaIrisShapes = remember { AlbaIrisShapes() }
+    val albaIrisSpacing = remember { AlbaIrisSpacing() }
+    val albaIrisTypography = remember { AlbaIrisTypography.fromWantedSans() }
+    val albaIrisMotion = remember { AlbaIrisMotion() }
     val semantic = if (effectiveDark) DarkSemanticColors else LightSemanticColors
 
     IrisApp(
@@ -155,7 +185,12 @@ fun AlbaIrisApp(
     ) {
         CompositionLocalProvider(
             LocalAlbaSemanticColors provides semantic,
-            LocalWideDualLayoutEnabled provides wideDualLayoutEnabled
+            LocalWideDualLayoutEnabled provides wideDualLayoutEnabled,
+            LocalAlbaIrisColors provides albaIrisColors,
+            LocalAlbaIrisShapes provides albaIrisShapes,
+            LocalAlbaIrisSpacing provides albaIrisSpacing,
+            LocalAlbaIrisTypography provides albaIrisTypography,
+            LocalAlbaIrisMotion provides albaIrisMotion
         ) {
             content()
         }

@@ -4,19 +4,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -52,6 +58,7 @@ import dev.irisui.effects.touchMotion
  * The content lambda receives padding that already accounts for the bars, so lists should use it
  * as `contentPadding`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IrisScaffold(
     modifier: Modifier = Modifier,
@@ -61,42 +68,65 @@ fun IrisScaffold(
     floatingActionButton: (@Composable () -> Unit)? = null,
     /** Put the round button centered above the pill (Clock style) instead of beside it (Notes style). */
     fabAbovePill: Boolean = false,
+    /** Lift the bottom bar above the IME keyboard when true (for form screens with bottom CTAs). */
+    imeAwareBottomBar: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = IrisTheme.colors
     val backdrop = rememberBackdrop()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val topBarHeight = if (topBar != null) IrisTopBarDefaults.Height else 0.dp
     val hasBottom = bottomBar != null || floatingActionButton != null
     val fabAbove = fabAbovePill && floatingActionButton != null && bottomBar != null
     val bottomArea = if (hasBottom) 56.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp) else 0.dp
+    val contentBottom = maxOf(
+        navBottom + bottomArea,
+        imeBottom + if (imeAwareBottomBar && hasBottom) bottomArea else 0.dp,
+    )
 
     Box(modifier.fillMaxSize().background(colors.background)) {
         // The background lives inside the source so the blurred copy is opaque and fully covers
         // the sharp content underneath the glass.
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(colors.background)) {
-            content(PaddingValues(top = statusTop + topBarHeight, bottom = navBottom + bottomArea))
+            content(PaddingValues(top = statusTop + topBarHeight, bottom = contentBottom))
         }
 
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
             // Progressive blur under the status bar and top bar (radius and page colour fade out towards the content).
-            ProgressiveBlur(
-                Modifier
-                    .fillMaxWidth()
-                    .height(statusTop + topBarHeight)
-                    .graphicsLayer { alpha = topBlurAlpha() },
-            )
+            Box(Modifier.fillMaxWidth().height(statusTop + topBarHeight)) {
+                ProgressiveBlur(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = topBlurAlpha() },
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .graphicsLayer { alpha = topBlurAlpha() }
+                        .background(colors.divider),
+                )
+            }
             if (topBar != null) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding()) { topBar() }
             }
 
             if (hasBottom) {
+                val bottomInsetMod = if (imeAwareBottomBar) {
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom),
+                    )
+                } else {
+                    Modifier.navigationBarsPadding()
+                }
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .then(bottomInsetMod)
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
                     if (fabAbove) {
@@ -264,6 +294,7 @@ fun IrisLargeTitleScaffold(
     bottomBar: (@Composable () -> Unit)? = null,
     floatingActionButton: (@Composable () -> Unit)? = null,
     fabAbovePill: Boolean = false,
+    imeAwareBottomBar: Boolean = false,
     titleCollapse: TitleCollapse = TitleCollapse.Fade,
     content: @Composable LargeTitleScope.(PaddingValues) -> Unit,
 ) {
@@ -295,6 +326,7 @@ fun IrisLargeTitleScaffold(
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         fabAbovePill = fabAbovePill,
+        imeAwareBottomBar = imeAwareBottomBar,
         content = { padding -> scope.content(padding) },
     )
 }

@@ -16,9 +16,10 @@ import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.WidgetConfig
 import com.albatora.app.model.WidgetOpacity
 import com.albatora.app.model.WidgetThemeStyle
+import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
 import dev.irisui.buttons.IrisPrimaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisGroupedList
 import dev.irisui.content.IrisListItem
 import dev.irisui.content.IrisSectionHeader
 import dev.irisui.core.IrisText
@@ -67,16 +68,16 @@ fun WidgetStudioScreen(
             item(key = "ws_large_title") { LargeTitle() }
 
             item(key = "ws_style_header") {
-                IrisSectionHeader("테마 및 투명도", topPadding = 12.dp)
+                IrisSectionHeader("테마 및 투명도", topPadding = AlbaIris.spacing.sm)
             }
             item(key = "ws_style_card") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText(
                             text = "위젯 스타일",
                             style = IrisTheme.typography.headline,
@@ -110,8 +111,8 @@ fun WidgetStudioScreen(
                 IrisSectionHeader("표시 항목")
             }
             item(key = "ws_options_group") {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    IrisGroupedList(dividerStart = 16.dp) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                    AlbaGroupedSurface(dividerStart = AlbaIris.spacing.md) {
                         item {
                             IrisListItem(
                                 headline = "체감 환산 표시",

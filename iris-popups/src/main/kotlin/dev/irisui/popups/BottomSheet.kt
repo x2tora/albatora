@@ -155,8 +155,10 @@ fun IrisBottomSheet(
                                 val shouldDismiss = dragOffset.value > sheetHeight * 0.5f
                                 scope.launch {
                                     if (shouldDismiss) {
+                                        haptics.perform(IrisHaptic.Tick)
                                         onDismissRequest()
                                     } else {
+                                        haptics.perform(IrisHaptic.Edge)
                                         dragOffset.animateTo(
                                             0f,
                                             spring(dampingRatio = 1.2f, stiffness = 169f),

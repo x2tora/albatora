@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
 import com.albatora.app.domain.LiveDashboardSnapshot
 import com.albatora.app.domain.LiveShiftSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
@@ -54,15 +54,19 @@ import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.iris.AlbaAnimatedState
+import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaMetricTile
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IconButtonStyle
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
 import dev.irisui.buttons.IrisTextButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
-import dev.irisui.content.IrisGroupedList
 import dev.irisui.content.IrisListItem
 import dev.irisui.content.IrisSectionHeader
 import dev.irisui.core.IrisIcon
@@ -71,7 +75,6 @@ import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.LocalColorOSHaptics
-import dev.irisui.effects.irisClickable
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisProgressBar
 import dev.irisui.inputs.IrisTextField
@@ -195,75 +198,82 @@ fun HomeScreen(
 
     val focusSection: LazyListScope.() -> Unit = {
         item(key = "home_focus_hero") {
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                when {
-                    liveDashboard.activeShifts.isNotEmpty() -> {
-                        val activeShift = liveDashboard.activeShifts.find { it.runtimeKey == selectedLiveKey }
-                            ?: liveDashboard.activeShifts.first()
-                        ActiveFocusTimerCard(
-                            allShifts = liveDashboard.activeShifts,
-                            selectedShift = activeShift,
-                            selectedTangible = selectedTangible,
-                            onSelectShift = { selectedLiveKey = it },
-                            onOpenTangibleManager = { showTangibleManager = true },
-                            onToggleBreak = {
-                                haptics.perform(IrisHaptic.ToggleOn)
-                                onToggleBreak(activeShift.runtimeKey)
-                            },
-                            onClockOut = {
-                                haptics.perform(IrisHaptic.Confirm)
-                                onClockOut(activeShift.runtimeKey)
-                                onNotify("${activeShift.title} 퇴근 처리했습니다")
-                            },
-                            onOpenStopwatch = { showStopwatchSheet = true }
-                        )
-                    }
-                    completelyEmpty -> {
-                        EmptyOnboardingFocusCard(
-                            defaultMinWage = state.settings.defaultMinWage,
-                            userPersona = state.settings.userPersona,
-                            onAddRegularJob = onAddRegularJob,
-                            onQuickAddShortTerm = onQuickAddShortTerm,
-                            onOpenStopwatch = { showStopwatchSheet = true }
-                        )
-                    }
-                    else -> {
-                        StandbyFocusCard(
-                            jobs = state.jobs,
-                            templates = state.templates,
-                            onStartJob = { job ->
-                                val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
-                                onStartStopwatch(
-                                    job.name,
-                                    job.emoji,
-                                    job.kind,
-                                    job.payType,
-                                    wage,
-                                    job.id,
-                                    job.colorHex,
-                                    null,
-                                    0,
-                                    BreakPayType.PAID
-                                )
-                                onNotify("${job.name} 출근을 시작했습니다")
-                            },
-                            onStartTemplate = { tpl ->
-                                onStartStopwatch(
-                                    tpl.name,
-                                    tpl.emoji,
-                                    JobKind.SHORT_TERM,
-                                    tpl.payType,
-                                    tpl.unitAmount,
-                                    null,
-                                    tpl.colorHex,
-                                    null,
-                                    tpl.breakMinutes,
-                                    tpl.breakPayType
-                                )
-                                onNotify("${tpl.name} 출근을 시작했습니다")
-                            },
-                            onOpenStopwatch = { showStopwatchSheet = true }
-                        )
+            val focusMode = when {
+                liveDashboard.activeShifts.isNotEmpty() -> "active"
+                completelyEmpty -> "empty"
+                else -> "standby"
+            }
+            Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                AlbaAnimatedState(targetState = focusMode, label = "home_focus_mode") { mode ->
+                    when (mode) {
+                        "active" -> {
+                            val activeShift = liveDashboard.activeShifts.find { it.runtimeKey == selectedLiveKey }
+                                ?: liveDashboard.activeShifts.first()
+                            ActiveFocusTimerCard(
+                                allShifts = liveDashboard.activeShifts,
+                                selectedShift = activeShift,
+                                selectedTangible = selectedTangible,
+                                onSelectShift = { selectedLiveKey = it },
+                                onOpenTangibleManager = { showTangibleManager = true },
+                                onToggleBreak = {
+                                    haptics.perform(IrisHaptic.ToggleOn)
+                                    onToggleBreak(activeShift.runtimeKey)
+                                },
+                                onClockOut = {
+                                    haptics.perform(IrisHaptic.Confirm)
+                                    onClockOut(activeShift.runtimeKey)
+                                    onNotify("${activeShift.title} 퇴근 처리했습니다")
+                                },
+                                onOpenStopwatch = { showStopwatchSheet = true }
+                            )
+                        }
+                        "empty" -> {
+                            EmptyOnboardingFocusCard(
+                                defaultMinWage = state.settings.defaultMinWage,
+                                userPersona = state.settings.userPersona,
+                                onAddRegularJob = onAddRegularJob,
+                                onQuickAddShortTerm = onQuickAddShortTerm,
+                                onOpenStopwatch = { showStopwatchSheet = true }
+                            )
+                        }
+                        else -> {
+                            StandbyFocusCard(
+                                jobs = state.jobs,
+                                templates = state.templates,
+                                onStartJob = { job ->
+                                    val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                                    onStartStopwatch(
+                                        job.name,
+                                        job.emoji,
+                                        job.kind,
+                                        job.payType,
+                                        wage,
+                                        job.id,
+                                        job.colorHex,
+                                        null,
+                                        0,
+                                        BreakPayType.PAID
+                                    )
+                                    onNotify("${job.name} 출근을 시작했습니다")
+                                },
+                                onStartTemplate = { tpl ->
+                                    onStartStopwatch(
+                                        tpl.name,
+                                        tpl.emoji,
+                                        JobKind.SHORT_TERM,
+                                        tpl.payType,
+                                        tpl.unitAmount,
+                                        null,
+                                        tpl.colorHex,
+                                        null,
+                                        tpl.breakMinutes,
+                                        tpl.breakPayType
+                                    )
+                                    onNotify("${tpl.name} 출근을 시작했습니다")
+                                },
+                                onOpenStopwatch = { showStopwatchSheet = true }
+                            )
+                        }
                     }
                 }
             }
@@ -292,14 +302,15 @@ fun HomeScreen(
         if (!completelyEmpty) {
             item(key = "monthly_overview") {
                 val livePlusMonth = monthSummary.totalNetPay + liveDashboard.totalEarnedWon.toLong()
-                IrisCard(
+                AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    accentColor = colors.accent,
                     onClick = onOpenAnalytics,
-                    contentPadding = PaddingValues(18.dp)
+                    contentPadding = PaddingValues(AlbaIris.spacing.lg)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -323,7 +334,7 @@ fun HomeScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IrisText(
@@ -341,11 +352,14 @@ fun HomeScreen(
                             val count = livePlusMonth.toDouble() / selectedTangible.unitPrice.toDouble()
                             Row(
                                 modifier = Modifier
-                                    .clip(IrisTheme.shapes.pill)
-                                    .background(colors.surfaceVariant)
-                                    .irisClickable(onClick = { showTangibleManager = true })
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .albaPressable(
+                                        shape = AlbaIris.shapes.pill,
+                                        pressedScale = 0.96f,
+                                        onClick = { showTangibleManager = true }
+                                    )
+                                    .background(AlbaIris.colors.surfaceElevated)
+                                    .padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs),
+                                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IrisIcon(
@@ -379,35 +393,47 @@ fun HomeScreen(
             Column {
                 IrisSectionHeader(
                     text = "위시리스트 목표",
-                    topPadding = 10.dp,
+                    topPadding = AlbaIris.spacing.sm,
                     trailing = {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (state.archivedGoals.isNotEmpty()) {
                                 IrisText(
                                     text = "보관함 (${state.archivedGoals.size})",
-                                    style = IrisTheme.typography.caption,
+                                    style = IrisTheme.typography.caption.tnum(),
                                     color = colors.contentSecondary,
-                                    modifier = Modifier.irisClickable(onClick = { showGoalArchiveSheet = true })
+                                    modifier = Modifier
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            onClick = { showGoalArchiveSheet = true }
+                                        )
+                                        .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                                 )
                             }
                             IrisText(
                                 text = "+ 목표 추가",
                                 style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.accentText,
-                                modifier = Modifier.irisClickable(onClick = {
-                                    editingGoal = null
-                                    showGoalSheet = true
-                                })
+                                modifier = Modifier
+                                    .albaPressable(
+                                        shape = AlbaIris.shapes.xs,
+                                        pressedScale = 0.95f,
+                                        onClick = {
+                                            editingGoal = null
+                                            showGoalSheet = true
+                                        }
+                                    )
+                                    .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                             )
                         }
                     }
                 )
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
                     if (state.wishlistGoals.isEmpty()) {
-                        IrisGroupedList(dividerStart = 68.dp) {
+                        AlbaGroupedSurface(dividerStart = 68.dp) {
                             item {
                                 IrisListItem(
                                     headline = "모으고 싶은 목표가 있나요?",
@@ -422,13 +448,18 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        IrisGroupedList(dividerStart = 68.dp) {
+                        AlbaGroupedSurface(dividerStart = 68.dp) {
                             state.wishlistGoals.forEach { goal ->
                                 val progress = if (goal.targetAmount > 0L) {
                                     (liveCumulative / goal.targetAmount.toDouble()).toFloat().coerceIn(0f, 1f)
                                 } else 0f
                                 val achieved = progress >= 1f
                                 item {
+                                    val badgeScale by animateFloatAsState(
+                                        targetValue = if (achieved) 1.04f else 1f,
+                                        animationSpec = AlbaIris.motion.bouncySpring,
+                                        label = "goal_achieved_scale"
+                                    )
                                     Column {
                                         IrisListItem(
                                             headline = goal.title,
@@ -446,7 +477,12 @@ fun HomeScreen(
                                                         text = "달성 보관",
                                                         backgroundColor = semantic.successSoft,
                                                         contentColor = semantic.onSuccessSoft,
+                                                        modifier = Modifier.graphicsLayer {
+                                                            scaleX = badgeScale
+                                                            scaleY = badgeScale
+                                                        },
                                                         onClick = {
+                                                            haptics.perform(IrisHaptic.Confirm)
                                                             onArchiveWishlistGoal(goal.id, liveCumulative.toLong())
                                                             onNotify("${goal.title} 목표를 달성 보관했습니다")
                                                         }
@@ -469,7 +505,7 @@ fun HomeScreen(
                                             color = if (achieved) semantic.success else colors.accent,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 70.dp, end = 16.dp, bottom = 12.dp)
+                                                .padding(start = 70.dp, end = AlbaIris.spacing.md, bottom = AlbaIris.spacing.sm)
                                         )
                                     }
                                 }
@@ -485,9 +521,9 @@ fun HomeScreen(
         if (paydays.size > 1) {
             item(key = "paydays_group") {
                 Column {
-                    IrisSectionHeader("예정된 월급날", topPadding = 10.dp)
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        IrisGroupedList(dividerStart = 68.dp) {
+                    IrisSectionHeader("예정된 월급날", topPadding = AlbaIris.spacing.sm)
+                    Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                        AlbaGroupedSurface(dividerStart = 68.dp) {
                             paydays.drop(1).forEach { info ->
                                 item {
                                     IrisListItem(
@@ -516,18 +552,24 @@ fun HomeScreen(
                 Column {
                     IrisSectionHeader(
                         text = "등록된 고정 근무지 (${state.jobs.size})",
-                        topPadding = 10.dp,
+                        topPadding = AlbaIris.spacing.sm,
                         trailing = {
                             IrisText(
                                 text = "+ 추가",
                                 style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.accentText,
-                                modifier = Modifier.irisClickable(onClick = onAddRegularJob)
+                                modifier = Modifier
+                                    .albaPressable(
+                                        shape = AlbaIris.shapes.xs,
+                                        pressedScale = 0.95f,
+                                        onClick = onAddRegularJob
+                                    )
+                                    .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                             )
                         }
                     )
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        IrisGroupedList(dividerStart = 68.dp) {
+                    Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
+                        AlbaGroupedSurface(dividerStart = 68.dp) {
                             state.jobs.forEach { job ->
                                 val todayWage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
                                 item {
@@ -648,17 +690,13 @@ private fun ActiveFocusTimerCard(
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val accent = Color(selectedShift.colorHex)
-    val shape = IrisTheme.shapes.card
 
-    IrisCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, accent.copy(alpha = 0.45f), shape),
-        color = colors.surface,
-        shape = shape,
-        contentPadding = PaddingValues(18.dp)
+    AlbaHeroCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentColor = accent,
+        contentPadding = PaddingValues(AlbaIris.spacing.lg)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
             if (allShifts.size > 1) {
                 IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                     items(allShifts, key = { it.runtimeKey }) { s ->
@@ -738,11 +776,14 @@ private fun ActiveFocusTimerCard(
                 val qty = selectedShift.liveEarnedWon / selectedTangible.unitPrice.toDouble()
                 Row(
                     modifier = Modifier
-                        .clip(IrisTheme.shapes.pill)
-                        .background(colors.surfaceVariant)
-                        .irisClickable(onClick = onOpenTangibleManager)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .albaPressable(
+                            shape = AlbaIris.shapes.pill,
+                            pressedScale = 0.96f,
+                            onClick = onOpenTangibleManager
+                        )
+                        .background(AlbaIris.colors.surfaceElevated)
+                        .padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs),
+                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IrisIcon(AlbaIcons.resolveWorkplace(selectedTangible.emoji), null, tint = colors.accentText, size = 14.dp)
@@ -794,11 +835,12 @@ private fun EmptyOnboardingFocusCard(
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
-    IrisCard(
+    AlbaHeroCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(20.dp)
+        accentColor = colors.accent,
+        contentPadding = PaddingValues(AlbaIris.spacing.lg)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
             AlbaStatusPill(
                 text = userPersona.label,
                 backgroundColor = semantic.infoSoft,
@@ -846,11 +888,12 @@ private fun StandbyFocusCard(
     onOpenStopwatch: () -> Unit
 ) {
     val colors = IrisTheme.colors
-    IrisCard(
+    AlbaHeroCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(18.dp)
+        accentColor = colors.accent,
+        contentPadding = PaddingValues(AlbaIris.spacing.lg)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -916,11 +959,11 @@ private fun WeeklyHolidayAndPaydayCard(
     val progress = (weekWorkedMinutes.toFloat() / targetMinutes.toFloat()).coerceIn(0f, 1f)
     val eligible = weekWorkedMinutes >= targetMinutes
 
-    IrisCard(
+    AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp)
+        contentPadding = PaddingValues(AlbaIris.spacing.md)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -958,54 +1001,49 @@ private fun WeeklyHolidayAndPaydayCard(
                 color = if (eligible) semantic.success else colors.accent,
                 modifier = Modifier.fillMaxWidth()
             )
-            IrisDivider()
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(IrisTheme.shapes.small)
-                        .background(colors.surfaceVariant)
-                        .then(if (nearestPayday != null) Modifier.irisClickable(onClick = onClickPayday) else Modifier)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                AlbaMetricTile(
+                    modifier = Modifier.weight(1f),
+                    onClick = if (nearestPayday != null) onClickPayday else null
                 ) {
-                    IrisText("가장 가까운 월급날", style = IrisTheme.typography.caption, color = colors.contentTertiary)
-                    if (nearestPayday != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
+                        IrisText("가장 가까운 월급날", style = IrisTheme.typography.caption, color = colors.contentTertiary)
+                        if (nearestPayday != null) {
+                            IrisText(
+                                text = "${nearestPayday.jobName} · ${if (nearestPayday.dDay <= 0) "D-Day" else "D-${nearestPayday.dDay}"}",
+                                style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            IrisText("등록된 고정 근무 없음", style = IrisTheme.typography.caption, color = colors.contentTertiary)
+                        }
+                    }
+                }
+                AlbaMetricTile(
+                    modifier = Modifier.weight(1f),
+                    containerColor = if (unpaidCount > 0) semantic.warningSoft else AlbaIris.colors.surfaceElevated,
+                    borderColor = if (unpaidCount > 0) semantic.warning.copy(alpha = 0.24f) else AlbaIris.colors.borderSubtle,
+                    onClick = onClickUnpaid
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                         IrisText(
-                            text = "${nearestPayday.jobName} · ${if (nearestPayday.dDay <= 0) "D-Day" else "D-${nearestPayday.dDay}"}",
-                            style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
-                            color = colors.content,
+                            text = if (unpaidCount > 0) "미수금 ${unpaidCount}건" else "입금 예정 ${scheduledPendingCount}건",
+                            style = IrisTheme.typography.caption.tnum(),
+                            color = if (unpaidCount > 0) semantic.onWarningSoft else colors.contentTertiary
+                        )
+                        IrisText(
+                            text = PayrollCalculator.formatWon(if (unpaidCount > 0) unpaidAmount else scheduledPendingAmount),
+                            style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.Bold).tnum(),
+                            color = if (unpaidCount > 0) semantic.onWarningSoft else colors.content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        IrisText("등록된 고정 근무 없음", style = IrisTheme.typography.caption, color = colors.contentTertiary)
                     }
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(IrisTheme.shapes.small)
-                        .background(if (unpaidCount > 0) semantic.warningSoft else colors.surfaceVariant)
-                        .irisClickable(onClick = onClickUnpaid)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IrisText(
-                        text = if (unpaidCount > 0) "미수금 ${unpaidCount}건" else "입금 예정 ${scheduledPendingCount}건",
-                        style = IrisTheme.typography.caption,
-                        color = if (unpaidCount > 0) semantic.onWarningSoft else colors.contentTertiary
-                    )
-                    IrisText(
-                        text = PayrollCalculator.formatWon(if (unpaidCount > 0) unpaidAmount else scheduledPendingAmount),
-                        style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.Bold).tnum(),
-                        color = if (unpaidCount > 0) semantic.onWarningSoft else colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -1141,51 +1179,58 @@ private fun TangibleItemsManagerSheet(
             IrisText("체감 환산 항목", style = IrisTheme.typography.title, color = colors.content)
             items.forEach { item ->
                 val isSel = item.id == selectedId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(IrisTheme.shapes.small)
-                        .background(if (isSel) semantic.infoSoft else colors.surfaceElevated)
-                        .irisClickable(onClick = { onSelect(item.id) })
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                AlbaMetricTile(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (isSel) semantic.infoSoft else AlbaIris.colors.surfaceElevated,
+                    borderColor = if (isSel) colors.accent.copy(alpha = 0.36f) else AlbaIris.colors.borderSubtle,
+                    contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs),
+                    onClick = { onSelect(item.id) }
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IrisIcon(
-                            AlbaIcons.resolveWorkplace(item.emoji),
-                            null,
-                            tint = if (isSel) colors.accentText else colors.contentSecondary,
-                            size = 18.dp
-                        )
-                        Column {
-                            IrisText(
-                                text = item.name,
-                                style = IrisTheme.typography.headline,
-                                color = if (isSel) colors.accentText else colors.content
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IrisIcon(
+                                AlbaIcons.resolveWorkplace(item.emoji),
+                                null,
+                                tint = if (isSel) colors.accentText else colors.contentSecondary,
+                                size = 18.dp
                             )
-                            IrisText(
-                                text = PayrollCalculator.formatWon(item.unitPrice),
-                                style = IrisTheme.typography.caption.tnum(),
-                                color = colors.contentSecondary
-                            )
+                            Column {
+                                IrisText(
+                                    text = item.name,
+                                    style = IrisTheme.typography.headline,
+                                    color = if (isSel) colors.accentText else colors.content
+                                )
+                                IrisText(
+                                    text = PayrollCalculator.formatWon(item.unitPrice),
+                                    style = IrisTheme.typography.caption.tnum(),
+                                    color = colors.contentSecondary
+                                )
+                            }
                         }
+                        IrisIconButton(
+                            icon = IrisIcons.Trash,
+                            onClick = { onDelete(item.id) },
+                            contentDescription = "삭제",
+                            style = IconButtonStyle.Plain,
+                            tint = colors.destructive,
+                            size = 34.dp
+                        )
                     }
-                    IrisIconButton(
-                        icon = IrisIcons.Trash,
-                        onClick = { onDelete(item.id) },
-                        contentDescription = "삭제",
-                        style = IconButtonStyle.Plain,
-                        tint = colors.destructive,
-                        size = 34.dp
-                    )
                 }
             }
-            IrisDivider()
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = AlbaIris.spacing.xxs),
+                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+            ) {
                 IrisTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1317,32 +1362,33 @@ private fun GoalArchiveBottomSheet(
                 IrisText("아직 보관된 목표가 없습니다", style = IrisTheme.typography.bodySmall, color = colors.contentTertiary)
             } else {
                 archives.forEach { arch ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(IrisTheme.shapes.small)
-                            .background(colors.surfaceElevated)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    AlbaMetricTile(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            IrisText(arch.title, style = IrisTheme.typography.headline, color = colors.content)
-                            val date = Instant.ofEpochMilli(arch.achievedAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-                            IrisText(
-                                text = "${PayrollCalculator.formatWon(arch.targetAmount)} · $date 달성",
-                                style = IrisTheme.typography.caption.tnum(),
-                                color = colors.contentSecondary
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                IrisText(arch.title, style = IrisTheme.typography.headline, color = colors.content)
+                                val date = Instant.ofEpochMilli(arch.achievedAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                                IrisText(
+                                    text = "${PayrollCalculator.formatWon(arch.targetAmount)} · $date 달성",
+                                    style = IrisTheme.typography.caption.tnum(),
+                                    color = colors.contentSecondary
+                                )
+                            }
+                            IrisIconButton(
+                                icon = IrisIcons.Trash,
+                                onClick = { onDelete(arch.id) },
+                                contentDescription = "삭제",
+                                style = IconButtonStyle.Plain,
+                                tint = colors.destructive,
+                                size = 34.dp
                             )
                         }
-                        IrisIconButton(
-                            icon = IrisIcons.Trash,
-                            onClick = { onDelete(arch.id) },
-                            contentDescription = "삭제",
-                            style = IconButtonStyle.Plain,
-                            tint = colors.destructive,
-                            size = 34.dp
-                        )
                     }
                 }
             }

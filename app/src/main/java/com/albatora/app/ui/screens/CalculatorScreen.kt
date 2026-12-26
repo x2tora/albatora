@@ -27,10 +27,13 @@ import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.TaxMode
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.iris.AlbaAnimatedState
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaMetricTile
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.rememberIrisFlingBehavior
@@ -144,192 +147,188 @@ private fun CalculatorBody(
             )
         }
 
-        when (tab) {
-            0, 1 -> {
-                item(key = "calc_wage_input") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            IrisTextField(
-                                value = wageText,
-                                onValueChange = { wageText = it.filter(Char::isDigit).take(7) },
-                                placeholder = defaultMinWage.toString(),
-                                label = "시급 (원)",
-                                textStyle = IrisTheme.typography.body.tnum(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                            Row(
+        item(key = "calc_body") {
+            AlbaAnimatedState(targetState = tab, label = "calc_tab_body") { activeTab ->
+                Column(
+                    modifier = Modifier.padding(horizontal = AlbaIris.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
+                ) {
+                    when (activeTab) {
+                        0, 1 -> {
+                            AlbaSurfaceCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                contentPadding = PaddingValues(AlbaIris.spacing.md)
                             ) {
-                                IrisTextField(
-                                    value = dailyHoursText,
-                                    onValueChange = { dailyHoursText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(4) },
-                                    placeholder = "6",
-                                    label = "1일 근무 시간",
-                                    textStyle = IrisTheme.typography.body.tnum(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IrisTextField(
-                                    value = weeklyDaysText,
-                                    onValueChange = { weeklyDaysText = it.filter(Char::isDigit).take(1) },
-                                    placeholder = "5",
-                                    label = "주 근무 일수",
-                                    textStyle = IrisTheme.typography.body.tnum(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisTextField(
+                                        value = wageText,
+                                        onValueChange = { wageText = it.filter(Char::isDigit).take(7) },
+                                        placeholder = defaultMinWage.toString(),
+                                        label = "시급 (원)",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                                    ) {
+                                        IrisTextField(
+                                            value = dailyHoursText,
+                                            onValueChange = { dailyHoursText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(4) },
+                                            placeholder = "6",
+                                            label = "1일 근무 시간",
+                                            textStyle = IrisTheme.typography.body.tnum(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IrisTextField(
+                                            value = weeklyDaysText,
+                                            onValueChange = { weeklyDaysText = it.filter(Char::isDigit).take(1) },
+                                            placeholder = "5",
+                                            label = "주 근무 일수",
+                                            textStyle = IrisTheme.typography.body.tnum(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                            AlbaHeroCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                accentColor = colors.accent,
+                                contentPadding = PaddingValues(AlbaIris.spacing.lg)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisText(
+                                        text = if (activeTab == 0) "예상 월 급여 (주휴 포함)" else "예상 주휴수당 (주 단위)",
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                    OdometerText(
+                                        text = PayrollCalculator.formatWon(if (activeTab == 0) estimatedMonthlyPay else weeklyHolidayPay),
+                                        style = IrisTheme.typography.largeTitle,
+                                        color = colors.accentText
+                                    )
+                                    AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                                            CalcRow("주간 근무 시간", String.format("%.1f시간", weeklyHours))
+                                            CalcRow("주간 기본급", PayrollCalculator.formatWon(weeklyBasePay))
+                                            CalcRow("주휴수당 (주 15h+)", PayrollCalculator.formatWon(weeklyHolidayPay))
+                                            CalcRow(
+                                                "실효 시급",
+                                                if (weeklyHours > 0) PayrollCalculator.formatWon(((weeklyBasePay + weeklyHolidayPay) / weeklyHours).roundToLong()) else "-"
+                                            )
+                                        }
+                                    }
+                                    IrisPrimaryButton(
+                                        text = "이 시급으로 정규 알바 등록",
+                                        onClick = { onCreateJobWithWage(wage.coerceAtLeast(1L)) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = AlbaIris.spacing.xxs)
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-                item(key = "calc_wage_result") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            IrisText(
-                                text = if (tab == 0) "예상 월 급여 (주휴 포함)" else "예상 주휴수당 (주 단위)",
-                                style = IrisTheme.typography.caption,
-                                color = colors.contentSecondary
-                            )
-                            OdometerText(
-                                text = PayrollCalculator.formatWon(if (tab == 0) estimatedMonthlyPay else weeklyHolidayPay),
-                                style = IrisTheme.typography.largeTitle,
-                                color = colors.accentText
-                            )
-                            IrisDivider()
-                            CalcRow("주간 근무 시간", String.format("%.1f시간", weeklyHours))
-                            CalcRow("주간 기본급", PayrollCalculator.formatWon(weeklyBasePay))
-                            CalcRow("주휴수당 (주 15h+)", PayrollCalculator.formatWon(weeklyHolidayPay))
-                            CalcRow(
-                                "실효 시급",
-                                if (weeklyHours > 0) PayrollCalculator.formatWon(((weeklyBasePay + weeklyHolidayPay) / weeklyHours).roundToLong()) else "-"
-                            )
-                            IrisPrimaryButton(
-                                text = "이 시급으로 정규 알바 등록",
-                                onClick = { onCreateJobWithWage(wage.coerceAtLeast(1L)) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                            )
+                        2 -> {
+                            AlbaSurfaceCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(AlbaIris.spacing.md)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisTextField(
+                                        value = monthlyGrossText,
+                                        onValueChange = { monthlyGrossText = it.filter(Char::isDigit).take(9) },
+                                        placeholder = "1800000",
+                                        label = "최근 3개월 월 평균 급여 (원)",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                    IrisTextField(
+                                        value = monthsWorkedText,
+                                        onValueChange = { monthsWorkedText = it.filter(Char::isDigit).take(3) },
+                                        placeholder = "12",
+                                        label = "총 근무 개월 수",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                }
+                            }
+                            AlbaHeroCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                accentColor = if (monthsWorked >= 12) semantic.success else null,
+                                contentPadding = PaddingValues(AlbaIris.spacing.lg)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisText(
+                                        text = "예상 퇴직금",
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                    OdometerText(
+                                        text = PayrollCalculator.formatWon(severancePay),
+                                        style = IrisTheme.typography.largeTitle,
+                                        color = if (monthsWorked >= 12) semantic.success else colors.contentTertiary
+                                    )
+                                    AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
+                                        IrisText(
+                                            text = if (monthsWorked >= 12) {
+                                                "계속근로 1년 이상 기준 추정액입니다 (주 15시간 이상 조건)."
+                                            } else {
+                                                "퇴직금은 계속근로 12개월 이상부터 발생합니다."
+                                            },
+                                            style = IrisTheme.typography.bodySmall,
+                                            color = colors.contentSecondary
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
-            }
-            2 -> {
-                item(key = "calc_sev_input") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            IrisTextField(
-                                value = monthlyGrossText,
-                                onValueChange = { monthlyGrossText = it.filter(Char::isDigit).take(9) },
-                                placeholder = "1800000",
-                                label = "최근 3개월 월 평균 급여 (원)",
-                                textStyle = IrisTheme.typography.body.tnum(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                            IrisTextField(
-                                value = monthsWorkedText,
-                                onValueChange = { monthsWorkedText = it.filter(Char::isDigit).take(3) },
-                                placeholder = "12",
-                                label = "총 근무 개월 수",
-                                textStyle = IrisTheme.typography.body.tnum(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                        }
-                    }
-                }
-                item(key = "calc_sev_result") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            IrisText(
-                                text = "예상 퇴직금",
-                                style = IrisTheme.typography.caption,
-                                color = colors.contentSecondary
-                            )
-                            OdometerText(
-                                text = PayrollCalculator.formatWon(severancePay),
-                                style = IrisTheme.typography.largeTitle,
-                                color = if (monthsWorked >= 12) semantic.success else colors.contentTertiary
-                            )
-                            IrisText(
-                                text = if (monthsWorked >= 12) {
-                                    "계속근로 1년 이상 기준 추정액입니다 (주 15시간 이상 조건)."
-                                } else {
-                                    "퇴직금은 계속근로 12개월 이상부터 발생합니다."
-                                },
-                                style = IrisTheme.typography.bodySmall,
-                                color = colors.contentSecondary
-                            )
-                        }
-                    }
-                }
-            }
-            else -> {
-                item(key = "calc_tax_input") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            IrisTextField(
-                                value = monthlyGrossText,
-                                onValueChange = { monthlyGrossText = it.filter(Char::isDigit).take(9) },
-                                placeholder = "1800000",
-                                label = "세전 금액 (원)",
-                                textStyle = IrisTheme.typography.body.tnum(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                            IrisSegmentedTabs(
-                                options = listOf("무공제", "3.3%", "4대보험", "일용직"),
-                                selectedIndex = taxIndex,
-                                onSelectedChange = { taxIndex = it }
-                            )
-                        }
-                    }
-                }
-                item(key = "calc_tax_result") {
-                    IrisCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            IrisText(
-                                text = "예상 실수령액",
-                                style = IrisTheme.typography.caption,
-                                color = colors.contentSecondary
-                            )
-                            OdometerText(
-                                text = PayrollCalculator.formatWon((monthlyGross - taxAmount).coerceAtLeast(0L)),
-                                style = IrisTheme.typography.largeTitle,
-                                color = colors.accentText
-                            )
-                            IrisDivider()
-                            CalcRow("세전 금액", PayrollCalculator.formatWon(monthlyGross))
-                            CalcRow("공제 세액 (${selectedTaxMode.shortLabel})", "-${PayrollCalculator.formatWon(taxAmount)}")
+                        else -> {
+                            AlbaSurfaceCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(AlbaIris.spacing.md)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisTextField(
+                                        value = monthlyGrossText,
+                                        onValueChange = { monthlyGrossText = it.filter(Char::isDigit).take(9) },
+                                        placeholder = "1800000",
+                                        label = "세전 금액 (원)",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    )
+                                    IrisSegmentedTabs(
+                                        options = listOf("무공제", "3.3%", "4대보험", "일용직"),
+                                        selectedIndex = taxIndex,
+                                        onSelectedChange = { taxIndex = it }
+                                    )
+                                }
+                            }
+                            AlbaHeroCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                accentColor = colors.accent,
+                                contentPadding = PaddingValues(AlbaIris.spacing.lg)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                    IrisText(
+                                        text = "예상 실수령액",
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                    OdometerText(
+                                        text = PayrollCalculator.formatWon((monthlyGross - taxAmount).coerceAtLeast(0L)),
+                                        style = IrisTheme.typography.largeTitle,
+                                        color = colors.accentText
+                                    )
+                                    AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                                            CalcRow("세전 금액", PayrollCalculator.formatWon(monthlyGross))
+                                            CalcRow("공제 세액 (${selectedTaxMode.shortLabel})", "-${PayrollCalculator.formatWon(taxAmount)}")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -31,6 +31,7 @@ import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.Backdrop
 import dev.irisui.effects.GlassDefaults
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.LocalBackdrop
 import dev.irisui.effects.glass
 import dev.irisui.effects.irisClickable
@@ -142,7 +143,7 @@ private fun ToolbarItem(
         modifier
             .width(ItemWidth)
             .fillMaxHeight()
-            .irisClickable(onClick, enabled, role = Role.Button),
+            .irisClickable(onClick, enabled, haptic = IrisHaptic.Tap, role = Role.Button),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

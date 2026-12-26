@@ -6,14 +6,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,16 +49,18 @@ import com.albatora.app.model.UserPersona
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
 import dev.irisui.content.IrisIconTile
-import dev.irisui.core.IrisEasing
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.inputs.IrisProgressBar
 import dev.irisui.inputs.IrisRadioButton
 import dev.irisui.inputs.IrisSwitch
@@ -96,14 +97,15 @@ fun OnboardingScreen(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 580.dp)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = AlbaIris.spacing.lg, vertical = AlbaIris.spacing.md),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -129,16 +131,17 @@ fun OnboardingScreen(
                 )
             }
 
+            val motion = AlbaIris.motion
             AnimatedContent(
                 targetState = step,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 24.dp),
+                    .padding(vertical = AlbaIris.spacing.xl),
                 transitionSpec = {
                     val forward = targetState > initialState
-                    (slideInHorizontally(tween(260, easing = IrisEasing.Decelerate)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))) togetherWith
-                        (slideOutHorizontally(tween(200, easing = IrisEasing.Accelerate)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(130)))
+                    (slideInHorizontally(motion.smoothOffset()) { if (forward) it / 3 else -it / 3 } + fadeIn(motion.smoothSpring)) togetherWith
+                        (slideOutHorizontally(motion.snappyOffset()) { if (forward) -it / 3 else it / 3 } + fadeOut(motion.snappySpring))
                 },
                 label = "ob_step"
             ) { s ->
@@ -200,8 +203,8 @@ fun OnboardingScreen(
                             color = colors.contentSecondary
                         )
 
-                        IrisCard(contentPadding = PaddingValues(16.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AlbaSurfaceCard(contentPadding = PaddingValues(AlbaIris.spacing.md)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                                 IrisTextField(
                                     value = minWageText,
                                     onValueChange = { minWageText = it.filter(Char::isDigit).take(7) },
@@ -225,16 +228,21 @@ fun OnboardingScreen(
                                             text = "최저시급 적용",
                                             style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
                                             color = colors.accentText,
-                                            modifier = Modifier.irisClickable(onClick = {
-                                                minWageText = DEFAULT_2026_MIN_WAGE.toString()
-                                            })
+                                            modifier = Modifier
+                                                .albaPressable(
+                                                    shape = AlbaIris.shapes.xs,
+                                                    pressedScale = 0.95f,
+                                                    haptic = IrisHaptic.Selection,
+                                                    onClick = { minWageText = DEFAULT_2026_MIN_WAGE.toString() }
+                                                )
+                                                .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                                         )
                                     }
                                 }
                             }
                         }
 
-                        IrisCard(contentPadding = PaddingValues(16.dp)) {
+                        AlbaSurfaceCard(contentPadding = PaddingValues(AlbaIris.spacing.md)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -243,7 +251,7 @@ fun OnboardingScreen(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 12.dp),
+                                        .padding(end = AlbaIris.spacing.sm),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     IrisText(
@@ -265,7 +273,7 @@ fun OnboardingScreen(
                         }
 
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            IrisCard(contentPadding = PaddingValues(16.dp)) {
+                            AlbaSurfaceCard(contentPadding = PaddingValues(AlbaIris.spacing.md)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -347,27 +355,16 @@ private fun PersonaSelectCard(
     onClick: () -> Unit
 ) {
     val colors = IrisTheme.colors
-    val shape = IrisTheme.shapes.card
-    IrisCard(
-        modifier = if (selected) {
-            Modifier.border(1.5.dp, colors.accent, shape)
-        } else {
-            Modifier
-        },
-        color = colors.surface,
-        shape = shape,
-        contentPadding = PaddingValues(16.dp),
-        onClick = onClick
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
         ) {
-            IrisIconTile(icon = icon, color = accent, size = 44.dp, shape = IrisTheme.shapes.field)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            IrisIconTile(icon = icon, color = accent, size = 44.dp, shape = AlbaIris.shapes.md)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IrisText(persona.label, style = IrisTheme.typography.headline, color = colors.content)
@@ -380,6 +377,26 @@ private fun PersonaSelectCard(
                 IrisText(persona.subtitle, style = IrisTheme.typography.bodySmall, color = colors.contentSecondary)
             }
             IrisRadioButton(selected = selected, onClick = onClick)
+        }
+    }
+    if (selected) {
+        AlbaHeroCard(
+            modifier = Modifier.fillMaxWidth(),
+            accentColor = accent,
+            shape = AlbaIris.shapes.lg,
+            contentPadding = PaddingValues(AlbaIris.spacing.md),
+            onClick = onClick
+        ) {
+            rowContent()
+        }
+    } else {
+        AlbaSurfaceCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AlbaIris.shapes.lg,
+            contentPadding = PaddingValues(AlbaIris.spacing.md),
+            onClick = onClick
+        ) {
+            rowContent()
         }
     }
 }

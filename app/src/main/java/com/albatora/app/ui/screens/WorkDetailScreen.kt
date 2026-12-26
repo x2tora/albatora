@@ -1,6 +1,8 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,15 +50,18 @@ import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
 import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.navigation.IrisBackButton
 import dev.irisui.navigation.IrisLargeTitleScaffold
@@ -225,7 +229,8 @@ fun WorkDetailScreen(
                 IrisSecondaryButton(
                     text = "PNG",
                     leadingIcon = AlbaIcons.Share,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.95f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     onClick = {
                         ExportManager.renderWorkDetailCardPngUri(context, item)
                             .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
@@ -235,14 +240,16 @@ fun WorkDetailScreen(
                 IrisSecondaryButton(
                     text = "QR",
                     leadingIcon = AlbaIcons.QrCode,
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(0.85f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     onClick = {
                         onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
                     }
                 )
                 IrisPrimaryButton(
                     text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "대기 전환",
-                    modifier = Modifier.weight(1.25f),
+                    modifier = Modifier.weight(1.3f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     onClick = {
                         if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
                     }
@@ -259,27 +266,27 @@ fun WorkDetailScreen(
         ) {
             item(key = "wd_large_title") { LargeTitle() }
 
-            // 1. Boarding-Pass Hero Card
+            // 1. Boarding-Pass Hero Card (Tier 1)
             item(key = "wd_hero") {
-                IrisCard(
+                AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    accentColor = Color(rec.colorHex),
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(rec.colorHex).copy(alpha = 0.12f))
-                            .padding(18.dp)
+                            .padding(AlbaIris.spacing.lg)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
                         ) {
                             AlbaIconTile(rec.emoji, Color(rec.colorHex), size = 46.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                                 IrisText(
                                     text = rec.title,
                                     style = IrisTheme.typography.title,
@@ -287,7 +294,7 @@ fun WorkDetailScreen(
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
                                 ) {
                                     IrisText(
                                         text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
@@ -297,11 +304,15 @@ fun WorkDetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(28.dp)
-                                            .clip(IrisTheme.shapes.small)
-                                            .irisClickable(onClick = {
-                                                clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
-                                                onNotify("근무 명세를 복사했습니다")
-                                            }),
+                                            .albaPressable(
+                                                shape = AlbaIris.shapes.xs,
+                                                pressedScale = 0.92f,
+                                                haptic = IrisHaptic.Tap,
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
+                                                    onNotify("근무 명세를 복사했습니다")
+                                                }
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         IrisIcon(AlbaIcons.Copy, "복사", tint = colors.contentSecondary, size = 14.dp)
@@ -332,14 +343,14 @@ fun WorkDetailScreen(
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
-                                .clip(CircleShape)
-                                .background(colors.background)
+                                .clip(AlbaIris.shapes.pill)
+                                .background(AlbaIris.colors.canvas)
                         )
                         Canvas(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(2.dp)
-                                .padding(horizontal = 4.dp)
+                                .padding(horizontal = AlbaIris.spacing.xxs)
                         ) {
                             drawLine(
                                 color = colors.divider,
@@ -352,14 +363,14 @@ fun WorkDetailScreen(
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
-                                .clip(CircleShape)
-                                .background(colors.background)
+                                .clip(AlbaIris.shapes.pill)
+                                .background(AlbaIris.colors.canvas)
                         )
                     }
 
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(AlbaIris.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
                     ) {
                         IrisText("실수령액", style = IrisTheme.typography.caption, color = colors.contentTertiary)
                         OdometerText(
@@ -392,13 +403,13 @@ fun WorkDetailScreen(
 
             // 2. Interactive 5-stage progress track
             item(key = "wd_stages") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText(
                             text = "진행 단계 (노드를 탭해 상세 보기)",
                             style = IrisTheme.typography.sectionHeader,
@@ -411,38 +422,61 @@ fun WorkDetailScreen(
                             stages.forEachIndexed { idx, label ->
                                 val reached = idx <= activeStageIndex
                                 val selected = idx == inspectedStage && showStageTooltip
+                                val dotSize by animateDpAsState(
+                                    targetValue = if (selected) 20.dp else 16.dp,
+                                    animationSpec = AlbaIris.motion.snappyDp(),
+                                    label = "stage_dot_$idx"
+                                )
+                                val dotFill by animateColorAsState(
+                                    targetValue = if (reached) colors.accent else colors.surfaceVariant,
+                                    animationSpec = AlbaIris.motion.snappyColor(),
+                                    label = "stage_fill_$idx"
+                                )
+                                val dotBorder by animateColorAsState(
+                                    targetValue = when {
+                                        selected -> colors.accentText
+                                        reached -> colors.accent
+                                        else -> AlbaIris.colors.borderSubtle
+                                    },
+                                    animationSpec = AlbaIris.motion.snappyColor(),
+                                    label = "stage_border_$idx"
+                                )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(IrisTheme.shapes.small)
-                                        .irisClickable(onClick = {
-                                            if (inspectedStage == idx && showStageTooltip) {
-                                                showStageTooltip = false
-                                            } else {
-                                                inspectedStage = idx
-                                                showStageTooltip = true
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.96f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = {
+                                                if (inspectedStage == idx && showStageTooltip) {
+                                                    showStageTooltip = false
+                                                } else {
+                                                    inspectedStage = idx
+                                                    showStageTooltip = true
+                                                }
                                             }
-                                        })
-                                        .padding(vertical = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        )
+                                        .padding(vertical = AlbaIris.spacing.xxs),
+                                    verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(if (selected) 20.dp else 16.dp)
-                                            .clip(CircleShape)
-                                            .background(if (reached) colors.accent else colors.surfaceVariant)
+                                            .size(dotSize)
+                                            .clip(AlbaIris.shapes.pill)
+                                            .background(dotFill)
                                             .border(
                                                 width = if (selected) 2.5.dp else 1.dp,
-                                                color = if (selected) colors.accentText else if (reached) colors.accent else colors.divider,
-                                                shape = CircleShape
+                                                color = dotBorder,
+                                                shape = AlbaIris.shapes.pill
                                             )
                                     )
                                     IrisText(
                                         text = label,
                                         style = IrisTheme.typography.caption.copy(
                                             fontWeight = if (idx == activeStageIndex) FontWeight.Bold else FontWeight.Medium
-                                        ),
+                                        ).tnum(),
                                         color = if (reached) colors.content else colors.contentTertiary,
                                         maxLines = 1
                                     )
@@ -452,15 +486,15 @@ fun WorkDetailScreen(
 
                         AnimatedVisibility(
                             visible = showStageTooltip,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
+                            enter = expandVertically(AlbaIris.motion.smoothIntSize()) + fadeIn(AlbaIris.motion.smoothSpring),
+                            exit = shrinkVertically(AlbaIris.motion.smoothIntSize()) + fadeOut(AlbaIris.motion.snappySpring)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(IrisTheme.shapes.small)
+                                    .clip(AlbaIris.shapes.sm)
                                     .background(semantic.infoSoft)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
                             ) {
                                 IrisText(
                                     text = "[${stages[inspectedStage]}] ${stageDescriptions[inspectedStage]}",
@@ -496,16 +530,17 @@ fun WorkDetailScreen(
                             onEdit
                         )
                     }
-                    IrisCard(
+                    AlbaSurfaceCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        color = semantic.warningSoft,
-                        contentPadding = PaddingValues(14.dp)
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        containerColor = semantic.warningSoft,
+                        borderColor = semantic.warning.copy(alpha = 0.28f),
+                        contentPadding = PaddingValues(AlbaIris.spacing.md)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IrisIcon(AlbaIcons.AlertTriangle, null, tint = semantic.onWarningSoft, size = 20.dp)
@@ -516,7 +551,7 @@ fun WorkDetailScreen(
                             AlbaStatusPill(
                                 text = actionLabel,
                                 backgroundColor = semantic.warning,
-                                contentColor = Color.White,
+                                contentColor = colors.onAccent,
                                 onClick = onAction
                             )
                         }
@@ -526,18 +561,18 @@ fun WorkDetailScreen(
 
             // 4. 2-Column Scan Timeline
             item(key = "wd_timeline") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         IrisText(
                             text = "정산 스캔 타임라인",
                             style = IrisTheme.typography.sectionHeader,
                             color = colors.contentSecondary,
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            modifier = Modifier.padding(bottom = AlbaIris.spacing.xs)
                         )
                         timeline.forEachIndexed { idx, entry ->
                             Row(
@@ -558,9 +593,9 @@ fun WorkDetailScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .padding(top = 5.dp)
-                                            .size(9.dp)
-                                            .clip(CircleShape)
+                                            .padding(top = 4.dp)
+                                            .size(8.dp)
+                                            .clip(AlbaIris.shapes.pill)
                                             .background(entry.dotColor)
                                     )
                                     if (idx < timeline.lastIndex) {

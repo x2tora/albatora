@@ -11,7 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.tnum
 import com.albatora.app.update.RemoteReleaseInfo
 import dev.irisui.core.IrisText
@@ -76,8 +76,8 @@ fun AppUpdateDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = AlbaIris.spacing.xl, vertical = AlbaIris.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     IrisText(

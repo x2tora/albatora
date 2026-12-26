@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -47,17 +46,19 @@ import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
 import com.albatora.app.ui.theme.OdometerText
+import com.albatora.app.ui.theme.iris.AlbaHeroCard
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
 import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
 import dev.irisui.inputs.IrisTextField
@@ -165,6 +166,7 @@ fun QuickAddShortTermScreen(
         title = if (isEditing) "근무 기록 수정" else "단기 근무 등록",
         scrollOffset = listState.titleScrollOffset(),
         navigationIcon = { IrisBackButton(onBack) },
+        imeAwareBottomBar = true,
         actions = {
             if (isEditing && onDelete != null) {
                 IrisIconButton(
@@ -212,14 +214,14 @@ fun QuickAddShortTermScreen(
         ) {
             item(key = "st_large_title") { LargeTitle() }
 
-            // Live net pay preview
+            // Live net pay preview (Tier 1 Hero)
             item(key = "st_preview") {
-                IrisCard(
+                AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    color = semantic.infoSoft,
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    accentColor = colors.accent,
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -227,7 +229,7 @@ fun QuickAddShortTermScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            IrisText("예상 실수령액", style = IrisTheme.typography.caption, color = colors.accentText)
+                            IrisText("예상 실수령액", style = IrisTheme.typography.caption, color = colors.contentSecondary)
                             OdometerText(PayrollCalculator.formatWon(preview.netPay), IrisTheme.typography.title, colors.accentText)
                         }
                         IrisText(
@@ -269,27 +271,31 @@ fun QuickAddShortTermScreen(
             }
 
             item(key = "st_basic") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisTextField(title, { title = it }, placeholder = "근무지 / 현장 이름", label = "근무지")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                             items(AlbaIcons.WorkplaceCatalog) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(IrisTheme.shapes.small)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = { iconKey = spec.id }
+                                        )
                                         .background(if (sel) Color(colorHex).copy(alpha = 0.2f) else colors.surfaceVariant)
                                         .then(
-                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), IrisTheme.shapes.small)
+                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), AlbaIris.shapes.xs)
                                             else Modifier
-                                        )
-                                        .irisClickable(onClick = { iconKey = spec.id }),
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisIcon(
@@ -304,30 +310,49 @@ fun QuickAddShortTermScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(IrisTheme.shapes.small)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = { showColorPicker = true }
+                                        )
                                         .background(Color(colorHex))
-                                        .irisClickable(onClick = { showColorPicker = true })
                                 )
                             }
                         }
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            IrisSecondaryButton(dateIso, { showDatePicker = true }, modifier = Modifier.weight(1.25f))
-                            IrisSecondaryButton(PayrollCalculator.formatMinutes(startMin), { pickTimeMode = "start" }, modifier = Modifier.weight(0.8f))
-                            IrisSecondaryButton(PayrollCalculator.formatMinutes(endMin), { pickTimeMode = "end" }, modifier = Modifier.weight(0.8f))
+                            IrisSecondaryButton(
+                                text = dateIso,
+                                onClick = { showDatePicker = true },
+                                modifier = Modifier.weight(1.25f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                            )
+                            IrisSecondaryButton(
+                                text = PayrollCalculator.formatMinutes(startMin),
+                                onClick = { pickTimeMode = "start" },
+                                modifier = Modifier.weight(0.8f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                            )
+                            IrisSecondaryButton(
+                                text = PayrollCalculator.formatMinutes(endMin),
+                                onClick = { pickTimeMode = "end" },
+                                modifier = Modifier.weight(0.8f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                            )
                         }
                     }
                 }
             }
 
             item(key = "st_pay") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisSegmentedTabs(
                             options = listOf("시급", "일급", "건당"),
                             selectedIndex = payType.ordinal,
@@ -368,13 +393,13 @@ fun QuickAddShortTermScreen(
             }
 
             item(key = "st_extras") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText("수당 · 경비 · 추가 공제", style = IrisTheme.typography.headline, color = colors.content)
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                             item { IrisChip("야간 1.5x", nightEnabled, { nightEnabled = !nightEnabled }) }
@@ -399,17 +424,22 @@ fun QuickAddShortTermScreen(
             }
 
             item(key = "st_memo") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisTextField(tagsText, { tagsText = it }, placeholder = "#대타 #주말 #급행", label = "태그")
                         IrisTextField(memo, { memo = it }, placeholder = "메모 입력", label = "메모", singleLine = false, maxLines = 3)
-                        IrisDivider()
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = AlbaIris.spacing.xxs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             IrisText("홈 상단에 고정", style = IrisTheme.typography.body, color = colors.content)
                             IrisSwitch(isPinned, { isPinned = it })
                         }

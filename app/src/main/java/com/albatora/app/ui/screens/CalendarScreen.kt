@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,22 +53,22 @@ import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
+import com.albatora.app.ui.theme.iris.AlbaAnimatedState
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
+import com.albatora.app.ui.theme.iris.albaStaggeredEnter
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IconButtonStyle
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
 import dev.irisui.content.IrisSectionHeader
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.LocalColorOSHaptics
-import dev.irisui.effects.TouchDragAxes
-import dev.irisui.effects.irisClickable
 import dev.irisui.effects.rememberIrisFlingBehavior
-import dev.irisui.effects.touchMotion
 import dev.irisui.inputs.IrisTextField
 import dev.irisui.navigation.IrisChip
 import dev.irisui.navigation.IrisChipRow
@@ -177,13 +176,13 @@ fun CalendarScreen(
 
         // Month Navigator Card
         item(key = "calendar_month_card") {
-            IrisCard(
+            AlbaSurfaceCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(14.dp)
+                    .padding(horizontal = AlbaIris.spacing.md),
+                contentPadding = PaddingValues(AlbaIris.spacing.md)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -199,9 +198,12 @@ fun CalendarScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clip(IrisTheme.shapes.small)
-                                .irisClickable(onClick = { showMonthJumpDialog = true })
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .albaPressable(
+                                    shape = AlbaIris.shapes.sm,
+                                    pressedScale = 0.96f,
+                                    onClick = { showMonthJumpDialog = true }
+                                )
+                                .padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs)
                         ) {
                             IrisText(
                                 text = "${visibleMonth.year}년 ${visibleMonth.monthValue}월",
@@ -283,13 +285,25 @@ fun CalendarScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(52.dp)
-                                                .touchMotion(
-                                                    shape = IrisTheme.shapes.small,
-                                                    dragAxes = TouchDragAxes.None,
-                                                    claimAxes = TouchDragAxes.None,
-                                                    highlightAlpha = 0f
+                                                .albaPressable(
+                                                    shape = AlbaIris.shapes.xs,
+                                                    pressedScale = 0.96f,
+                                                    haptic = IrisHaptic.Tick,
+                                                    highlightAlpha = 0f,
+                                                    onClick = {
+                                                        val stamp = activeStampTemplate
+                                                        if (stamp != null) {
+                                                            val newId = onStampTemplateOnDate(stamp, cellDate)
+                                                            if (newId.isNotBlank()) {
+                                                                lastStampedRecordId = newId
+                                                                haptics.perform(IrisHaptic.Tick)
+                                                                onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
+                                                            }
+                                                        }
+                                                        selectedDate = cellDate
+                                                        onSelectedDateChanged(cellDate)
+                                                    }
                                                 )
-                                                .clip(IrisTheme.shapes.small)
                                                 .background(
                                                     when {
                                                         isSelected -> semantic.infoSoft
@@ -298,23 +312,10 @@ fun CalendarScreen(
                                                     }
                                                 )
                                                 .then(
-                                                    if (isSelected) Modifier.border(1.5.dp, colors.accent, IrisTheme.shapes.small)
+                                                    if (isSelected) Modifier.border(1.5.dp, colors.accent, AlbaIris.shapes.xs)
                                                     else Modifier
                                                 )
-                                                .irisClickable(onClick = {
-                                                    val stamp = activeStampTemplate
-                                                    if (stamp != null) {
-                                                        val newId = onStampTemplateOnDate(stamp, cellDate)
-                                                        if (newId.isNotBlank()) {
-                                                            lastStampedRecordId = newId
-                                                            haptics.perform(IrisHaptic.Tick)
-                                                            onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
-                                                        }
-                                                    }
-                                                    selectedDate = cellDate
-                                                    onSelectedDateChanged(cellDate)
-                                                })
-                                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                                                .padding(vertical = AlbaIris.spacing.xxs, horizontal = 2.dp)
                                         ) {
                                             Column(
                                                 modifier = Modifier.fillMaxSize(),
@@ -334,7 +335,7 @@ fun CalendarScreen(
                                                             Box(
                                                                 modifier = Modifier
                                                                     .size(5.dp)
-                                                                    .clip(CircleShape)
+                                                                    .clip(AlbaIris.shapes.pill)
                                                                     .background(Color(item.colorHex))
                                                             )
                                                         }
@@ -364,13 +365,13 @@ fun CalendarScreen(
         // 1-tap Short-term Template Stamp Bar
         if (state.templates.isNotEmpty()) {
             item(key = "calendar_template_stamp") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(14.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -441,49 +442,57 @@ fun CalendarScreen(
             )
         }
 
-        if (selectedDayItems.isEmpty()) {
-            item(key = "calendar_day_empty") {
-                AlbaEmptyState(
-                    icon = AlbaIcons.Calendar,
-                    title = "등록된 근무가 없습니다",
-                    subtitle = "이 날짜에 단기 알바나 대타 근무를 추가해 보세요.",
-                    actionLabel = "이 날짜에 추가",
-                    onAction = { onAddShortTermOnDate(PayrollCalculator.formatDate(selectedDate)) },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-        } else {
-            items(
-                items = selectedDayItems,
-                key = { item -> "day_${item.record?.id ?: "${item.jobId}_${item.startMinute}"}" }
-            ) { item ->
-                val targetRec = toWorkRecord(item, selectedDate)
-                val isVirtual = item.record == null
-                CalendarDayShiftCard(
-                    item = item,
-                    isVirtual = isVirtual,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onClick = {
-                        if (item.record != null) {
-                            onOpenDetail(item.record.id, item.record.date)
-                        } else {
-                            onConfirmVirtual(targetRec)
-                        }
-                    },
-                    onConfirmVirtual = { onConfirmVirtual(targetRec) },
-                    onExtend = {
-                        onExtendOneHour(targetRec)
-                        onNotify("${targetRec.title} +1시간 연장 반영")
-                    },
-                    onEarlyLeave = { confirmEarlyLeaveRec = targetRec },
-                    onAbsent = { confirmAbsentRec = targetRec },
-                    onTogglePayment = {
-                        item.record?.let {
-                            onTogglePaymentStatus(it.id)
-                            onNotify("입금 상태를 변경했습니다")
+        item(key = "calendar_selected_content") {
+            AlbaAnimatedState(
+                targetState = selectedDate,
+                label = "calendar_selected_day"
+            ) { date ->
+                val dayItems = monthDayItems[date]
+                    ?: PayrollCalculator.resolveCalendarDayItems(state, date, nowDt)
+                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                    if (dayItems.isEmpty()) {
+                        AlbaEmptyState(
+                            icon = AlbaIcons.Calendar,
+                            title = "등록된 근무가 없습니다",
+                            subtitle = "이 날짜에 단기 알바나 대타 근무를 추가해 보세요.",
+                            actionLabel = "이 날짜에 추가",
+                            onAction = { onAddShortTermOnDate(PayrollCalculator.formatDate(date)) },
+                            modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
+                        )
+                    } else {
+                        dayItems.forEachIndexed { idx, item ->
+                            val targetRec = toWorkRecord(item, date)
+                            val isVirtual = item.record == null
+                            CalendarDayShiftCard(
+                                item = item,
+                                isVirtual = isVirtual,
+                                modifier = Modifier
+                                    .padding(horizontal = AlbaIris.spacing.md)
+                                    .albaStaggeredEnter(idx),
+                                onClick = {
+                                    if (item.record != null) {
+                                        onOpenDetail(item.record.id, item.record.date)
+                                    } else {
+                                        onConfirmVirtual(targetRec)
+                                    }
+                                },
+                                onConfirmVirtual = { onConfirmVirtual(targetRec) },
+                                onExtend = {
+                                    onExtendOneHour(targetRec)
+                                    onNotify("${targetRec.title} +1시간 연장 반영")
+                                },
+                                onEarlyLeave = { confirmEarlyLeaveRec = targetRec },
+                                onAbsent = { confirmAbsentRec = targetRec },
+                                onTogglePayment = {
+                                    item.record?.let {
+                                        onTogglePaymentStatus(it.id)
+                                        onNotify("입금 상태를 변경했습니다")
+                                    }
+                                }
+                            )
                         }
                     }
-                )
+                }
             }
         }
     }
@@ -566,12 +575,12 @@ private fun CalendarDayShiftCard(
     val isAbsent = item.status == ShiftStatus.ABSENT
     val isPaid = item.paymentStatus == PaymentStatus.PAID
 
-    IrisCard(
+    AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
-        contentPadding = PaddingValues(14.dp)
+        contentPadding = PaddingValues(AlbaIris.spacing.md)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -623,8 +632,7 @@ private fun CalendarDayShiftCard(
                 }
             }
             if (!isAbsent) {
-                IrisDivider()
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                     if (isVirtual) {
                         item {
                             AlbaStatusPill("근무 확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
@@ -681,9 +689,13 @@ private fun YearMonthJumpDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(40.dp)
-                                        .clip(IrisTheme.shapes.small)
-                                        .background(if (sel) colors.accent else colors.surfaceElevated)
-                                        .irisClickable(onClick = { onSelect(ym) }),
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.96f,
+                                            haptic = IrisHaptic.Tick,
+                                            onClick = { onSelect(ym) }
+                                        )
+                                        .background(if (sel) colors.accent else colors.surfaceElevated),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisText(
@@ -755,12 +767,14 @@ private fun SubstituteQuickDialog(
                         IrisSecondaryButton(
                             text = "시작 ${PayrollCalculator.formatMinutes(startMin)}",
                             onClick = { pickMode = "s" },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                         )
                         IrisSecondaryButton(
                             text = "종료 ${PayrollCalculator.formatMinutes(endMin)}",
                             onClick = { pickMode = "e" },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                         )
                     }
                     IrisTextField(

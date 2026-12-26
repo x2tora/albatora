@@ -3,11 +3,6 @@ package com.albatora.app.ui.screens
 import android.app.Activity
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +31,7 @@ import com.albatora.app.ui.components.AppUpdateDialog
 import com.albatora.app.ui.theme.AlbaGlassToastHost
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaQrShareDialog
+import com.albatora.app.ui.theme.iris.AlbaAnimatedState
 import com.albatora.app.ui.theme.rememberAlbaToastState
 import com.albatora.app.viewmodel.AlbaToraViewModel
 import dev.irisui.buttons.IrisIconButton
@@ -225,9 +221,8 @@ fun MainScaffoldScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
+        AlbaAnimatedState(
             targetState = state.settings.onboardingCompleted,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
             label = "onboarding_gate"
         ) { completed ->
             if (!completed) {
@@ -389,97 +384,102 @@ fun MainScaffoldScreen(
                                     }
                                 }
                             ) { padding ->
-                                when (selectedTab) {
-                                    0 -> HomeScreen(
-                                        state = state,
-                                        liveDashboard = liveDashboard,
-                                        listState = homeListState,
-                                        contentPadding = padding,
-                                        header = { item(key = "home_large_title") { LargeTitle() } },
-                                        openStopwatchTrigger = stopwatchTrigger,
-                                        onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
-                                        onAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
-                                        onEditRegularJob = { id -> stack.push(ToraRoute.AddEditRegularJob(id, null)) },
-                                        onQuickAddShortTerm = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) },
-                                        onOpenUnpaidRecords = {
-                                            selectedTab = 2
-                                            unpaidFilterNonce++
-                                        },
-                                        onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
-                                        onToggleBreak = viewModel::toggleBreak,
-                                        onClockOut = viewModel::clockOut,
-                                        onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
-                                            viewModel.startStopwatch(
-                                                title = title,
-                                                emoji = iconKey,
-                                                kind = kind,
-                                                payType = payType,
-                                                unitAmount = unit,
-                                                jobId = jobId,
-                                                colorHex = color,
-                                                plannedDurationMinutes = planned,
-                                                unpaidBreakMinutes = breakMin,
-                                                breakPayType = breakType
-                                            )
-                                        },
-                                        onSelectTangibleItem = viewModel::selectTangibleItem,
-                                        onUpsertTangibleItem = viewModel::upsertTangibleItem,
-                                        onDeleteTangibleItem = viewModel::deleteTangibleItem,
-                                        onUpsertWishlistGoal = viewModel::upsertWishlistGoal,
-                                        onDeleteWishlistGoal = viewModel::deleteWishlistGoal,
-                                        onArchiveWishlistGoal = viewModel::archiveWishlistGoal,
-                                        onDeleteArchivedGoal = viewModel::deleteArchivedGoal,
-                                        onNotify = notify
-                                    )
-                                    1 -> CalendarScreen(
-                                        state = state,
-                                        listState = calendarListState,
-                                        contentPadding = padding,
-                                        header = { item(key = "calendar_large_title") { LargeTitle() } },
-                                        onSelectedDateChanged = { calendarSelectedDate = it },
-                                        onOpenDetail = { id, dateIso -> stack.push(ToraRoute.WorkDetail(id, dateIso)) },
-                                        onAddShortTermOnDate = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
-                                        onConfirmVirtual = ::confirmVirtual,
-                                        onTogglePaymentStatus = viewModel::togglePaymentStatus,
-                                        onExtendOneHour = viewModel::extendOneHour,
-                                        onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
-                                        onMarkAbsent = viewModel::markAbsent,
-                                        onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
-                                        onStampTemplateOnDate = viewModel::stampTemplateOnDate,
-                                        onUndoStampRecord = viewModel::deleteRecord,
-                                        onNotify = notify
-                                    )
-                                    2 -> RecordsScreen(
-                                        state = state,
-                                        listState = recordsListState,
-                                        contentPadding = padding,
-                                        header = { item(key = "records_large_title") { LargeTitle() } },
-                                        externalUnpaidFilterNonce = unpaidFilterNonce,
-                                        selectionMode = selectionMode,
-                                        selectedIds = selectedIds,
-                                        onEnterSelectionMode = { id ->
-                                            selectionMode = true
-                                            selectedIds = setOf(id)
-                                        },
-                                        onToggleSelect = { id ->
-                                            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                            if (selectedIds.isEmpty()) selectionMode = false
-                                        },
-                                        onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
-                                        onOpenDetail = { item -> stack.push(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
-                                        onConfirmVirtual = ::confirmVirtual,
-                                        onTogglePaymentStatus = viewModel::togglePaymentStatus,
-                                        onNotify = notify
-                                    )
-                                    else -> CalculatorScreen(
-                                        defaultMinWage = state.settings.defaultMinWage,
-                                        listState = calculatorListState,
-                                        contentPadding = padding,
-                                        header = { item(key = "calculator_large_title") { LargeTitle() } },
-                                        onCreateJobWithWage = { wage ->
-                                            stack.push(ToraRoute.AddEditRegularJob(null, wage))
-                                        }
-                                    )
+                                AlbaAnimatedState(
+                                    targetState = selectedTab,
+                                    label = "main_tab"
+                                ) { tab ->
+                                    when (tab) {
+                                        0 -> HomeScreen(
+                                            state = state,
+                                            liveDashboard = liveDashboard,
+                                            listState = homeListState,
+                                            contentPadding = padding,
+                                            header = { item(key = "home_large_title") { LargeTitle() } },
+                                            openStopwatchTrigger = stopwatchTrigger,
+                                            onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
+                                            onAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
+                                            onEditRegularJob = { id -> stack.push(ToraRoute.AddEditRegularJob(id, null)) },
+                                            onQuickAddShortTerm = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) },
+                                            onOpenUnpaidRecords = {
+                                                selectedTab = 2
+                                                unpaidFilterNonce++
+                                            },
+                                            onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
+                                            onToggleBreak = viewModel::toggleBreak,
+                                            onClockOut = viewModel::clockOut,
+                                            onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
+                                                viewModel.startStopwatch(
+                                                    title = title,
+                                                    emoji = iconKey,
+                                                    kind = kind,
+                                                    payType = payType,
+                                                    unitAmount = unit,
+                                                    jobId = jobId,
+                                                    colorHex = color,
+                                                    plannedDurationMinutes = planned,
+                                                    unpaidBreakMinutes = breakMin,
+                                                    breakPayType = breakType
+                                                )
+                                            },
+                                            onSelectTangibleItem = viewModel::selectTangibleItem,
+                                            onUpsertTangibleItem = viewModel::upsertTangibleItem,
+                                            onDeleteTangibleItem = viewModel::deleteTangibleItem,
+                                            onUpsertWishlistGoal = viewModel::upsertWishlistGoal,
+                                            onDeleteWishlistGoal = viewModel::deleteWishlistGoal,
+                                            onArchiveWishlistGoal = viewModel::archiveWishlistGoal,
+                                            onDeleteArchivedGoal = viewModel::deleteArchivedGoal,
+                                            onNotify = notify
+                                        )
+                                        1 -> CalendarScreen(
+                                            state = state,
+                                            listState = calendarListState,
+                                            contentPadding = padding,
+                                            header = { item(key = "calendar_large_title") { LargeTitle() } },
+                                            onSelectedDateChanged = { calendarSelectedDate = it },
+                                            onOpenDetail = { id, dateIso -> stack.push(ToraRoute.WorkDetail(id, dateIso)) },
+                                            onAddShortTermOnDate = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
+                                            onConfirmVirtual = ::confirmVirtual,
+                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                            onExtendOneHour = viewModel::extendOneHour,
+                                            onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
+                                            onMarkAbsent = viewModel::markAbsent,
+                                            onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
+                                            onStampTemplateOnDate = viewModel::stampTemplateOnDate,
+                                            onUndoStampRecord = viewModel::deleteRecord,
+                                            onNotify = notify
+                                        )
+                                        2 -> RecordsScreen(
+                                            state = state,
+                                            listState = recordsListState,
+                                            contentPadding = padding,
+                                            header = { item(key = "records_large_title") { LargeTitle() } },
+                                            externalUnpaidFilterNonce = unpaidFilterNonce,
+                                            selectionMode = selectionMode,
+                                            selectedIds = selectedIds,
+                                            onEnterSelectionMode = { id ->
+                                                selectionMode = true
+                                                selectedIds = setOf(id)
+                                            },
+                                            onToggleSelect = { id ->
+                                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                                                if (selectedIds.isEmpty()) selectionMode = false
+                                            },
+                                            onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
+                                            onOpenDetail = { item -> stack.push(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
+                                            onConfirmVirtual = ::confirmVirtual,
+                                            onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                            onNotify = notify
+                                        )
+                                        else -> CalculatorScreen(
+                                            defaultMinWage = state.settings.defaultMinWage,
+                                            listState = calculatorListState,
+                                            contentPadding = padding,
+                                            header = { item(key = "calculator_large_title") { LargeTitle() } },
+                                            onCreateJobWithWage = { wage ->
+                                                stack.push(ToraRoute.AddEditRegularJob(null, wage))
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }

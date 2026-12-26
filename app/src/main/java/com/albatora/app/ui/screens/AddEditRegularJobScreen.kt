@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,17 +42,18 @@ import com.albatora.app.model.WeeklyHolidayRule
 import com.albatora.app.ui.theme.AlbaColorPickerDialog
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
-import dev.irisui.content.IrisCard
-import dev.irisui.content.IrisDivider
 import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
-import dev.irisui.effects.irisClickable
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
 import dev.irisui.inputs.IrisTextField
@@ -109,6 +109,7 @@ fun AddEditRegularJobScreen(
         title = if (isEditing) "정규 알바 수정" else "정규 알바 등록",
         scrollOffset = listState.titleScrollOffset(),
         navigationIcon = { IrisBackButton(onBack) },
+        imeAwareBottomBar = true,
         actions = {
             if (isEditing && onDelete != null) {
                 IrisIconButton(
@@ -169,32 +170,36 @@ fun AddEditRegularJobScreen(
             item(key = "reg_large_title") { LargeTitle() }
 
             item(key = "reg_basic") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisTextField(
                             value = name,
                             onValueChange = { name = it },
                             placeholder = "예: 동네 카페",
                             label = "근무지 이름"
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                             items(AlbaIcons.WorkplaceCatalog) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(IrisTheme.shapes.small)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = { iconKey = spec.id }
+                                        )
                                         .background(if (sel) Color(colorHex).copy(alpha = 0.2f) else colors.surfaceVariant)
                                         .then(
-                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), IrisTheme.shapes.small)
+                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), AlbaIris.shapes.xs)
                                             else Modifier
-                                        )
-                                        .irisClickable(onClick = { iconKey = spec.id }),
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisIcon(
@@ -209,9 +214,13 @@ fun AddEditRegularJobScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(IrisTheme.shapes.small)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = { showColorPicker = true }
+                                        )
                                         .background(Color(colorHex))
-                                        .irisClickable(onClick = { showColorPicker = true })
                                 )
                             }
                         }
@@ -233,13 +242,13 @@ fun AddEditRegularJobScreen(
             }
 
             item(key = "reg_schedule") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText(
                             text = "고정 근무 요일 · 시간",
                             style = IrisTheme.typography.headline,
@@ -247,19 +256,23 @@ fun AddEditRegularJobScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
                         ) {
                             listOf(1 to "월", 2 to "화", 3 to "수", 4 to "목", 5 to "금", 6 to "토", 7 to "일").forEach { (dow, label) ->
                                 val sel = dow in selectedDays
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(IrisTheme.shapes.small)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.95f,
+                                            haptic = IrisHaptic.Selection,
+                                            onClick = {
+                                                selectedDays = if (sel) selectedDays - dow else selectedDays + dow
+                                            }
+                                        )
                                         .background(if (sel) colors.accent else colors.surfaceVariant)
-                                        .irisClickable(onClick = {
-                                            selectedDays = if (sel) selectedDays - dow else selectedDays + dow
-                                        })
-                                        .padding(vertical = 10.dp),
+                                        .padding(vertical = AlbaIris.spacing.sm),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisText(
@@ -292,13 +305,13 @@ fun AddEditRegularJobScreen(
             }
 
             item(key = "reg_allowance") {
-                IrisCard(
+                AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(16.dp)
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText(
                             text = "수당 · 세금 · 월급날",
                             style = IrisTheme.typography.headline,
@@ -321,7 +334,12 @@ fun AddEditRegularJobScreen(
                             item { IrisChip("연장 1.5x", overtimeEnabled, { overtimeEnabled = !overtimeEnabled }) }
                             item { IrisChip("휴일 1.5x", holidayEnabled, { holidayEnabled = !holidayEnabled }) }
                         }
-                        IrisDivider()
+                        IrisText(
+                            text = "세금 유형",
+                            style = IrisTheme.typography.sectionHeader,
+                            color = colors.contentSecondary,
+                            modifier = Modifier.padding(top = AlbaIris.spacing.xxs)
+                        )
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                             items(listOf(TaxMode.NONE, TaxMode.FREELANCE_3_3, TaxMode.INSURANCE_4, TaxMode.DAILY_WORKER)) { mode ->
                                 IrisChip(mode.shortLabel, taxMode == mode, { taxMode = mode })

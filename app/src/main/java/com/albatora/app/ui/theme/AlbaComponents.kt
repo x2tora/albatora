@@ -9,7 +9,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -49,26 +47,28 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.albatora.app.domain.ExportManager
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSquircleShimmer
+import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
+import com.albatora.app.ui.theme.iris.albaPressable
 import dev.irisui.buttons.IconButtonStyle
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
-import dev.irisui.content.IrisCard
 import dev.irisui.content.IrisIconTile
-import dev.irisui.core.IrisEasing
 import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.core.OverlayPortal
 import dev.irisui.effects.GlassDefaults
-import dev.irisui.effects.TouchDragAxes
+import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.glass
 import dev.irisui.effects.irisClickable
 import dev.irisui.effects.softShadow
-import dev.irisui.effects.touchMotion
 import dev.irisui.inputs.IrisNumberPicker
 import dev.irisui.popups.IrisDialog
 import kotlinx.coroutines.delay
@@ -87,25 +87,27 @@ fun AlbaStatusPill(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    val shape = IrisTheme.shapes.pill
+    val shape = AlbaIris.shapes.pill
+    val borderColor = contentColor.copy(alpha = if (AlbaIris.colors.isDark) 0.16f else 0.10f)
     val mod = if (onClick != null) {
         modifier
-            .touchMotion(
+            .albaPressable(
                 shape = shape,
-                dragAxes = TouchDragAxes.None,
-                claimAxes = TouchDragAxes.None,
-                highlightAlpha = 0f
+                pressedScale = 0.96f,
+                haptic = IrisHaptic.Tap,
+                highlightAlpha = 0f,
+                onClick = onClick
             )
-            .clip(shape)
-            .background(backgroundColor)
-            .irisClickable(onClick = onClick)
+            .background(backgroundColor, shape)
+            .border(0.5.dp, borderColor, shape)
     } else {
         modifier
             .clip(shape)
             .background(backgroundColor)
+            .border(0.5.dp, borderColor, shape)
     }
     Box(
-        modifier = mod.padding(horizontal = 10.dp, vertical = 5.dp),
+        modifier = mod.padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs),
         contentAlignment = Alignment.Center
     ) {
         IrisText(
@@ -119,7 +121,7 @@ fun AlbaStatusPill(
 }
 
 /**
- * Rolling odometer counter using tabular numerals and ColorOS Decelerate easing.
+ * Rolling odometer counter using tabular numerals and snappy spring physics.
  */
 @Composable
 fun OdometerText(
@@ -129,6 +131,7 @@ fun OdometerText(
     modifier: Modifier = Modifier
 ) {
     val tnumStyle = style.tnum()
+    val motion = AlbaIris.motion
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
@@ -140,12 +143,12 @@ fun OdometerText(
                     modifier = Modifier.clipToBounds(),
                     transitionSpec = {
                         val up = targetState >= initialState
-                        (slideInVertically(tween(180, easing = IrisEasing.Decelerate)) { h ->
+                        (slideInVertically(motion.snappyOffset()) { h ->
                             if (up) h / 2 else -h / 2
-                        } + fadeIn(tween(120))) togetherWith
-                            (slideOutVertically(tween(140, easing = IrisEasing.Decelerate)) { h ->
+                        } + fadeIn(motion.snappySpring)) togetherWith
+                            (slideOutVertically(motion.snappyOffset()) { h ->
                                 if (up) -h / 2 else h / 2
-                            } + fadeOut(tween(100)))
+                            } + fadeOut(motion.snappySpring))
                     },
                     label = "odo_$index"
                 ) { digit ->
@@ -168,20 +171,20 @@ fun AlbaEmptyState(
     onAction: (() -> Unit)? = null,
     accentColor: Color = IrisTheme.colors.accent
 ) {
-    IrisCard(
+    AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp)
+        contentPadding = PaddingValues(horizontal = AlbaIris.spacing.xl, vertical = AlbaIris.spacing.xl)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
         ) {
             IrisIconTile(
                 icon = icon,
                 color = accentColor,
                 size = 52.dp,
-                shape = IrisTheme.shapes.field
+                shape = AlbaIris.shapes.md
             )
             IrisText(
                 text = title,
@@ -196,7 +199,7 @@ fun AlbaEmptyState(
                 textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(AlbaIris.spacing.xxs))
                 IrisPrimaryButton(
                     text = actionLabel,
                     onClick = onAction
@@ -232,9 +235,11 @@ fun rememberAlbaToastState(): AlbaToastState = remember { AlbaToastState() }
 @Composable
 fun AlbaGlassToastHost(
     state: AlbaToastState,
-    bottomInsetPadding: androidx.compose.ui.unit.Dp = 96.dp
+    bottomInsetPadding: Dp = 96.dp
 ) {
     val activeMessage = state.message
+    val motion = AlbaIris.motion
+    val irisColors = AlbaIris.colors
     LaunchedEffect(state.nonce) {
         if (state.message != null) {
             delay(2400L)
@@ -250,29 +255,30 @@ fun AlbaGlassToastHost(
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AlbaIris.spacing.lg)
                 .padding(bottom = bottomInsetPadding),
             contentAlignment = Alignment.BottomCenter
         ) {
             AnimatedVisibility(
                 visible = activeMessage != null,
-                enter = slideInVertically(tween(220, easing = IrisEasing.Decelerate)) { it / 2 } +
-                    scaleIn(tween(200, easing = IrisEasing.Decelerate), initialScale = 0.92f) +
-                    fadeIn(tween(180)),
-                exit = slideOutVertically(tween(180, easing = IrisEasing.Accelerate)) { it / 3 } +
-                    scaleOut(tween(160), targetScale = 0.95f) +
-                    fadeOut(tween(150))
+                enter = slideInVertically(motion.smoothOffset()) { it / 2 } +
+                    scaleIn(motion.bouncySpring, initialScale = 0.92f) +
+                    fadeIn(motion.smoothSpring),
+                exit = slideOutVertically(motion.snappyOffset()) { it / 3 } +
+                    scaleOut(motion.snappySpring, targetScale = 0.95f) +
+                    fadeOut(motion.snappySpring)
             ) {
-                val shape = IrisTheme.shapes.pill
+                val shape = AlbaIris.shapes.pill
                 Row(
                     modifier = Modifier
                         .widthIn(max = 400.dp)
-                        .softShadow(shape = shape, blur = 20.dp, offsetY = 6.dp, color = Color.Black.copy(alpha = 0.25f))
+                        .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = irisColors.ambientShadow)
                         .glass(shape, GlassDefaults.popup())
                         .clip(shape)
-                        .irisClickable(onClick = { state.dismiss() }, role = null)
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .border(0.75.dp, irisColors.borderHighlight, shape)
+                        .irisClickable(onClick = { state.dismiss() }, haptic = IrisHaptic.Tick, role = null)
+                        .padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IrisIcon(
@@ -323,9 +329,9 @@ fun AlbaTimePickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = AlbaIris.spacing.xs),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
             ) {
                 IrisText(
                     text = String.format(Locale.US, "%02d:%02d", selectedHour, selectedStep * 5),
@@ -349,7 +355,7 @@ fun AlbaTimePickerDialog(
                         text = ":",
                         style = IrisTheme.typography.title.tnum(),
                         color = IrisTheme.colors.contentSecondary,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier.padding(horizontal = AlbaIris.spacing.xs)
                     )
                     IrisNumberPicker(
                         value = selectedStep,
@@ -389,8 +395,8 @@ fun AlbaDatePickerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(top = AlbaIris.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -436,22 +442,30 @@ fun AlbaDatePickerDialog(
                 val leadingEmpty = firstDay.dayOfWeek.value % 7
                 val cells = List<LocalDate?>(leadingEmpty) { null } +
                     (1..viewMonth.lengthOfMonth()).map { viewMonth.atDay(it) }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                     cells.chunked(7).forEach { row ->
                         Row(modifier = Modifier.fillMaxWidth()) {
                             for (i in 0 until 7) {
                                 val date = row.getOrNull(i)
                                 val isSel = date == selectedDate
-                                Box(
-                                    modifier = Modifier
+                                val cellMod = if (date != null) {
+                                    Modifier
                                         .weight(1f)
-                                        .height(38.dp)
-                                        .clip(IrisTheme.shapes.small)
+                                        .height(36.dp)
+                                        .albaPressable(
+                                            shape = AlbaIris.shapes.xs,
+                                            pressedScale = 0.96f,
+                                            haptic = IrisHaptic.Tick,
+                                            onClick = { selectedDate = date }
+                                        )
                                         .background(if (isSel) colors.accent else Color.Transparent)
-                                        .then(
-                                            if (date != null) Modifier.irisClickable(onClick = { selectedDate = date })
-                                            else Modifier
-                                        ),
+                                } else {
+                                    Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                }
+                                Box(
+                                    modifier = cellMod,
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (date != null) {
@@ -493,39 +507,38 @@ fun AlbaColorPickerDialog(
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(top = AlbaIris.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
             ) {
                 items(JobAccentPalette) { (name, hex) ->
                     val selected = hex == initialColorHex
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .touchMotion(
-                                shape = IrisTheme.shapes.small,
-                                dragAxes = TouchDragAxes.None,
-                                claimAxes = TouchDragAxes.None,
-                                highlightAlpha = 0f
-                            )
-                            .irisClickable(onClick = {
+                        verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs),
+                        modifier = Modifier.albaPressable(
+                            shape = AlbaIris.shapes.sm,
+                            pressedScale = 0.95f,
+                            haptic = IrisHaptic.Selection,
+                            highlightAlpha = 0f,
+                            onClick = {
                                 onSelect(hex)
                                 onDismiss()
-                            })
+                            }
+                        )
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
+                                .size(40.dp)
+                                .clip(AlbaIris.shapes.pill)
                                 .background(Color(hex))
                                 .then(
-                                    if (selected) Modifier.border(2.5.dp, colors.content, CircleShape)
+                                    if (selected) Modifier.border(2.dp, colors.content, AlbaIris.shapes.pill)
                                     else Modifier
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             if (selected) {
-                                IrisIcon(IrisIcons.Check, null, tint = Color.White, size = 18.dp)
+                                IrisIcon(IrisIcons.Check, null, tint = colors.onAccent, size = 18.dp)
                             }
                         }
                         IrisText(
@@ -570,10 +583,10 @@ fun AlbaQrShareDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .clip(IrisTheme.shapes.field)
-                    .background(Color.White)
-                    .padding(16.dp),
+                    .padding(top = AlbaIris.spacing.sm)
+                    .clip(AlbaIris.shapes.md)
+                    .background(AlbaIris.colors.qrCanvas)
+                    .padding(AlbaIris.spacing.md),
                 contentAlignment = Alignment.Center
             ) {
                 if (qrBitmap != null) {
@@ -581,6 +594,11 @@ fun AlbaQrShareDialog(
                         bitmap = qrBitmap.asImageBitmap(),
                         contentDescription = "QR 코드",
                         modifier = Modifier.size(204.dp)
+                    )
+                } else {
+                    AlbaSquircleShimmer(
+                        modifier = Modifier.size(204.dp),
+                        shape = AlbaIris.shapes.md
                     )
                 }
             }

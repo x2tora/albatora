@@ -32,6 +32,7 @@ import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.TaxMode
 import com.albatora.app.model.WorkRecord
 import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
@@ -99,9 +100,9 @@ fun QuickRegisterBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 6.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = AlbaIris.spacing.lg)
+                .padding(top = AlbaIris.spacing.xs, bottom = AlbaIris.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
