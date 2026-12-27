@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,10 +26,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -67,22 +69,39 @@ fun AlbaHeroCard(
     val shadowColor = accentColor?.copy(alpha = if (surface.isDark) 0.16f else 0.10f) ?: surface.ambientShadow
     val topBorder = accentColor?.copy(alpha = if (surface.isDark) 0.44f else 0.26f) ?: surface.borderHighlight
     val bottomBorder = accentColor?.copy(alpha = if (surface.isDark) 0.14f else 0.08f) ?: surface.borderSubtle
+    val heroTop = surface.heroGradientTop
+    val heroBottom = surface.heroGradientBottom
+    val midBorder = surface.borderSubtle
+    val isDark = surface.isDark
 
-    val baseBrush = Brush.verticalGradient(
-        colors = listOf(surface.heroGradientTop, surface.heroGradientBottom)
-    )
-    val accentWash = accentColor?.let {
-        Brush.verticalGradient(
-            0f to it.copy(alpha = if (surface.isDark) 0.14f else 0.08f),
-            0.55f to it.copy(alpha = if (surface.isDark) 0.04f else 0.02f),
-            1f to Color.Transparent
-        )
-    }
-    val rimBrush = Brush.verticalGradient(
-        0f to topBorder,
-        0.45f to surface.borderSubtle,
-        1f to bottomBorder
-    )
+    val surfaceDrawMod = Modifier
+        .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = shadowColor, cutOut = false)
+        .clip(shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val baseBrush = Brush.verticalGradient(colors = listOf(heroTop, heroBottom))
+            val accentWash = accentColor?.let {
+                Brush.verticalGradient(
+                    0f to it.copy(alpha = if (isDark) 0.14f else 0.08f),
+                    0.55f to it.copy(alpha = if (isDark) 0.04f else 0.02f),
+                    1f to Color.Transparent
+                )
+            }
+            val rimBrush = Brush.verticalGradient(
+                0f to topBorder,
+                0.45f to midBorder,
+                1f to bottomBorder
+            )
+            val borderStroke = Stroke(width = 0.75.dp.toPx() * 2f)
+            onDrawWithContent {
+                drawOutline(outline, brush = baseBrush)
+                if (accentWash != null) {
+                    drawOutline(outline, brush = accentWash)
+                }
+                drawContent()
+                drawOutline(outline, brush = rimBrush, style = borderStroke)
+            }
+        }
 
     val pressMod = if (onClick != null) {
         Modifier
@@ -96,19 +115,10 @@ fun AlbaHeroCard(
                 highlightIn = TouchMotionDefaults.RowHighlightIn,
                 highlightOut = TouchMotionDefaults.RowHighlightOut
             )
-            .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = shadowColor, cutOut = true)
-            .clip(shape)
-            .background(baseBrush)
-            .then(if (accentWash != null) Modifier.background(accentWash) else Modifier)
-            .border(0.75.dp, rimBrush, shape)
+            .then(surfaceDrawMod)
             .irisClickable(onClick = onClick, haptic = IrisHaptic.Tap, role = Role.Button)
     } else {
-        Modifier
-            .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = shadowColor, cutOut = true)
-            .clip(shape)
-            .background(baseBrush)
-            .then(if (accentWash != null) Modifier.background(accentWash) else Modifier)
-            .border(0.75.dp, rimBrush, shape)
+        surfaceDrawMod
     }
 
     Column(
@@ -140,6 +150,20 @@ fun AlbaSurfaceCard(
     val haptics = LocalColorOSHaptics.current
     val interactive = onClick != null || onLongClick != null
 
+    val surfaceDrawMod = Modifier
+        .clip(shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val borderStroke = if (borderWidth > 0.dp) Stroke(width = borderWidth.toPx() * 2f) else null
+            onDrawWithContent {
+                drawOutline(outline, color = containerColor)
+                drawContent()
+                if (borderStroke != null) {
+                    drawOutline(outline, color = borderColor, style = borderStroke)
+                }
+            }
+        }
+
     val cardMod = if (interactive) {
         val clickMod = if (onLongClick != null) {
             Modifier.combinedClickable(
@@ -170,15 +194,10 @@ fun AlbaSurfaceCard(
                 highlightIn = TouchMotionDefaults.RowHighlightIn,
                 highlightOut = TouchMotionDefaults.RowHighlightOut
             )
-            .clip(shape)
-            .background(containerColor)
-            .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier)
+            .then(surfaceDrawMod)
             .then(clickMod)
     } else {
-        modifier
-            .clip(shape)
-            .background(containerColor)
-            .then(if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier)
+        modifier.then(surfaceDrawMod)
     }
 
     Column(
@@ -221,6 +240,17 @@ fun AlbaMetricTile(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val overlay = IrisTheme.colors.pressOverlay
+    val tileDrawMod = Modifier
+        .clip(shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val borderStroke = Stroke(width = 0.5.dp.toPx() * 2f)
+            onDrawWithContent {
+                drawOutline(outline, color = containerColor)
+                drawContent()
+                drawOutline(outline, color = borderColor, style = borderStroke)
+            }
+        }
     val tileMod = if (onClick != null) {
         modifier
             .touchMotion(
@@ -233,15 +263,10 @@ fun AlbaMetricTile(
                 highlightIn = TouchMotionDefaults.RowHighlightIn,
                 highlightOut = TouchMotionDefaults.RowHighlightOut
             )
-            .clip(shape)
-            .background(containerColor)
-            .border(0.5.dp, borderColor, shape)
+            .then(tileDrawMod)
             .irisClickable(onClick = onClick, haptic = IrisHaptic.Tap, role = Role.Button)
     } else {
-        modifier
-            .clip(shape)
-            .background(containerColor)
-            .border(0.5.dp, borderColor, shape)
+        modifier.then(tileDrawMod)
     }
     Column(
         modifier = tileMod.padding(contentPadding),

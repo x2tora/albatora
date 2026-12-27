@@ -13,6 +13,7 @@ import com.albatora.app.ui.components.AppUpdateUiState
 import com.albatora.app.update.AppUpdater
 import com.albatora.app.update.InstallLaunchOutcome
 import com.albatora.app.update.UpdateCheckOutcome
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
@@ -33,11 +34,14 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         nowEpochMillis
     ) { st, nowMs ->
         PayrollCalculator.evaluateLiveDashboard(st, nowMs)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = PayrollCalculator.evaluateLiveDashboard(state.value, System.currentTimeMillis())
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = PayrollCalculator.evaluateLiveDashboard(state.value, System.currentTimeMillis())
+        )
 
     private val _updateUiState = MutableStateFlow(
         AppUpdateUiState(currentVersionName = BuildConfig.VERSION_NAME)
@@ -48,12 +52,21 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     init {
         AppUpdater.cleanupCache(application)
         checkForUpdate(manual = false)
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             stateHolder.syncForegroundService()
-            while (isActive) {
-                delay(100L)
-                _nowEpochMillis.value = System.currentTimeMillis()
-            }
+        }
+        viewModelScope.launch {
+            state
+                .map { it.activeStopwatches.size to it.scheduledRuntimes.size }
+                .distinctUntilChanged()
+                .collectLatest {
+                    while (isActive) {
+                        _nowEpochMillis.value = System.currentTimeMillis()
+                        val hasActive = state.value.activeStopwatches.isNotEmpty() ||
+                            liveDashboard.value.activeShifts.isNotEmpty()
+                        delay(if (hasActive) 1_000L else 5_000L)
+                    }
+                }
         }
     }
 

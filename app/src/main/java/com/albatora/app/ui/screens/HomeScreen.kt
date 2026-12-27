@@ -33,7 +33,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.albatora.app.domain.LiveDashboardSnapshot
 import com.albatora.app.domain.LiveShiftSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
@@ -95,7 +99,7 @@ import java.util.UUID
 @Composable
 fun HomeScreen(
     state: AlbaToraDataState,
-    liveDashboard: LiveDashboardSnapshot,
+    liveDashboardFlow: StateFlow<LiveDashboardSnapshot>,
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(bottom = 16.dp),
     header: (LazyListScope.() -> Unit)? = null,
@@ -190,14 +194,17 @@ fun HomeScreen(
     val selectedTangible = state.tangibleItems.find { it.id == state.settings.selectedTangibleItemId }
         ?: state.tangibleItems.firstOrNull()
 
+    val activeShiftCount by remember(liveDashboardFlow) {
+        liveDashboardFlow.map { it.activeShifts.size }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.activeShifts.size)
+
     val completelyEmpty = state.jobs.isEmpty() &&
         state.records.isEmpty() &&
-        liveDashboard.activeShifts.isEmpty()
-
-    val liveCumulative = cumulativeEarned + liveDashboard.totalEarnedWon
+        activeShiftCount == 0
 
     val focusSection: LazyListScope.() -> Unit = {
         item(key = "home_focus_hero") {
+            val liveDashboard by liveDashboardFlow.collectAsStateWithLifecycle()
             val focusMode = when {
                 liveDashboard.activeShifts.isNotEmpty() -> "active"
                 completelyEmpty -> "empty"
@@ -301,7 +308,10 @@ fun HomeScreen(
     val overviewSection: LazyListScope.() -> Unit = {
         if (!completelyEmpty) {
             item(key = "monthly_overview") {
-                val livePlusMonth = monthSummary.totalNetPay + liveDashboard.totalEarnedWon.toLong()
+                val liveEarnedWon by remember(liveDashboardFlow) {
+                    liveDashboardFlow.map { it.totalEarnedWon.toLong() }.distinctUntilChanged()
+                }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon.toLong())
+                val livePlusMonth = monthSummary.totalNetPay + liveEarnedWon
                 AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -448,6 +458,10 @@ fun HomeScreen(
                             }
                         }
                     } else {
+                        val liveEarnedWon by remember(liveDashboardFlow) {
+                            liveDashboardFlow.map { it.totalEarnedWon }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon)
+                        val liveCumulative = cumulativeEarned + liveEarnedWon
                         AlbaGroupedSurface(dividerStart = 68.dp) {
                             state.wishlistGoals.forEach { goal ->
                                 val progress = if (goal.targetAmount > 0L) {

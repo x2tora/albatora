@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>알바토라 (AlbaTora) v4.3.0</h1>
+  <h1>알바토라 (AlbaTora) v4.3.1</h1>
   <p>ColorOS 17 스타일 Iris UI Kit 기반 실시간 급여 트래킹 · 정산 · 4탭(홈/달력/기록/계산기) 안드로이드 앱</p>
 
   <p>
@@ -11,7 +11,7 @@
 
 ---
 
-## 주요 특징 (v4.3.0 · ColorOS 17 / Iris UI Kit + v3.1.0 UI 구조)
+## 주요 특징 (v4.3.1 · ColorOS 17 / Iris UI Kit + v3.1.0 UI 구조)
 
 | 영역 | 설명 |
 | --- | --- |

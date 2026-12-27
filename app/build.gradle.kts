@@ -12,8 +12,8 @@ android {
         applicationId = "com.albatora.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "4.3.0"
+        versionCode = 61
+        versionName = "4.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

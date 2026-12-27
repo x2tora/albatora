@@ -310,10 +310,6 @@ object PayrollCalculator {
             record.fixedBreakStartMinute != record.fixedBreakEndMinute
 
         val startDate = parseDate(record.date)
-        val shiftStartDt = LocalDateTime.of(
-            startDate,
-            LocalTime.of((record.startMinute / 60).coerceIn(0, 23), (record.startMinute % 60).coerceIn(0, 59))
-        )
 
         var paidMinuteUnits = 0.0
         var nightMinCount = 0.0
@@ -336,34 +332,54 @@ object PayrollCalculator {
         var accumulatedPaidUnits = 0.0
         var fixedBreakSkippedCount = 0
 
-        for (offset in 0 until rawMinutes) {
-            val currentDt = shiftStartDt.plusMinutes(offset.toLong())
-            val minuteOfDay = currentDt.hour * 60 + currentDt.minute
-            if (hasFixedUnpaidBreak && isInsideFixedBreak(minuteOfDay, record.fixedBreakStartMinute, record.fixedBreakEndMinute)) {
-                fixedBreakSkippedCount++
-                continue
-            }
-
-            val unitWeight = if (hasFixedUnpaidBreak) 1.0 else nonFixedUnpaidRatio
-            accumulatedPaidUnits += unitWeight
-            paidMinuteUnits += unitWeight
-
-            val night = isNightMinute(minuteOfDay, record.allowance)
-            val overtime = record.allowance.overtimeAllowanceEnabled &&
-                (accumulatedPaidUnits > 480.0 || record.status == ShiftStatus.OVERTIME)
-            val holiday = isHolidayMinute(currentDt.toLocalDate(), record.allowance, record.forceHolidayPay)
-
-            if (night) nightMinCount += unitWeight
-            if (overtime) overtimeMinCount += unitWeight
-            if (holiday) holidayMinCount += unitWeight
-
+        if (!hasFixedUnpaidBreak &&
+            !record.allowance.nightAllowanceEnabled &&
+            !record.allowance.overtimeAllowanceEnabled &&
+            !record.allowance.holidayAllowanceEnabled &&
+            !record.forceHolidayPay &&
+            record.status != ShiftStatus.OVERTIME
+        ) {
+            paidMinuteUnits = rawMinutes * nonFixedUnpaidRatio
             if (record.payType == PayType.HOURLY) {
-                var extraMult = 0.0
-                if (night) extraMult += 0.5
-                if (overtime) extraMult += 0.5
-                if (holiday) extraMult += 0.5
-                basePayExact += perMinBaseRate * unitWeight
-                allowanceExact += perMinBaseRate * unitWeight * extraMult
+                basePayExact = perMinBaseRate * paidMinuteUnits
+            }
+        } else {
+            var currentDate = startDate
+            var minuteOfDay = (record.startMinute / 60).coerceIn(0, 23) * 60 + (record.startMinute % 60).coerceIn(0, 59)
+            var isHolidayDay = isHolidayMinute(currentDate, record.allowance, record.forceHolidayPay)
+
+            for (offset in 0 until rawMinutes) {
+                if (hasFixedUnpaidBreak && isInsideFixedBreak(minuteOfDay, record.fixedBreakStartMinute, record.fixedBreakEndMinute)) {
+                    fixedBreakSkippedCount++
+                } else {
+                    val unitWeight = if (hasFixedUnpaidBreak) 1.0 else nonFixedUnpaidRatio
+                    accumulatedPaidUnits += unitWeight
+                    paidMinuteUnits += unitWeight
+
+                    val night = isNightMinute(minuteOfDay, record.allowance)
+                    val overtime = record.allowance.overtimeAllowanceEnabled &&
+                        (accumulatedPaidUnits > 480.0 || record.status == ShiftStatus.OVERTIME)
+                    val holiday = isHolidayDay
+
+                    if (night) nightMinCount += unitWeight
+                    if (overtime) overtimeMinCount += unitWeight
+                    if (holiday) holidayMinCount += unitWeight
+
+                    if (record.payType == PayType.HOURLY) {
+                        var extraMult = 0.0
+                        if (night) extraMult += 0.5
+                        if (overtime) extraMult += 0.5
+                        if (holiday) extraMult += 0.5
+                        basePayExact += perMinBaseRate * unitWeight
+                        allowanceExact += perMinBaseRate * unitWeight * extraMult
+                    }
+                }
+                minuteOfDay++
+                if (minuteOfDay >= 1440) {
+                    minuteOfDay = 0
+                    currentDate = currentDate.plusDays(1)
+                    isHolidayDay = isHolidayMinute(currentDate, record.allowance, record.forceHolidayPay)
+                }
             }
         }
 
@@ -1061,39 +1077,63 @@ object PayrollCalculator {
         val currentMinuteOfDay = nowLocal.hour * 60 + nowLocal.minute
         val inFixedBreakNow = hasFixedBreak && isInsideFixedBreak(currentMinuteOfDay, fixedBreakStartMinute, fixedBreakEndMinute)
 
-        // Step across 60s chunks (and final fractional seconds chunk) for accurate real-time allowance & smooth 100ms updates
+        // Step across 60s chunks (and final fractional seconds chunk) when break/allowances require integration;
+        // otherwise compute the exact total in O(1) with zero per-minute object allocations.
         var earnedWon = 0.0
         var activeWorkMsAccumulated = 0L
 
-        val stepMs = 60_000L
-        var cursorMs = 0L
-        while (cursorMs < effectiveElapsedNonManualMs) {
-            val chunkEnd = min(cursorMs + stepMs, effectiveElapsedNonManualMs)
-            val chunkDurationMs = chunkEnd - cursorMs
-            val wallDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(startEpochMillis + cursorMs), KOR_ZONE)
-            val wallMin = wallDt.hour * 60 + wallDt.minute
-            val isChunkFixedBreak = hasFixedBreak && isInsideFixedBreak(wallMin, fixedBreakStartMinute, fixedBreakEndMinute)
-            if (!isChunkFixedBreak) {
-                val weightedMs = (chunkDurationMs * proportionalUnpaidFactor).roundToLong()
-                activeWorkMsAccumulated += weightedMs
-                val night = isNightMinute(wallMin, allowance)
-                val overtime = allowance.overtimeAllowanceEnabled && activeWorkMsAccumulated > 8L * 3_600_000L
-                val holiday = isHolidayMinute(wallDt.toLocalDate(), allowance, forceHolidayPay = false)
-                var mult = 1.0
-                if (night) mult += 0.5
-                if (overtime) mult += 0.5
-                if (holiday) mult += 0.5
-
-                val chunkEarned = when (payType) {
-                    PayType.HOURLY -> (unitAmount / 3_600_000.0) * weightedMs * mult
-                    PayType.DAILY, PayType.PER_TASK -> {
-                        val denomMs = if (plannedTotalMs != null) (plannedTotalMs * proportionalUnpaidFactor).coerceAtLeast(1.0) else (8.0 * 3_600_000.0)
-                        (unitAmount / denomMs) * weightedMs
-                    }
+        if (!hasFixedBreak &&
+            !allowance.nightAllowanceEnabled &&
+            !allowance.overtimeAllowanceEnabled &&
+            !allowance.holidayAllowanceEnabled
+        ) {
+            activeWorkMsAccumulated = (effectiveElapsedNonManualMs * proportionalUnpaidFactor).roundToLong()
+            earnedWon = when (payType) {
+                PayType.HOURLY -> (unitAmount / 3_600_000.0) * activeWorkMsAccumulated
+                PayType.DAILY, PayType.PER_TASK -> {
+                    val denomMs = if (plannedTotalMs != null) (plannedTotalMs * proportionalUnpaidFactor).coerceAtLeast(1.0) else (8.0 * 3_600_000.0)
+                    (unitAmount / denomMs) * activeWorkMsAccumulated
                 }
-                earnedWon += chunkEarned
             }
-            cursorMs = chunkEnd
+        } else {
+            val zoneOffsetSec = KOR_ZONE.rules.getOffset(Instant.ofEpochMilli(startEpochMillis)).totalSeconds.toLong()
+            val stepMs = 60_000L
+            var cursorMs = 0L
+            var lastEpochDay = Long.MIN_VALUE
+            var lastHoliday = false
+            while (cursorMs < effectiveElapsedNonManualMs) {
+                val chunkEnd = min(cursorMs + stepMs, effectiveElapsedNonManualMs)
+                val chunkDurationMs = chunkEnd - cursorMs
+                val localSec = Math.floorDiv(startEpochMillis + cursorMs, 1000L) + zoneOffsetSec
+                val epochDay = Math.floorDiv(localSec, 86_400L)
+                val wallMin = Math.floorMod(localSec, 86_400L).toInt() / 60
+                if (epochDay != lastEpochDay) {
+                    lastEpochDay = epochDay
+                    lastHoliday = isHolidayMinute(LocalDate.ofEpochDay(epochDay), allowance, forceHolidayPay = false)
+                }
+                val isChunkFixedBreak = hasFixedBreak && isInsideFixedBreak(wallMin, fixedBreakStartMinute, fixedBreakEndMinute)
+                if (!isChunkFixedBreak) {
+                    val weightedMs = (chunkDurationMs * proportionalUnpaidFactor).roundToLong()
+                    activeWorkMsAccumulated += weightedMs
+                    val night = isNightMinute(wallMin, allowance)
+                    val overtime = allowance.overtimeAllowanceEnabled && activeWorkMsAccumulated > 8L * 3_600_000L
+                    val holiday = lastHoliday
+                    var mult = 1.0
+                    if (night) mult += 0.5
+                    if (overtime) mult += 0.5
+                    if (holiday) mult += 0.5
+
+                    val chunkEarned = when (payType) {
+                        PayType.HOURLY -> (unitAmount / 3_600_000.0) * weightedMs * mult
+                        PayType.DAILY, PayType.PER_TASK -> {
+                            val denomMs = if (plannedTotalMs != null) (plannedTotalMs * proportionalUnpaidFactor).coerceAtLeast(1.0) else (8.0 * 3_600_000.0)
+                            (unitAmount / denomMs) * weightedMs
+                        }
+                    }
+                    earnedWon += chunkEarned
+                }
+                cursorMs = chunkEnd
+            }
         }
 
         // Instantaneous current boost check

@@ -97,9 +97,8 @@ fun IrisScaffold(
             // Progressive blur under the status bar and top bar (radius and page colour fade out towards the content).
             Box(Modifier.fillMaxWidth().height(statusTop + topBarHeight)) {
                 ProgressiveBlur(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = topBlurAlpha() },
+                    modifier = Modifier.fillMaxSize(),
+                    alpha = topBlurAlpha,
                 )
                 Box(
                     Modifier

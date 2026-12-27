@@ -11,12 +11,18 @@ import com.albatora.app.service.AutoDndController
 import com.albatora.app.service.LiveTrackerForegroundService
 import com.albatora.app.service.ShiftReminderScheduler
 import com.albatora.app.widget.AlbaToraWidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.*
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -29,6 +35,23 @@ class AlbaToraStateHolder private constructor(context: Context) {
     val state: StateFlow<AlbaToraDataState> = _state.asStateFlow()
 
     private var lastAutoSnapshotMs: Long = 0L
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val persistSeq = AtomicLong(0L)
+
+    private fun persistAsync(next: AlbaToraDataState, snapshotReason: String? = null) {
+        val seq = persistSeq.incrementAndGet()
+        persistScope.launch {
+            if (seq != persistSeq.get() && snapshotReason == null) return@launch
+            repository.save(next, snapshotReason = snapshotReason)
+            if (seq == persistSeq.get()) {
+                syncForegroundService(next)
+                ShiftReminderScheduler.sync(appContext, next)
+                AlbaToraWidgetUpdater.updateAll(appContext)
+            }
+        }
+    }
 
     private fun updateAndPersist(
         snapshotReason: String? = null,
@@ -49,10 +72,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
                 }
                 else -> null
             }
-            repository.save(next, snapshotReason = effectiveReason)
-            syncForegroundService(next)
-            ShiftReminderScheduler.sync(appContext, next)
-            AlbaToraWidgetUpdater.updateAll(appContext)
+            persistAsync(next, snapshotReason = effectiveReason)
         }
     }
 
@@ -156,9 +176,11 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     fun refreshAll() {
         val current = _state.value
-        syncForegroundService(current)
-        ShiftReminderScheduler.sync(appContext, current)
-        AlbaToraWidgetUpdater.updateAll(appContext)
+        persistScope.launch {
+            syncForegroundService(current)
+            ShiftReminderScheduler.sync(appContext, current)
+            AlbaToraWidgetUpdater.updateAll(appContext)
+        }
     }
 
     fun markRecordsPaymentStatusBatch(recordIds: Set<String>, status: PaymentStatus) {
@@ -873,10 +895,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val result = repository.importFromJson(rawJson)
         return result.map { imported ->
             _state.value = imported
-            repository.save(imported, snapshotReason = "JSON 덮어쓰기 복원")
-            syncForegroundService(imported)
-            ShiftReminderScheduler.sync(appContext, imported)
-            AlbaToraWidgetUpdater.updateAll(appContext)
+            persistAsync(imported, snapshotReason = "JSON 덮어쓰기 복원")
         }
     }
 
@@ -899,10 +918,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val restored = repository.loadLocalSnapshot(snapshotId)
             ?: error("스냅샷을 찾을 수 없습니다.")
         _state.value = restored
-        repository.save(restored, snapshotReason = "스냅샷 복원")
-        syncForegroundService(restored)
-        ShiftReminderScheduler.sync(appContext, restored)
-        AlbaToraWidgetUpdater.updateAll(appContext)
+        persistAsync(restored, snapshotReason = "스냅샷 복원")
     }
 
     fun runAutoBackupNow(): Result<String> {
@@ -920,12 +936,17 @@ class AlbaToraStateHolder private constructor(context: Context) {
             settings = beforeReset.settings,
             schemaVersion = 2
         )
-        repository.createLocalSnapshot(beforeReset, "초기화 직전 자동 백업")
         _state.value = fresh
-        repository.save(fresh)
-        syncForegroundService(fresh)
-        ShiftReminderScheduler.sync(appContext, fresh)
-        AlbaToraWidgetUpdater.updateAll(appContext)
+        val seq = persistSeq.incrementAndGet()
+        persistScope.launch {
+            repository.createLocalSnapshot(beforeReset, "초기화 직전 자동 백업")
+            repository.save(fresh)
+            if (seq == persistSeq.get()) {
+                syncForegroundService(fresh)
+                ShiftReminderScheduler.sync(appContext, fresh)
+                AlbaToraWidgetUpdater.updateAll(appContext)
+            }
+        }
     }
 
     companion object {

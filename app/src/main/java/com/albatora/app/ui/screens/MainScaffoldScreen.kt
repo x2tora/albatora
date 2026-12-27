@@ -48,6 +48,8 @@ import dev.irisui.popups.IrisMenuDivider
 import dev.irisui.popups.IrisMenuItem
 import dev.irisui.popups.IrisPopupMenuBox
 import dev.irisui.popups.ToolbarAction
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
@@ -88,7 +90,9 @@ fun MainScaffoldScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val liveDashboard by viewModel.liveDashboard.collectAsStateWithLifecycle()
+    val activeShiftCount by remember(viewModel) {
+        viewModel.liveDashboard.map { it.activeShifts.size }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = viewModel.liveDashboard.value.activeShifts.size)
     val updateUiState by viewModel.updateUiState.collectAsStateWithLifecycle()
 
     val toastState = rememberAlbaToastState()
@@ -210,8 +214,8 @@ fun MainScaffoldScreen(
     val tabTitles = listOf("알바토라", "달력", "기록 · 정산", "급여 계산기")
     val today = remember { LocalDate.now() }
     val tabSubtitle = when (selectedTab) {
-        0 -> if (liveDashboard.activeShifts.isNotEmpty()) {
-            "실시간 근무 중 · ${liveDashboard.activeShifts.size}건"
+        0 -> if (activeShiftCount > 0) {
+            "실시간 근무 중 · ${activeShiftCount}건"
         } else {
             "${currentMonth.monthValue}월 누적 ${PayrollCalculator.formatWon(monthNet)}"
         }
@@ -391,7 +395,7 @@ fun MainScaffoldScreen(
                                     when (tab) {
                                         0 -> HomeScreen(
                                             state = state,
-                                            liveDashboard = liveDashboard,
+                                            liveDashboardFlow = viewModel.liveDashboard,
                                             listState = homeListState,
                                             contentPadding = padding,
                                             header = { item(key = "home_large_title") { LargeTitle() } },

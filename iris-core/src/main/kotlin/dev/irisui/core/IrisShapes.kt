@@ -173,7 +173,7 @@ class SmoothPillShape(private val smoothing: Float = 1.0f) : Shape {
  */
 private class PillCap(val xs: DoubleArray, val ys: DoubleArray, val width: Double) {
     companion object {
-        const val STEPS = 72
+        const val STEPS = 24
         private const val TABLE = 33
         private const val MAX_RAMP = 1.6
 
@@ -230,8 +230,24 @@ private class PillCap(val xs: DoubleArray, val ys: DoubleArray, val width: Doubl
             return Pair(t[i].k0 + (t[i + 1].k0 - t[i].k0) * f, t[i].width + (t[i + 1].width - t[i].width) * f)
         }
 
+        private val defaultCap: PillCap by lazy { computeCap(1.0) }
+
+        private fun computeCap(wanted: Double): PillCap {
+            val t = table
+            val pos = (wanted / MAX_RAMP * (TABLE - 1)).coerceIn(0.0, (TABLE - 1).toDouble())
+            val k0 = interp(t, pos).first
+            val ramp = pos / (TABLE - 1) * MAX_RAMP
+            val xs = DoubleArray(STEPS + 1)
+            val ys = DoubleArray(STEPS + 1)
+            val end = integrate(k0, ramp, STEPS, xs, ys)
+            val fy = 1.0 / end[1]
+            for (i in ys.indices) ys[i] = ys[i] * fy
+            return PillCap(xs, ys, end[0])
+        }
+
         /** Builds the cap for [wanted] ramp radii, shortened so the cap width does not exceed [halfLength] radii. */
         fun forFit(wanted: Double, halfLength: Double): PillCap {
+            if (wanted == 1.0 && halfLength >= defaultCap.width) return defaultCap
             val t = table
             var pos = (wanted / MAX_RAMP * (TABLE - 1)).coerceIn(0.0, (TABLE - 1).toDouble())
             if (interp(t, pos).second > halfLength) {
