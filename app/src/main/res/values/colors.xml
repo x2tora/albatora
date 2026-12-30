@@ -5,7 +5,7 @@
     <color name="widget_border">#1F000000</color>
     <color name="widget_text_primary">#1A1A1A</color>
     <color name="widget_text_secondary">#666666</color>
-    <color name="widget_accent">#0080FF</color>
-    <color name="widget_accent_soft">#E6F2FF</color>
+    <color name="widget_accent">#6038FF</color>
+    <color name="widget_accent_soft">#EDE9FE</color>
     <color name="widget_on_accent">#FFFFFF</color>
 </resources>

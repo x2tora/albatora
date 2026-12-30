@@ -1174,7 +1174,7 @@ private fun ManualStopwatchBottomSheet(
                         payType,
                         unit,
                         job?.id,
-                        job?.colorHex ?: 0xFF1A8CFF,
+                        job?.colorHex ?: 0xFF6038FF,
                         0,
                         BreakPayType.PAID
                     )

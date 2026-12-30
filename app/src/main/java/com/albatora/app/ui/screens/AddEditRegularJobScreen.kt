@@ -82,7 +82,7 @@ fun AddEditRegularJobScreen(
 
     var name by remember { mutableStateOf(existingJob?.name ?: "") }
     var iconKey by remember { mutableStateOf(existingJob?.emoji?.ifBlank { "store" } ?: "store") }
-    var colorHex by remember { mutableLongStateOf(existingJob?.colorHex ?: 0xFF1A8CFFL) }
+    var colorHex by remember { mutableLongStateOf(existingJob?.colorHex ?: 0xFF6038FFL) }
     var payType by remember { mutableStateOf(existingJob?.payType ?: PayType.HOURLY) }
     var wageText by remember {
         mutableStateOf((existingJob?.baseAmount ?: prefillHourlyWage ?: defaultMinWage).toString())

@@ -640,7 +640,8 @@ fun MainScaffoldScreen(
             uiState = updateUiState,
             onDismiss = viewModel::dismissUpdateDialog,
             onStartDownload = viewModel::startUpdateDownloadAndInstall,
-            onInstallReadyApk = viewModel::retryApkInstall
+            onInstallReadyApk = viewModel::retryApkInstall,
+            onOpenPermissionSettings = viewModel::openInstallUnknownSourcesSettings
         )
 
         // Glass Floating Toast Host

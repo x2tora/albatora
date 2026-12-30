@@ -75,7 +75,7 @@ fun QuickRegisterBottomSheet(
     var payType by remember(show) { mutableStateOf(PayType.HOURLY) }
     var amountText by remember(show) { mutableStateOf(state.settings.defaultMinWage.toString()) }
     var tagsText by remember(show) { mutableStateOf("") }
-    var selectedColor by remember(show) { mutableStateOf(0xFF1A8CFFL) }
+    var selectedColor by remember(show) { mutableStateOf(0xFF6038FFL) }
     var selectedIcon by remember(show) { mutableStateOf("store") }
     var paymentStatus by remember(show) { mutableStateOf(PaymentStatus.UNPAID) }
 

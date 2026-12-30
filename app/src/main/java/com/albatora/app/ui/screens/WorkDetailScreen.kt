@@ -7,7 +7,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,25 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
@@ -70,9 +57,11 @@ import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
+import dev.irisui.content.IrisTicketDivider
 import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
+import dev.irisui.core.IrisTicketShape
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.navigation.IrisBackButton
@@ -299,16 +288,19 @@ fun WorkDetailScreen(
                 } else {
                     -1f
                 }
+                val ticketShape = remember(notchY) {
+                    IrisTicketShape(
+                        cornerRadius = 24.dp,
+                        notchRadius = 10.dp,
+                        notchCenterYPx = notchY
+                    )
+                }
                 AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = AlbaIris.spacing.md),
                     accentColor = Color(rec.colorHex),
-                    shape = TicketCardShape(
-                        cornerRadius = 24.dp,
-                        notchRadius = 10.dp,
-                        notchCenterYPx = notchY
-                    ),
+                    shape = ticketShape,
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Box(
@@ -380,20 +372,7 @@ fun WorkDetailScreen(
                     }
 
                     // Perforation divider aligned with the card's semicircular edge cutouts
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(20.dp)
-                            .padding(horizontal = 14.dp)
-                    ) {
-                        drawLine(
-                            color = colors.divider,
-                            start = Offset(0f, size.height / 2f),
-                            end = Offset(size.width, size.height / 2f),
-                            strokeWidth = 2f,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                        )
-                    }
+                    IrisTicketDivider(color = colors.divider)
 
                     Column(
                         modifier = Modifier.padding(AlbaIris.spacing.lg),
@@ -669,37 +648,3 @@ fun WorkDetailScreen(
 }
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
-
-private data class TicketCardShape(
-    val cornerRadius: Dp = 24.dp,
-    val notchRadius: Dp = 10.dp,
-    val notchCenterYPx: Float = -1f
-) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val w = size.width
-        val h = size.height
-        val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(w, h) / 2f)
-        val nr = with(density) { notchRadius.toPx() }.coerceAtMost(minOf(w, h) / 4f)
-        val ny = notchCenterYPx
-        if (ny <= r + nr || ny >= h - r - nr) {
-            return Outline.Rounded(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
-        }
-        val path = Path().apply {
-            moveTo(r, 0f)
-            lineTo(w - r, 0f)
-            arcTo(Rect(w - 2f * r, 0f, w, 2f * r), -90f, 90f, false)
-            lineTo(w, ny - nr)
-            arcTo(Rect(w - nr, ny - nr, w + nr, ny + nr), -90f, -180f, false)
-            lineTo(w, h - r)
-            arcTo(Rect(w - 2f * r, h - 2f * r, w, h), 0f, 90f, false)
-            lineTo(r, h)
-            arcTo(Rect(0f, h - 2f * r, 2f * r, h), 90f, 90f, false)
-            lineTo(0f, ny + nr)
-            arcTo(Rect(-nr, ny - nr, nr, ny + nr), 90f, -180f, false)
-            lineTo(0f, r)
-            arcTo(Rect(0f, 0f, 2f * r, 2f * r), 180f, 90f, false)
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}

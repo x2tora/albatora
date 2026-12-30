@@ -93,9 +93,9 @@ private val LightSemanticColors = AlbaSemanticColors(
     warningButton = Color(0xFFD97706),
     warningSoft = Color(0x1FD97706),
     onWarningSoft = Color(0xFFB45309),
-    info = Color(0xFF0080FF),
-    infoSoft = Color(0x1A0080FF),
-    onInfoSoft = Color(0xFF0066CC),
+    info = Color(0xFF6038FF),
+    infoSoft = Color(0x1A6038FF),
+    onInfoSoft = Color(0xFF522CE8),
     danger = Color(0xFFDB382C),
     dangerSoft = Color(0x1ADB382C),
     onDangerSoft = Color(0xFFB91C1C)
@@ -110,9 +110,9 @@ private val DarkSemanticColors = AlbaSemanticColors(
     warningButton = Color(0xFFD47B00),
     warningSoft = Color(0x2EFF9500),
     onWarningSoft = Color(0xFFFFBE66),
-    info = Color(0xFF1A8CFF),
-    infoSoft = Color(0x2E1A8CFF),
-    onInfoSoft = Color(0xFF70B5FF),
+    info = Color(0xFF7A5AF8),
+    infoSoft = Color(0x2E7A5AF8),
+    onInfoSoft = Color(0xFFA892FF),
     danger = Color(0xFFFF6C61),
     dangerSoft = Color(0x2EFF6C61),
     onDangerSoft = Color(0xFFFF9E96)
@@ -130,6 +130,7 @@ object AlbaTheme {
 }
 
 val JobAccentPalette: List<Pair<String, Long>> = listOf(
+    "바이올렛" to 0xFF6038FF,
     "블루" to 0xFF1A8CFF,
     "그린" to 0xFF34C759,
     "오렌지" to 0xFFFF9500,
@@ -160,9 +161,21 @@ fun AlbaIrisApp(
             else -> DarkAlbaIrisColors
         }
     }
-    val colors = remember(albaIrisColors) {
+    val colors = remember(albaIrisColors, amoledBlack) {
         val base = if (albaIrisColors.isDark) irisDarkColors() else irisLightColors()
+        val accent = when {
+            !albaIrisColors.isDark -> Color(0xFF6038FF)
+            amoledBlack -> Color(0xFF7F61FF)
+            else -> Color(0xFF7A5AF8)
+        }
+        val accentText = when {
+            !albaIrisColors.isDark -> Color(0xFF522CE8)
+            amoledBlack -> Color(0xFFAE99FF)
+            else -> Color(0xFFA892FF)
+        }
         base.copy(
+            accent = accent,
+            accentText = accentText,
             background = albaIrisColors.canvas,
             surface = albaIrisColors.surfaceBase,
             surfaceElevated = albaIrisColors.surfaceElevated,

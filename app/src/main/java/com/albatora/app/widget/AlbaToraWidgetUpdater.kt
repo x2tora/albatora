@@ -85,7 +85,7 @@ object AlbaToraWidgetUpdater {
         val cardAlpha = ((effectiveOpacityPercent * 255) / 100).coerceIn(45, 255)
 
         val accentArgb: Int = if (cfg.useAppAccent) {
-            if (darkCard) 0xFF1A8CFF.toInt() else 0xFF0080FF.toInt()
+            if (darkCard) 0xFF7A5AF8.toInt() else 0xFF6038FF.toInt()
         } else {
             cfg.customAccentHex.toInt() or 0xFF000000.toInt()
         }
@@ -94,13 +94,13 @@ object AlbaToraWidgetUpdater {
 
         return if (darkCard) {
             WidgetVisualPalette(
-                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFF171717.toInt() else 0xFF1B1B1B.toInt(),
+                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFF161425.toInt() else 0xFF141222.toInt(),
                 cardAlpha = cardAlpha,
                 strokeColor = Color.WHITE,
                 strokeAlpha = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 52 else 36,
-                innerPillBg = 0xFF2B2B2B.toInt(),
+                innerPillBg = 0xFF25213B.toInt(),
                 textPrimary = 0xFFF0F0F0.toInt(),
-                textSecondary = 0xFF999999.toInt(),
+                textSecondary = 0xFF9E99B8.toInt(),
                 accent = accentArgb,
                 accentSoftAlpha = 52,
                 onAccent = onAccent,
@@ -110,13 +110,13 @@ object AlbaToraWidgetUpdater {
             )
         } else {
             WidgetVisualPalette(
-                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFFF5F5F8.toInt() else 0xFFFFFFFF.toInt(),
+                cardBgColor = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 0xFFF4F3FA.toInt() else 0xFFFFFFFF.toInt(),
                 cardAlpha = cardAlpha,
                 strokeColor = 0xFF111827.toInt(),
                 strokeAlpha = if (cfg.themeStyle == WidgetThemeStyle.GLASS) 32 else 22,
-                innerPillBg = 0xFFE8E8EC.toInt(),
+                innerPillBg = 0xFFEAE7F5.toInt(),
                 textPrimary = 0xFF1A1A1A.toInt(),
-                textSecondary = 0xFF666666.toInt(),
+                textSecondary = 0xFF635F75.toInt(),
                 accent = accentArgb,
                 accentSoftAlpha = 36,
                 onAccent = onAccent,
