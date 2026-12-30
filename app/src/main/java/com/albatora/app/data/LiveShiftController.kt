@@ -232,9 +232,13 @@ internal class LiveShiftController(
         val st = ensureLoadedSync()
         if (action == AlbaToraStateHolder.ACTION_QUICK_CLOCK_IN) {
             val jobId = st.settings.widgetConfig.defaultQuickJobId
-            val targetJob = st.jobs.find { it.id == jobId } ?: st.jobs.firstOrNull()
+            val targetJob = st.jobs.find { it.id == jobId && !it.isArchived }
+                ?: st.jobs.firstOrNull { !it.isArchived }
+                ?: st.jobs.firstOrNull()
             if (targetJob != null) {
-                val wage = PayrollCalculator.effectiveJobWage(targetJob, LocalDate.now())
+                val today = LocalDate.now()
+                val wage = PayrollCalculator.effectiveJobWage(targetJob, today)
+                val defaults = resolveJobStopwatchDefaults(targetJob, today)
                 startManualStopwatch(
                     title = targetJob.name,
                     emoji = targetJob.emoji,
@@ -243,6 +247,11 @@ internal class LiveShiftController(
                     unitAmount = wage,
                     jobId = targetJob.id,
                     colorHex = targetJob.colorHex,
+                    plannedDurationMinutes = defaults.plannedDurationMinutes,
+                    unpaidBreakMinutes = defaults.unpaidBreakMinutes,
+                    breakPayType = defaults.breakPayType,
+                    fixedBreakStartMinute = defaults.fixedBreakStartMinute,
+                    fixedBreakEndMinute = defaults.fixedBreakEndMinute,
                     allowance = targetJob.allowance,
                     taxMode = targetJob.taxMode,
                     customTaxRatePercent = targetJob.customTaxRatePercent,
@@ -259,8 +268,53 @@ internal class LiveShiftController(
         }
     }
 
+    data class JobStopwatchDefaults(
+        val plannedDurationMinutes: Int?,
+        val unpaidBreakMinutes: Int,
+        val breakPayType: BreakPayType,
+        val fixedBreakStartMinute: Int?,
+        val fixedBreakEndMinute: Int?
+    )
+
     companion object {
         const val SCHEDULED_RUNTIME_RETENTION_DAYS = 7L
+
+        internal fun resolveJobStopwatchDefaults(
+            job: Job,
+            date: LocalDate = LocalDate.now()
+        ): JobStopwatchDefaults {
+            val slot = job.schedules.firstOrNull { it.dayOfWeek == date.dayOfWeek.value }
+                ?: job.schedules.firstOrNull()
+            if (slot == null) {
+                return JobStopwatchDefaults(
+                    plannedDurationMinutes = null,
+                    unpaidBreakMinutes = 0,
+                    breakPayType = BreakPayType.UNPAID,
+                    fixedBreakStartMinute = null,
+                    fixedBreakEndMinute = null
+                )
+            }
+            val rawDur = PayrollCalculator.rawDurationMinutes(slot.startMinute, slot.endMinute)
+            val hasFixedBreak = slot.fixedBreakStartMinute != null && slot.fixedBreakEndMinute != null &&
+                slot.fixedBreakStartMinute != slot.fixedBreakEndMinute
+            val breakMinutes = if (slot.autoRecommendBreak && !hasFixedBreak) {
+                PayrollCalculator.recommendedBreakMinutes(rawDur)
+            } else {
+                slot.breakMinutes.coerceAtLeast(0)
+            }
+            val plannedDuration = if (breakMinutes > 0 && slot.breakPayType == BreakPayType.UNPAID && !hasFixedBreak) {
+                rawDur.takeIf { it > 0 }
+            } else {
+                null
+            }
+            return JobStopwatchDefaults(
+                plannedDurationMinutes = plannedDuration,
+                unpaidBreakMinutes = breakMinutes,
+                breakPayType = slot.breakPayType,
+                fixedBreakStartMinute = slot.fixedBreakStartMinute,
+                fixedBreakEndMinute = slot.fixedBreakEndMinute
+            )
+        }
 
         internal fun findExpiredScheduledRuntimeKeys(
             runtimes: List<ScheduledShiftRuntime>,

@@ -67,6 +67,8 @@ import dev.irisui.core.IrisTheme
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
 import dev.irisui.navigation.IrisBackButton
+import dev.irisui.navigation.IrisChip
+import dev.irisui.navigation.IrisChipRow
 import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.IrisSegmentedTabs
 import dev.irisui.navigation.titleScrollOffset
@@ -411,20 +413,41 @@ fun MoreSettingsScreen(
                         )
                     }
                     item {
-                        IrisListItem(
-                            headline = stringResource(R.string.settings_pre_shift_title),
-                            supporting = stringResource(R.string.settings_pre_shift_desc, state.settings.preShiftReminderMinutes),
-                            leading = { IrisIconTile(AlbaIcons.Calendar, semantic.success, size = 36.dp) },
-                            trailing = {
-                                IrisSwitch(
-                                    checked = state.settings.preShiftReminderEnabled,
-                                    onCheckedChange = { enabled ->
-                                        if (enabled) enableWithNotificationPermission { onUpdatePreShiftReminder(true) }
-                                        else onUpdatePreShiftReminder(false)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            IrisListItem(
+                                headline = stringResource(R.string.settings_pre_shift_title),
+                                supporting = stringResource(R.string.settings_pre_shift_desc, state.settings.preShiftReminderMinutes),
+                                leading = { IrisIconTile(AlbaIcons.Calendar, semantic.success, size = 36.dp) },
+                                trailing = {
+                                    IrisSwitch(
+                                        checked = state.settings.preShiftReminderEnabled,
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) enableWithNotificationPermission { onUpdatePreShiftReminder(true) }
+                                            else onUpdatePreShiftReminder(false)
+                                        }
+                                    )
+                                }
+                            )
+                            if (state.settings.preShiftReminderEnabled) {
+                                val minuteChoices = listOf(5, 10, 15, 30, 60)
+                                IrisChipRow(
+                                    contentPadding = PaddingValues(
+                                        start = 68.dp,
+                                        end = AlbaIris.spacing.md,
+                                        bottom = AlbaIris.spacing.sm
+                                    )
+                                ) {
+                                    items(minuteChoices.size) { idx ->
+                                        val mins = minuteChoices[idx]
+                                        IrisChip(
+                                            text = stringResource(R.string.settings_pre_shift_minutes_format, mins),
+                                            selected = state.settings.preShiftReminderMinutes == mins,
+                                            onClick = { onUpdatePreShiftReminderMinutes(mins) }
+                                        )
                                     }
-                                )
+                                }
                             }
-                        )
+                        }
                     }
                     item {
                         IrisListItem(

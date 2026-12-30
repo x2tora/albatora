@@ -27,13 +27,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.AllowanceSettings
+import com.albatora.app.model.BreakPayType
 import com.albatora.app.model.Job
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
@@ -45,9 +48,12 @@ import com.albatora.app.model.WeeklyHolidayRule
 import com.albatora.app.ui.theme.AlbaColorPickerDialog
 import com.albatora.app.ui.theme.AlbaDatePickerDialog
 import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.AlbaStatusPill
+import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
 import com.albatora.app.ui.theme.JobAccentPalette
 import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaMetricTile
 import com.albatora.app.ui.theme.iris.AlbaSurfaceCard
 import com.albatora.app.ui.theme.iris.albaPressable
 import com.albatora.app.ui.theme.tnum
@@ -83,8 +89,30 @@ fun AddEditRegularJobScreen(
     onNotify: (String) -> Unit = {}
 ) {
     val colors = IrisTheme.colors
+    val semantic = AlbaTheme.semantic
     val isEditing = existingJob != null
     val listState = rememberLazyListState()
+
+    val existingSlotsByDay = remember(existingJob) {
+        existingJob?.schedules?.associateBy { it.dayOfWeek } ?: emptyMap()
+    }
+    val initialSlot = existingJob?.schedules?.firstOrNull()
+    val hasPerDayDifferences = remember(existingJob) {
+        val slots = existingJob?.schedules.orEmpty()
+        if (slots.size <= 1) false
+        else {
+            val first = slots.first()
+            slots.any {
+                it.startMinute != first.startMinute ||
+                    it.endMinute != first.endMinute ||
+                    it.breakMinutes != first.breakMinutes ||
+                    it.breakPayType != first.breakPayType ||
+                    it.autoRecommendBreak != first.autoRecommendBreak ||
+                    it.fixedBreakStartMinute != first.fixedBreakStartMinute ||
+                    it.fixedBreakEndMinute != first.fixedBreakEndMinute
+            }
+        }
+    }
 
     var name by remember { mutableStateOf(existingJob?.name ?: "") }
     var iconKey by remember { mutableStateOf(existingJob?.emoji?.ifBlank { "store" } ?: "store") }
@@ -109,14 +137,50 @@ fun AddEditRegularJobScreen(
             else PayrollCalculator.formatDate(LocalDate.now())
         )
     }
-    var defaultStart by remember { mutableIntStateOf(existingJob?.schedules?.firstOrNull()?.startMinute ?: 9 * 60) }
-    var defaultEnd by remember { mutableIntStateOf(existingJob?.schedules?.firstOrNull()?.endMinute ?: 15 * 60) }
+    var defaultStart by remember { mutableIntStateOf(initialSlot?.startMinute ?: 9 * 60) }
+    var defaultEnd by remember { mutableIntStateOf(initialSlot?.endMinute ?: 15 * 60) }
+    var defaultFixedBreakEnabled by remember {
+        mutableStateOf(initialSlot?.fixedBreakStartMinute != null && initialSlot.fixedBreakEndMinute != null)
+    }
+    var defaultFixedBreakStart by remember { mutableIntStateOf(initialSlot?.fixedBreakStartMinute ?: 12 * 60) }
+    var defaultFixedBreakEnd by remember { mutableIntStateOf(initialSlot?.fixedBreakEndMinute ?: 13 * 60) }
+    var defaultBreakPayType by remember { mutableStateOf(initialSlot?.breakPayType ?: BreakPayType.UNPAID) }
+    var defaultAutoBreak by remember { mutableStateOf(initialSlot?.autoRecommendBreak ?: true) }
+    var defaultBreakMinutesText by remember { mutableStateOf((initialSlot?.breakMinutes ?: 30).toString()) }
+    var perDayScheduleEnabled by remember { mutableStateOf(hasPerDayDifferences) }
+    var daySlots by remember { mutableStateOf(existingSlotsByDay) }
+    var isArchived by remember { mutableStateOf(existingJob?.isArchived ?: false) }
     var memo by remember { mutableStateOf(existingJob?.memo ?: "") }
 
+    // Format: "start" | "end" | "break_start" | "break_end" | "day_{dow}_{start|end|break_start|break_end}"
     var pickTimeMode by remember { mutableStateOf<String?>(null) }
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val dayLabels = remember {
+        mapOf(1 to "월", 2 to "화", 3 to "수", 4 to "목", 5 to "금", 6 to "토", 7 to "일")
+    }
+
+    fun buildDefaultSlot(dow: Int): ScheduleSlot = ScheduleSlot(
+        dayOfWeek = dow,
+        startMinute = defaultStart,
+        endMinute = defaultEnd,
+        autoRecommendBreak = if (defaultFixedBreakEnabled) false else defaultAutoBreak,
+        breakMinutes = if (defaultFixedBreakEnabled) {
+            PayrollCalculator.rawDurationMinutes(defaultFixedBreakStart, defaultFixedBreakEnd)
+        } else {
+            defaultBreakMinutesText.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        },
+        breakPayType = defaultBreakPayType,
+        fixedBreakStartMinute = if (defaultFixedBreakEnabled) defaultFixedBreakStart else null,
+        fixedBreakEndMinute = if (defaultFixedBreakEnabled) defaultFixedBreakEnd else null
+    )
+
+    fun updateDaySlot(dow: Int, transform: (ScheduleSlot) -> ScheduleSlot) {
+        val current = daySlots[dow] ?: buildDefaultSlot(dow)
+        daySlots = daySlots + (dow to transform(current))
+    }
 
     IrisLargeTitleScaffold(
         title = if (isEditing) "고정 근무 수정" else "고정 근무 등록",
@@ -145,12 +209,11 @@ fun AddEditRegularJobScreen(
                     }
                     val wage = wageText.toLongOrNull()?.coerceAtLeast(1L) ?: defaultMinWage
                     val slots = selectedDays.sorted().map { dow ->
-                        ScheduleSlot(
-                            dayOfWeek = dow,
-                            startMinute = defaultStart,
-                            endMinute = defaultEnd,
-                            autoRecommendBreak = true
-                        )
+                        if (perDayScheduleEnabled) {
+                            (daySlots[dow] ?: buildDefaultSlot(dow)).copy(dayOfWeek = dow)
+                        } else {
+                            buildDefaultSlot(dow)
+                        }
                     }
                     val job = (existingJob ?: Job(id = "job_${UUID.randomUUID()}", name = safeName)).copy(
                         name = safeName,
@@ -167,7 +230,8 @@ fun AddEditRegularJobScreen(
                         settlementMode = existingJob?.settlementMode ?: SettlementPeriodMode.FIRST_TO_END,
                         paydayDay = (paydayText.toIntOrNull() ?: 10).coerceIn(1, 31),
                         paydayHolidayRule = paydayRule,
-                        memo = memo.trim()
+                        memo = memo.trim(),
+                        isArchived = isArchived
                     )
                     onSave(job)
                 }
@@ -290,7 +354,14 @@ fun AddEditRegularJobScreen(
                                             pressedScale = 0.95f,
                                             haptic = IrisHaptic.Selection,
                                             onClick = {
-                                                selectedDays = if (sel) selectedDays - dow else selectedDays + dow
+                                                if (sel) {
+                                                    selectedDays = selectedDays - dow
+                                                } else {
+                                                    selectedDays = selectedDays + dow
+                                                    if (dow !in daySlots) {
+                                                        daySlots = daySlots + (dow to buildDefaultSlot(dow))
+                                                    }
+                                                }
                                             }
                                         )
                                         .background(if (sel) colors.accent else colors.surfaceVariant)
@@ -321,6 +392,235 @@ fun AddEditRegularJobScreen(
                                 onClick = { pickTimeMode = "end" },
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                        IrisSegmentedTabs(
+                            options = listOf("무급 휴게", "유급 휴게"),
+                            selectedIndex = if (defaultBreakPayType == BreakPayType.UNPAID) 0 else 1,
+                            onSelectedChange = { idx ->
+                                val nextType = if (idx == 0) BreakPayType.UNPAID else BreakPayType.PAID
+                                defaultBreakPayType = nextType
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = AlbaIris.spacing.sm)) {
+                                IrisText(
+                                    text = stringResource(R.string.reg_fixed_break_title),
+                                    style = IrisTheme.typography.body,
+                                    color = colors.content
+                                )
+                                IrisText(
+                                    text = stringResource(R.string.reg_fixed_break_desc),
+                                    style = IrisTheme.typography.caption,
+                                    color = colors.contentSecondary
+                                )
+                            }
+                            IrisSwitch(
+                                checked = defaultFixedBreakEnabled,
+                                onCheckedChange = { defaultFixedBreakEnabled = it }
+                            )
+                        }
+                        if (defaultFixedBreakEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                IrisSecondaryButton(
+                                    text = stringResource(R.string.reg_break_start, PayrollCalculator.formatMinutes(defaultFixedBreakStart)),
+                                    onClick = { pickTimeMode = "break_start" },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                )
+                                IrisSecondaryButton(
+                                    text = stringResource(R.string.reg_break_end, PayrollCalculator.formatMinutes(defaultFixedBreakEnd)),
+                                    onClick = { pickTimeMode = "break_end" },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IrisText(
+                                    text = stringResource(R.string.reg_break_auto),
+                                    style = IrisTheme.typography.bodySmall,
+                                    color = colors.contentSecondary
+                                )
+                                IrisSwitch(
+                                    checked = defaultAutoBreak,
+                                    onCheckedChange = { defaultAutoBreak = it }
+                                )
+                            }
+                            if (!defaultAutoBreak) {
+                                IrisTextField(
+                                    value = defaultBreakMinutesText,
+                                    onValueChange = { defaultBreakMinutesText = it.filter(Char::isDigit).take(3) },
+                                    placeholder = "30",
+                                    label = stringResource(R.string.reg_break_manual_label),
+                                    textStyle = IrisTheme.typography.body.tnum(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+                        }
+                        if (selectedDays.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = AlbaIris.spacing.sm)) {
+                                    IrisText(
+                                        text = stringResource(R.string.reg_per_day_toggle),
+                                        style = IrisTheme.typography.body,
+                                        color = colors.content
+                                    )
+                                    IrisText(
+                                        text = stringResource(R.string.reg_per_day_desc),
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                }
+                                IrisSwitch(
+                                    checked = perDayScheduleEnabled,
+                                    onCheckedChange = { enabled ->
+                                        perDayScheduleEnabled = enabled
+                                        if (enabled) {
+                                            daySlots = selectedDays.associateWith { dow ->
+                                                daySlots[dow] ?: buildDefaultSlot(dow)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            if (perDayScheduleEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    AlbaStatusPill(
+                                        text = stringResource(R.string.reg_apply_all_times),
+                                        backgroundColor = semantic.infoSoft,
+                                        contentColor = colors.accentText,
+                                        onClick = {
+                                            daySlots = selectedDays.associateWith { dow -> buildDefaultSlot(dow) }
+                                        }
+                                    )
+                                }
+                                selectedDays.sorted().forEach { dow ->
+                                    val slot = daySlots[dow] ?: buildDefaultSlot(dow)
+                                    val fbStart = slot.fixedBreakStartMinute
+                                    val fbEnd = slot.fixedBreakEndMinute
+                                    val hasSlotFixedBreak = fbStart != null && fbEnd != null
+                                    AlbaMetricTile(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(AlbaIris.spacing.sm)
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                IrisText(
+                                                    text = "${dayLabels[dow] ?: dow}요일",
+                                                    style = IrisTheme.typography.headline,
+                                                    color = colors.content
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    AlbaStatusPill(
+                                                        text = slot.breakPayType.label,
+                                                        backgroundColor = colors.surfaceVariant,
+                                                        contentColor = colors.contentSecondary,
+                                                        onClick = {
+                                                            updateDaySlot(dow) { s ->
+                                                                s.copy(
+                                                                    breakPayType = if (s.breakPayType == BreakPayType.UNPAID) {
+                                                                        BreakPayType.PAID
+                                                                    } else {
+                                                                        BreakPayType.UNPAID
+                                                                    }
+                                                                )
+                                                            }
+                                                        }
+                                                    )
+                                                    AlbaStatusPill(
+                                                        text = if (fbStart != null && fbEnd != null) {
+                                                            "${PayrollCalculator.formatMinutes(fbStart)}~${PayrollCalculator.formatMinutes(fbEnd)}"
+                                                        } else {
+                                                            "고정휴게"
+                                                        },
+                                                        backgroundColor = if (hasSlotFixedBreak) semantic.infoSoft else colors.surfaceVariant,
+                                                        contentColor = if (hasSlotFixedBreak) colors.accentText else colors.contentSecondary,
+                                                        onClick = {
+                                                            updateDaySlot(dow) { s ->
+                                                                if (s.fixedBreakStartMinute != null && s.fixedBreakEndMinute != null) {
+                                                                    s.copy(
+                                                                        fixedBreakStartMinute = null,
+                                                                        fixedBreakEndMinute = null,
+                                                                        autoRecommendBreak = true
+                                                                    )
+                                                                } else {
+                                                                    s.copy(
+                                                                        fixedBreakStartMinute = defaultFixedBreakStart,
+                                                                        fixedBreakEndMinute = defaultFixedBreakEnd,
+                                                                        autoRecommendBreak = false,
+                                                                        breakMinutes = PayrollCalculator.rawDurationMinutes(
+                                                                            defaultFixedBreakStart,
+                                                                            defaultFixedBreakEnd
+                                                                        )
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                IrisSecondaryButton(
+                                                    text = PayrollCalculator.formatMinutes(slot.startMinute),
+                                                    onClick = { pickTimeMode = "day_${dow}_start" },
+                                                    modifier = Modifier.weight(1f),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                )
+                                                IrisSecondaryButton(
+                                                    text = PayrollCalculator.formatMinutes(slot.endMinute),
+                                                    onClick = { pickTimeMode = "day_${dow}_end" },
+                                                    modifier = Modifier.weight(1f),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                )
+                                            }
+                                            if (fbStart != null && fbEnd != null) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    IrisSecondaryButton(
+                                                        text = stringResource(R.string.reg_break_start, PayrollCalculator.formatMinutes(fbStart)),
+                                                        onClick = { pickTimeMode = "day_${dow}_break_start" },
+                                                        modifier = Modifier.weight(1f),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                                    )
+                                                    IrisSecondaryButton(
+                                                        text = stringResource(R.string.reg_break_end, PayrollCalculator.formatMinutes(fbEnd)),
+                                                        onClick = { pickTimeMode = "day_${dow}_break_end" },
+                                                        modifier = Modifier.weight(1f),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         IrisSecondaryButton(
                             text = "시작일 ${scheduleStartDate.ifBlank { "자동(최초 기록일 기준)" }}",
@@ -393,6 +693,30 @@ fun AddEditRegularJobScreen(
                                 )
                             }
                         }
+                        if (isEditing) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = AlbaIris.spacing.sm)) {
+                                    IrisText(
+                                        text = stringResource(R.string.reg_archive_title),
+                                        style = IrisTheme.typography.body,
+                                        color = colors.content
+                                    )
+                                    IrisText(
+                                        text = stringResource(R.string.reg_archive_desc),
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                }
+                                IrisSwitch(
+                                    checked = isArchived,
+                                    onCheckedChange = { isArchived = it }
+                                )
+                            }
+                        }
                         IrisTextField(
                             value = memo,
                             onValueChange = { memo = it },
@@ -407,13 +731,76 @@ fun AddEditRegularJobScreen(
         }
     }
 
+    val activePickMode = pickTimeMode
+    val activePickTitle = when {
+        activePickMode == "start" -> "출근 시각"
+        activePickMode == "end" -> "퇴근 시각"
+        activePickMode == "break_start" -> "고정 휴게 시작"
+        activePickMode == "break_end" -> "고정 휴게 종료"
+        activePickMode?.endsWith("_break_start") == true -> "요일 고정 휴게 시작"
+        activePickMode?.endsWith("_break_end") == true -> "요일 고정 휴게 종료"
+        activePickMode?.endsWith("_start") == true -> "요일 출근 시각"
+        activePickMode?.endsWith("_end") == true -> "요일 퇴근 시각"
+        else -> "시각 선택"
+    }
+    val activePickInitial = when {
+        activePickMode == "start" -> defaultStart
+        activePickMode == "end" -> defaultEnd
+        activePickMode == "break_start" -> defaultFixedBreakStart
+        activePickMode == "break_end" -> defaultFixedBreakEnd
+        activePickMode?.startsWith("day_") == true -> {
+            val dow = activePickMode.removePrefix("day_").substringBefore('_').toIntOrNull() ?: 1
+            val slot = daySlots[dow] ?: buildDefaultSlot(dow)
+            when {
+                activePickMode.endsWith("_break_start") -> slot.fixedBreakStartMinute ?: defaultFixedBreakStart
+                activePickMode.endsWith("_break_end") -> slot.fixedBreakEndMinute ?: defaultFixedBreakEnd
+                activePickMode.endsWith("_start") -> slot.startMinute
+                else -> slot.endMinute
+            }
+        }
+        else -> defaultStart
+    }
     AlbaTimePickerDialog(
-        visible = pickTimeMode != null,
-        title = if (pickTimeMode == "start") "출근 시각" else "퇴근 시각",
-        initialMinuteOfDay = if (pickTimeMode == "start") defaultStart else defaultEnd,
+        visible = activePickMode != null,
+        title = activePickTitle,
+        initialMinuteOfDay = activePickInitial,
         onDismiss = { pickTimeMode = null },
-        onConfirm = {
-            if (pickTimeMode == "start") defaultStart = it else defaultEnd = it
+        onConfirm = { pickedMinute ->
+            when {
+                activePickMode == "start" -> defaultStart = pickedMinute
+                activePickMode == "end" -> defaultEnd = pickedMinute
+                activePickMode == "break_start" -> defaultFixedBreakStart = pickedMinute
+                activePickMode == "break_end" -> defaultFixedBreakEnd = pickedMinute
+                activePickMode?.startsWith("day_") == true -> {
+                    val dow = activePickMode.removePrefix("day_").substringBefore('_').toIntOrNull()
+                    if (dow != null) {
+                        updateDaySlot(dow) { s ->
+                            when {
+                                activePickMode.endsWith("_break_start") -> {
+                                    val end = s.fixedBreakEndMinute ?: defaultFixedBreakEnd
+                                    s.copy(
+                                        fixedBreakStartMinute = pickedMinute,
+                                        fixedBreakEndMinute = end,
+                                        autoRecommendBreak = false,
+                                        breakMinutes = PayrollCalculator.rawDurationMinutes(pickedMinute, end)
+                                    )
+                                }
+                                activePickMode.endsWith("_break_end") -> {
+                                    val start = s.fixedBreakStartMinute ?: defaultFixedBreakStart
+                                    s.copy(
+                                        fixedBreakStartMinute = start,
+                                        fixedBreakEndMinute = pickedMinute,
+                                        autoRecommendBreak = false,
+                                        breakMinutes = PayrollCalculator.rawDurationMinutes(start, pickedMinute)
+                                    )
+                                }
+                                activePickMode.endsWith("_start") -> s.copy(startMinute = pickedMinute)
+                                else -> s.copy(endMinute = pickedMinute)
+                            }
+                        }
+                    }
+                }
+            }
             pickTimeMode = null
         }
     )

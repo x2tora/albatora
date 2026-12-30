@@ -30,6 +30,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.R
+import com.albatora.app.data.AlbaToraStateHolder
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.model.BreakPayType
@@ -370,11 +371,33 @@ fun MainScaffoldScreen(
                                                         }
                                                     ),
                                                     ToolbarAction(
+                                                        label = stringResource(R.string.action_mark_unpaid),
+                                                        icon = AlbaIcons.AlertTriangle,
+                                                        tint = AlbaTheme.semantic.warning,
+                                                        onClick = {
+                                                            viewModel.markRecordsPaymentStatusBatch(selectedIds, PaymentStatus.UNPAID)
+                                                            notify(context.getString(R.string.toast_batch_unpaid, selectedIds.size))
+                                                            selectionMode = false
+                                                            selectedIds = emptySet()
+                                                        }
+                                                    ),
+                                                    ToolbarAction(
                                                         label = stringResource(R.string.action_pin),
                                                         icon = AlbaIcons.Pin,
                                                         onClick = {
                                                             viewModel.batchSetRecordsPinned(selectedIds, true)
                                                             notify(context.getString(R.string.toast_batch_pinned, selectedIds.size))
+                                                            selectionMode = false
+                                                            selectedIds = emptySet()
+                                                        }
+                                                    ),
+                                                    ToolbarAction(
+                                                        label = stringResource(R.string.action_unpin),
+                                                        icon = AlbaIcons.Pin,
+                                                        tint = IrisTheme.colors.contentSecondary,
+                                                        onClick = {
+                                                            viewModel.batchSetRecordsPinned(selectedIds, false)
+                                                            notify(context.getString(R.string.toast_batch_unpinned, selectedIds.size))
                                                             selectionMode = false
                                                             selectedIds = emptySet()
                                                         }
@@ -452,7 +475,11 @@ fun MainScaffoldScreen(
                                             onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
                                             onToggleBreak = viewModel::toggleBreak,
                                             onClockOut = viewModel::clockOut,
+                                            onRestoreScheduledShift = viewModel::restoreScheduledShift,
+                                            onUnarchiveJob = { job -> viewModel.upsertJob(job.copy(isArchived = false)) },
                                             onStartStopwatch = { title, iconKey, kind, payType, unit, jobId, color, planned, breakMin, breakType ->
+                                                val job = jobId?.let { id -> state.jobs.find { it.id == id } }
+                                                val jobDefaults = job?.let { AlbaToraStateHolder.resolveJobStopwatchDefaults(it, today) }
                                                 viewModel.startStopwatch(
                                                     title = title,
                                                     emoji = iconKey,
@@ -461,9 +488,15 @@ fun MainScaffoldScreen(
                                                     unitAmount = unit,
                                                     jobId = jobId,
                                                     colorHex = color,
-                                                    plannedDurationMinutes = planned,
-                                                    unpaidBreakMinutes = breakMin,
-                                                    breakPayType = breakType
+                                                    plannedDurationMinutes = planned ?: jobDefaults?.plannedDurationMinutes,
+                                                    unpaidBreakMinutes = jobDefaults?.unpaidBreakMinutes ?: breakMin,
+                                                    breakPayType = jobDefaults?.breakPayType ?: breakType,
+                                                    fixedBreakStartMinute = jobDefaults?.fixedBreakStartMinute,
+                                                    fixedBreakEndMinute = jobDefaults?.fixedBreakEndMinute,
+                                                    allowance = job?.allowance ?: com.albatora.app.model.AllowanceSettings(),
+                                                    taxMode = job?.taxMode ?: com.albatora.app.model.TaxMode.NONE,
+                                                    customTaxRatePercent = job?.customTaxRatePercent ?: 0.0,
+                                                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true
                                                 )
                                             },
                                             onSelectTangibleItem = viewModel::selectTangibleItem,
@@ -702,6 +735,8 @@ fun MainScaffoldScreen(
             onDismiss = { showQuickRegisterSheet = false },
             onSaveRecord = { rec -> viewModel.upsertRecord(rec) },
             onStartLiveStopwatch = { title, iconKey, kind, payType, unit, jobId, color ->
+                val job = jobId?.let { id -> state.jobs.find { it.id == id } }
+                val jobDefaults = job?.let { AlbaToraStateHolder.resolveJobStopwatchDefaults(it, today) }
                 viewModel.startStopwatch(
                     title = title,
                     emoji = iconKey,
@@ -710,9 +745,15 @@ fun MainScaffoldScreen(
                     unitAmount = unit,
                     jobId = jobId,
                     colorHex = color,
-                    plannedDurationMinutes = null,
-                    unpaidBreakMinutes = 0,
-                    breakPayType = BreakPayType.PAID
+                    plannedDurationMinutes = jobDefaults?.plannedDurationMinutes,
+                    unpaidBreakMinutes = jobDefaults?.unpaidBreakMinutes ?: 0,
+                    breakPayType = jobDefaults?.breakPayType ?: BreakPayType.PAID,
+                    fixedBreakStartMinute = jobDefaults?.fixedBreakStartMinute,
+                    fixedBreakEndMinute = jobDefaults?.fixedBreakEndMinute,
+                    allowance = job?.allowance ?: com.albatora.app.model.AllowanceSettings(),
+                    taxMode = job?.taxMode ?: com.albatora.app.model.TaxMode.NONE,
+                    customTaxRatePercent = job?.customTaxRatePercent ?: 0.0,
+                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true
                 )
                 selectedTab = 0
                 notify(context.getString(R.string.toast_shift_started, title))

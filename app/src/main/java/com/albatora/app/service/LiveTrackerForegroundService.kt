@@ -23,6 +23,9 @@ class LiveTrackerForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickerJob: Job? = null
+    private var cachedChronoKey: String? = null
+    private var cachedChronoPaused: Boolean = false
+    private var cachedChronoBaseMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -75,8 +78,26 @@ class LiveTrackerForegroundService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        val nowMs = System.currentTimeMillis()
         val st = AlbaToraStateHolder.getInstance(applicationContext).loadStateSync()
-        val snapshot = PayrollCalculator.evaluateLiveDashboard(st, System.currentTimeMillis())
+        val snapshot = PayrollCalculator.evaluateLiveDashboard(st, nowMs)
+        val firstShift = snapshot.activeShifts.firstOrNull()
+        val isPaused = snapshot.activeShifts.isNotEmpty() && snapshot.activeShifts.all { it.isPaused }
+        val rawBase = (((nowMs - (firstShift?.elapsedWorkMillis ?: 0L)) / 1000L) * 1000L)
+        val shiftKey = firstShift?.runtimeKey
+        val stableChronoBase = if (
+            shiftKey != null &&
+            shiftKey == cachedChronoKey &&
+            isPaused == cachedChronoPaused &&
+            kotlin.math.abs(rawBase - cachedChronoBaseMs) < 2_000L
+        ) {
+            cachedChronoBaseMs
+        } else {
+            cachedChronoKey = shiftKey
+            cachedChronoPaused = isPaused
+            cachedChronoBaseMs = rawBase
+            rawBase
+        }
 
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -111,7 +132,9 @@ class LiveTrackerForegroundService : Service() {
             snapshot = snapshot,
             openAppIntent = openAppIntent,
             breakIntent = breakIntent,
-            clockOutIntent = clockOutIntent
+            clockOutIntent = clockOutIntent,
+            nowEpochMillis = nowMs,
+            chronometerBaseOverride = stableChronoBase
         )
     }
 

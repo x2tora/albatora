@@ -266,4 +266,72 @@
     <string name="tile_status_paused">On break · Tap to resume</string>
     <string name="tile_status_clock_in">Tap to clock in</string>
     <string name="tile_status_no_job">No workplace</string>
+
+    <!-- Phase 4: Calendar TalkBack -->
+    <string name="calendar_day_selected">Selected</string>
+    <string name="calendar_day_today">Today</string>
+    <string name="calendar_day_no_shifts">No shifts</string>
+    <string name="calendar_day_shift_count">%1$d shift(s)</string>
+    <string name="calendar_day_virtual_count">%1$d scheduled</string>
+    <string name="calendar_day_unpaid_flag">includes unpaid</string>
+
+    <!-- Phase 4: Regular Job Per-Day & Fixed Break Editor -->
+    <string name="reg_per_day_toggle">Custom hours &amp; break per day</string>
+    <string name="reg_per_day_desc">Set start, end, and break separately for each weekday</string>
+    <string name="reg_fixed_break_title">Fixed break window</string>
+    <string name="reg_fixed_break_desc">Automatically pauses live pay during this window</string>
+    <string name="reg_break_start">Break start %1$s</string>
+    <string name="reg_break_end">Break end %1$s</string>
+    <string name="reg_break_auto">Auto break</string>
+    <string name="reg_break_manual_label">Break (min)</string>
+    <string name="reg_archive_title">Archive workplace</string>
+    <string name="reg_archive_desc">Hides from active pickers and schedules while keeping history</string>
+    <string name="reg_apply_all_times">Apply to all</string>
+
+    <!-- Phase 4: Work Detail -->
+    <string name="work_detail_memo_title">Memo</string>
+
+    <!-- Phase 4: Records & Batch Actions -->
+    <string name="action_unpin">Unpin</string>
+    <string name="action_mark_unpaid">Mark Unpaid</string>
+    <string name="toast_batch_unpaid">Marked %1$d record(s) as unpaid</string>
+    <string name="toast_batch_unpinned">Unpinned %1$d record(s)</string>
+    <string name="records_archived_jobs_toggle">Archived (%1$d)</string>
+
+    <!-- Phase 4: Widget Studio -->
+    <string name="ws_preview_title">Widget Preview</string>
+    <string name="ws_preview_standby">AlbaTora · Standby</string>
+    <string name="ws_preview_sub_job">Ready to clock in: %1$s</string>
+    <string name="ws_preview_sub_default">Est. monthly total · Ready to start</string>
+    <string name="ws_preview_btn_calendar">Calendar</string>
+    <string name="ws_preview_btn_start">Clock In</string>
+    <string name="ws_preview_btn_start_job">Start %1$s</string>
+    <string name="ws_preview_unpaid_badge">1 unpaid · 130,000원</string>
+    <string name="ws_quick_job_header">Default Quick-Start Job</string>
+    <string name="ws_quick_job_auto">Auto (First Job)</string>
+    <string name="ws_accent_header">Accent Color</string>
+    <string name="ws_use_app_accent_title">Use App Accent Color</string>
+    <string name="ws_use_app_accent_desc">AlbaTora default violet (#6038FF)</string>
+    <string name="ws_custom_color_pick">Pick Custom Color</string>
+    <string name="ws_custom_color_label">Selected: %1$s</string>
+
+    <!-- Phase 4: Pre-Shift Reminder Minutes -->
+    <string name="settings_pre_shift_minutes_format">%1$d min</string>
+
+    <!-- Phase 4: Home Recoverable Shift & Archived Jobs -->
+    <string name="home_recoverable_title">Accidentally clocked out?</string>
+    <string name="home_recoverable_action">Restore</string>
+    <string name="home_recoverable_toast">Restored shift: %1$s</string>
+    <string name="home_archived_jobs_title">Archived Workplaces (%1$d)</string>
+    <string name="home_archived_jobs_expand">Show</string>
+    <string name="home_archived_jobs_collapse">Hide</string>
+    <string name="home_archived_job_restore">Restore</string>
+    <string name="home_archived_job_restored_toast">Restored workplace: %1$s</string>
+
+    <!-- Phase 4: Analytics -->
+    <string name="analytics_empty_title">No work records to analyze</string>
+    <string name="analytics_empty_desc">Add work records to see monthly trends and workplace breakdown.</string>
+    <string name="analytics_empty_action">Go Back</string>
+    <string name="analytics_freelance_gross_title">YTD 3.3% Freelance Gross</string>
+    <string name="analytics_freelance_gross_desc">Cumulative 3.3% business income for annual tax filing</string>
 </resources>

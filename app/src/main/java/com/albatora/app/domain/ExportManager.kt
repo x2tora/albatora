@@ -1,5 +1,6 @@
 package com.albatora.app.domain
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,9 +21,39 @@ import java.io.FileOutputStream
 
 object ExportManager {
 
+    private const val BRAND_ACCENT_HEX = "#6038FF"
+    private const val BRAND_SUBTITLE_HEX = "#EDE9FE"
+    private const val MAX_PNG_HEIGHT = 4096
+    private const val MAX_PDF_PAGES = 50
+    private const val MAX_QR_SIZE_PX = 1024
+    private const val EXPORT_RETENTION_MS = 24L * 60L * 60L * 1000L
+    private const val MAX_CACHED_EXPORT_FILES = 10
+    private val CSV_FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@', '\t', '\r')
+
+    fun cleanupOldExports(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis(),
+        maxAgeMillis: Long = EXPORT_RETENTION_MS,
+        keepLatest: Int = MAX_CACHED_EXPORT_FILES
+    ) {
+        runCatching {
+            val exportDir = File(context.cacheDir, "exports")
+            if (!exportDir.exists()) return@runCatching
+            val files = exportDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
+                ?: return@runCatching
+            val cutoff = nowMillis - maxAgeMillis
+            files.forEachIndexed { index, file ->
+                if (file.lastModified() < cutoff || index >= keepLatest.coerceAtLeast(1)) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     fun buildCsvContent(
         items: List<ResolvedRecordItem>,
-        includeBom: Boolean = true
+        includeBom: Boolean = true,
+        weeklyHolidaySummary: List<WeeklyHolidaySummary> = emptyList()
     ): String {
         val sb = StringBuilder()
         if (includeBom) sb.append('\uFEFF')
@@ -51,13 +82,95 @@ object ExportManager {
             ).joinToString(",") { escapeCsvCell(it) }
             sb.appendLine(row)
         }
+        val payableWeeklies = weeklyHolidaySummary.filter { it.weeklyHolidayPay > 0L }
+        for (wh in payableWeeklies) {
+            val row = listOf(
+                PayrollCalculator.formatDate(wh.weekEndDate),
+                "주휴수당 (${wh.weekStartDate}~${wh.weekEndDate})",
+                "주휴수당",
+                "",
+                "",
+                wh.paidRegularMinutes.toString(),
+                "0",
+                wh.weeklyHolidayPay.toString(),
+                "0",
+                "0",
+                "0",
+                "0",
+                "0",
+                wh.weeklyHolidayPay.toString(),
+                "정산포함",
+                "",
+                ""
+            ).joinToString(",") { escapeCsvCell(it) }
+            sb.appendLine(row)
+        }
         return sb.toString()
     }
 
+    fun buildPayslipHtml(
+        title: String,
+        summary: SettlementSummary
+    ): String {
+        val esc = ::escapeHtml
+        val totalHours = summary.totalWorkMinutes / 60
+        val remMins = summary.totalWorkMinutes % 60
+        return buildString {
+            appendLine("<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">")
+            appendLine("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+            appendLine("<title>${esc(title)}</title>")
+            appendLine("<style>")
+            appendLine("body{font-family:sans-serif;background:#F4F3FA;color:#1A1A1A;padding:24px;margin:0}")
+            appendLine(".card{max-width:720px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;border:1px solid #E5E7EB}")
+            appendLine(".accent{color:$BRAND_ACCENT_HEX}.bar{height:4px;background:$BRAND_ACCENT_HEX;border-radius:4px;margin:12px 0 20px}")
+            appendLine("table{width:100%;border-collapse:collapse;margin-top:12px}th,td{padding:8px 6px;border-bottom:1px solid #ECEAF6;text-align:left;font-size:13px}")
+            appendLine(".num{text-align:right;font-variant-numeric:tabular-nums}.neg{color:#DB382C}.pos{color:#16A34A}.total{font-weight:700;font-size:16px}")
+            appendLine("</style></head><body><div class=\"card\">")
+            appendLine("<h1 style=\"margin:0\">알바토라 급여 명세서</h1>")
+            appendLine("<p style=\"margin:6px 0 0;color:#635F75\">${esc(title)} · ${esc(summary.periodStart.toString())} ~ ${esc(summary.periodEnd.toString())}</p>")
+            appendLine("<div class=\"bar\"></div>")
+            appendLine("<table><tbody>")
+            appendLine("<tr><td>총 근무</td><td class=\"num\">${summary.shiftCount}건 (${totalHours}시간 ${remMins}분)</td></tr>")
+            appendLine("<tr><td>기본 급여</td><td class=\"num\">${esc(PayrollCalculator.formatWon(summary.totalBasePay))}</td></tr>")
+            if (summary.totalAllowancePay > 0L) {
+                appendLine("<tr><td>가산 수당</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalAllowancePay))}</td></tr>")
+            }
+            if (summary.totalWeeklyHolidayPay > 0L) {
+                appendLine("<tr><td>주휴수당</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalWeeklyHolidayPay))}</td></tr>")
+            }
+            if (summary.totalSiteBonus > 0L) {
+                appendLine("<tr><td>현장 지원금/보너스</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalSiteBonus))}</td></tr>")
+            }
+            if (summary.totalTaxAmount > 0L) {
+                appendLine("<tr><td>세금 공제</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalTaxAmount))}</td></tr>")
+            }
+            if (summary.totalAgencyFee > 0L) {
+                appendLine("<tr><td>플랫폼/인력 수수료</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalAgencyFee))}</td></tr>")
+            }
+            if (summary.totalExpenses > 0L) {
+                appendLine("<tr><td>교통비/식비</td><td class=\"num\">-${esc(PayrollCalculator.formatWon(summary.totalExpenses))}</td></tr>")
+            }
+            if (summary.totalExtraDeduction > 0L) {
+                appendLine("<tr><td>추가 공제</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalExtraDeduction))}</td></tr>")
+            }
+            appendLine("<tr class=\"total\"><td class=\"accent\">최종 실수령액</td><td class=\"num accent\">${esc(PayrollCalculator.formatWon(summary.totalNetPay))}</td></tr>")
+            appendLine("</tbody></table>")
+            appendLine("</div></body></html>")
+        }
+    }
+
+    private fun escapeHtml(raw: String): String = raw
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
     fun escapeCsvCell(raw: String): String {
-        val needsQuote = raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')
-        if (!needsQuote) return raw
-        return "\"${raw.replace("\"", "\"\"")}\""
+        val safe = if (raw.isNotEmpty() && raw[0] in CSV_FORMULA_PREFIXES) "'$raw" else raw
+        val needsQuote = safe.contains(',') || safe.contains('"') || safe.contains('\n') || safe.contains('\r')
+        if (!needsQuote) return safe
+        return "\"${safe.replace("\"", "\"\"")}\""
     }
 
     fun buildWorkSharePayload(item: ResolvedRecordItem): String {
@@ -76,12 +189,13 @@ object ExportManager {
     }
 
     fun generateQrBitMatrixGrid(payload: String, sizePx: Int = 512): Pair<Int, IntArray> {
+        val safeSize = sizePx.coerceIn(128, MAX_QR_SIZE_PX)
         val writer = QRCodeWriter()
         val hints = mapOf(
             EncodeHintType.CHARACTER_SET to "UTF-8",
             EncodeHintType.MARGIN to 1
         )
-        val matrix = writer.encode(payload, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+        val matrix = writer.encode(payload, BarcodeFormat.QR_CODE, safeSize, safeSize, hints)
         val w = matrix.width
         val h = matrix.height
         val pixels = IntArray(w * h)
@@ -132,10 +246,14 @@ object ExportManager {
         canvas.drawText("AlbaTora", width / 2f, 956f, subPaint)
         qrBmp.recycle()
 
+        cleanupOldExports(context)
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(exportDir, "qr_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
-        bmp.recycle()
+        try {
+            FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+        } finally {
+            bmp.recycle()
+        }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
@@ -163,7 +281,7 @@ object ExportManager {
         canvas.drawRoundRect(cardRect, 44f, 44f, borderPaint)
 
         // Top brand bar
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2563EB") }
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(BRAND_ACCENT_HEX) }
         canvas.drawRoundRect(RectF(56f, 56f, (width - 56).toFloat(), 236f), 44f, 44f, brandPaint)
         canvas.drawRect(56f, 180f, (width - 56).toFloat(), 236f, brandPaint)
 
@@ -173,7 +291,7 @@ object ExportManager {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val whiteSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#DBEAFE")
+            color = Color.parseColor(BRAND_SUBTITLE_HEX)
             textSize = 28f
         }
         canvas.drawText(rec.title, 108f, 140f, whiteBold)
@@ -243,10 +361,14 @@ object ExportManager {
         }
         canvas.drawText("AlbaTora", width / 2f, (height - 96).toFloat(), footerPaint)
 
+        cleanupOldExports(context)
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(exportDir, "work_card_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-        bitmap.recycle()
+        try {
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+        } finally {
+            bitmap.recycle()
+        }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
@@ -255,55 +377,66 @@ object ExportManager {
         title: String,
         summary: SettlementSummary
     ): Result<Uri> = runCatching {
-        val lines = PayrollCalculator.buildPayslipText(title, summary).lines()
+        val allLines = PayrollCalculator.buildPayslipText(title, summary).lines()
         val width = 1080
         val lineHeight = 52
         val headerHeight = 190
         val footerHeight = 96
-        val height = (headerHeight + (lines.size * lineHeight) + footerHeight).coerceAtLeast(680)
+        val maxBodyLines = ((MAX_PNG_HEIGHT - headerHeight - footerHeight) / lineHeight).coerceAtLeast(1)
+        val lines = if (allLines.size > maxBodyLines) {
+            allLines.take(maxBodyLines - 1) + "... 외 ${allLines.size - (maxBodyLines - 1)}줄 생략 (PDF/CSV에서 전체 확인)"
+        } else {
+            allLines
+        }
+        val height = (headerHeight + (lines.size * lineHeight) + footerHeight)
+            .coerceIn(680, MAX_PNG_HEIGHT)
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.parseColor("#F2F4F6"))
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        canvas.drawRoundRect(RectF(40f, 40f, (width - 40).toFloat(), (height - 40).toFloat()), 36f, 36f, cardPaint)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.parseColor("#F2F4F6"))
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(RectF(40f, 40f, (width - 40).toFloat(), (height - 40).toFloat()), 36f, 36f, cardPaint)
 
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#111827")
-            textSize = 42f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#6B7280")
-            textSize = 26f
-        }
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#2563EB")
-            strokeWidth = 5f
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1F2937")
-            textSize = 28f
-            typeface = Typeface.MONOSPACE
-        }
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 42f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#6B7280")
+                textSize = 26f
+            }
+            val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(BRAND_ACCENT_HEX)
+                strokeWidth = 5f
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#1F2937")
+                textSize = 28f
+                typeface = Typeface.MONOSPACE
+            }
 
-        canvas.drawText("알바토라 급여 명세서", 84f, 110f, headerPaint)
-        canvas.drawText("${summary.periodStart} ~ ${summary.periodEnd}", 84f, 152f, subPaint)
-        canvas.drawLine(84f, 174f, (width - 84).toFloat(), 174f, accentPaint)
+            canvas.drawText("알바토라 급여 명세서", 84f, 110f, headerPaint)
+            canvas.drawText("${summary.periodStart} ~ ${summary.periodEnd}", 84f, 152f, subPaint)
+            canvas.drawLine(84f, 174f, (width - 84).toFloat(), 174f, accentPaint)
 
-        var y = headerHeight + 48f
-        for (line in lines) {
-            canvas.drawText(line, 84f, y, bodyPaint)
-            y += lineHeight
-        }
+            var y = headerHeight + 48f
+            for (line in lines) {
+                canvas.drawText(line, 84f, y, bodyPaint)
+                y += lineHeight
+            }
 
-        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(exportDir, "payslip_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            cleanupOldExports(context)
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, "payslip_${System.currentTimeMillis()}.png")
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } finally {
+            bitmap.recycle()
         }
-        bitmap.recycle()
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
     fun renderPayslipPdfUri(
@@ -315,46 +448,58 @@ object ExportManager {
         val pageWidth = 595
         val pageHeight = 842
         val pdf = PdfDocument()
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            textSize = 18f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.DKGRAY
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-        }
-
-        var pageNumber = 1
-        var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-        var page = pdf.startPage(pageInfo)
-        var canvas = page.canvas
-        canvas.drawText("알바토라 급여 명세서 - $title", 40f, 52f, titlePaint)
-        var y = 84f
-
-        for (line in lines) {
-            if (y > pageHeight - 48f) {
-                pdf.finishPage(page)
-                pageNumber++
-                pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-                page = pdf.startPage(pageInfo)
-                canvas = page.canvas
-                y = 48f
+        try {
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(BRAND_ACCENT_HEX)
+                textSize = 18f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
-            canvas.drawText(line, 40f, y, bodyPaint)
-            y += 18f
-        }
-        pdf.finishPage(page)
+            val accentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(BRAND_ACCENT_HEX)
+                strokeWidth = 2f
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.DKGRAY
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+            }
 
-        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(exportDir, "payslip_${System.currentTimeMillis()}.pdf")
-        FileOutputStream(file).use { out ->
-            pdf.writeTo(out)
+            var pageNumber = 1
+            var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+            var page = pdf.startPage(pageInfo)
+            var canvas = page.canvas
+            canvas.drawText("알바토라 급여 명세서 - $title", 40f, 52f, titlePaint)
+            canvas.drawLine(40f, 62f, (pageWidth - 40).toFloat(), 62f, accentLinePaint)
+            var y = 84f
+
+            for (i in lines.indices) {
+                if (y > pageHeight - 48f) {
+                    if (pageNumber >= MAX_PDF_PAGES) {
+                        canvas.drawText("... 외 ${lines.size - i}줄 생략 (CSV로 전체 확인)", 40f, y, bodyPaint)
+                        break
+                    }
+                    pdf.finishPage(page)
+                    pageNumber++
+                    pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                    page = pdf.startPage(pageInfo)
+                    canvas = page.canvas
+                    y = 48f
+                }
+                canvas.drawText(lines[i], 40f, y, bodyPaint)
+                y += 18f
+            }
+            pdf.finishPage(page)
+
+            cleanupOldExports(context)
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, "payslip_${System.currentTimeMillis()}.pdf")
+            FileOutputStream(file).use { out ->
+                pdf.writeTo(out)
+            }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } finally {
+            pdf.close()
         }
-        pdf.close()
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
     fun shareUri(
@@ -366,8 +511,12 @@ object ExportManager {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, chooserTitle, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+        val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
     }
 }

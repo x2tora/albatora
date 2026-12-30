@@ -21,6 +21,7 @@ import com.albatora.app.R
 import com.albatora.app.domain.LiveShiftSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.RecoverableShiftCandidate
 import com.albatora.app.domain.SettlementSummary
 import com.albatora.app.model.Job
 import com.albatora.app.model.ShortTermTemplate
@@ -423,6 +424,64 @@ internal fun MonthlyOverviewHeroCard(
                     contentColor = colors.contentSecondary,
                     onClick = onOpenTangibleManager
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RecoverableShiftBannerCard(
+    candidates: List<RecoverableShiftCandidate>,
+    onRestore: (RecoverableShiftCandidate) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = IrisTheme.colors
+    val semantic = AlbaTheme.semantic
+    AlbaSurfaceCard(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = semantic.warningSoft,
+        borderColor = semantic.warning.copy(alpha = 0.28f),
+        contentPadding = PaddingValues(AlbaIris.spacing.md)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IrisIcon(AlbaIcons.AlertTriangle, null, tint = semantic.onWarningSoft, size = 18.dp)
+                IrisText(
+                    text = stringResource(R.string.home_recoverable_title),
+                    style = IrisTheme.typography.headline,
+                    color = semantic.onWarningSoft
+                )
+            }
+            candidates.forEach { candidate ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = AlbaIris.spacing.sm)) {
+                        IrisText(
+                            text = candidate.title,
+                            style = IrisTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IrisText(
+                            text = candidate.dateIso,
+                            style = IrisTheme.typography.caption.tnum(),
+                            color = colors.contentSecondary
+                        )
+                    }
+                    AlbaStatusPill(
+                        text = stringResource(R.string.home_recoverable_action),
+                        backgroundColor = semantic.warning,
+                        contentColor = colors.onAccent,
+                        onClick = { onRestore(candidate) }
+                    )
+                }
             }
         }
     }

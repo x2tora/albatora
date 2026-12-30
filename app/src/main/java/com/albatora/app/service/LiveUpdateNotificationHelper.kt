@@ -41,6 +41,31 @@ object LiveUpdateNotificationHelper {
         }
     }
 
+    /**
+     * Guarantees promoted Live Update status chip text stays strictly <= 7 chars without chopping digits awkwardly.
+     */
+    fun formatPromotedChipText(earnedWon: Double, isPaused: Boolean): String {
+        val raw = formatChipText(earnedWon, isPaused)
+        if (raw.length <= MAX_CHIP_LENGTH) return raw
+        val won = earnedWon.roundToInt().coerceAtLeast(0)
+        val compact = if (isPaused) {
+            when {
+                won >= 10_000_000 -> "휴게${won / 10_000}만"
+                won >= 10_000 -> String.format(Locale.US, "휴게%.1f만", won / 10_000.0)
+                else -> "휴게${won}"
+            }
+        } else {
+            when {
+                won >= 100_000_000 -> "${won / 10_000_000}천만"
+                won >= 1_000_000 -> "${won / 10_000}만원"
+                else -> String.format(Locale.US, "%.1f만", won / 10_000.0)
+            }
+        }
+        return compact.take(MAX_CHIP_LENGTH)
+    }
+
+    private const val MAX_CHIP_LENGTH = 7
+
     fun canPostPromoted(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 36) return false
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -62,7 +87,9 @@ object LiveUpdateNotificationHelper {
         snapshot: LiveDashboardSnapshot,
         openAppIntent: PendingIntent,
         breakIntent: PendingIntent,
-        clockOutIntent: PendingIntent
+        clockOutIntent: PendingIntent,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        chronometerBaseOverride: Long? = null
     ): Notification {
         val firstShift = snapshot.activeShifts.firstOrNull()
         val isPaused = snapshot.activeShifts.isNotEmpty() && snapshot.activeShifts.all { it.isPaused }
@@ -93,7 +120,9 @@ object LiveUpdateNotificationHelper {
                 breakLabel = breakLabel,
                 openAppIntent = openAppIntent,
                 breakIntent = breakIntent,
-                clockOutIntent = clockOutIntent
+                clockOutIntent = clockOutIntent,
+                nowEpochMillis = nowEpochMillis,
+                chronometerBaseOverride = chronometerBaseOverride
             )
         } else {
             buildLegacyNotification(
@@ -120,12 +149,14 @@ object LiveUpdateNotificationHelper {
         breakLabel: String,
         openAppIntent: PendingIntent,
         breakIntent: PendingIntent,
-        clockOutIntent: PendingIntent
+        clockOutIntent: PendingIntent,
+        nowEpochMillis: Long,
+        chronometerBaseOverride: Long?
     ): Notification {
         val firstShift = snapshot.activeShifts.firstOrNull()
-        val accentColorInt = (firstShift?.colorHex ?: 0xFF3482FFL).toInt()
+        val accentColorInt = (firstShift?.colorHex ?: 0xFF6038FFL).toInt()
         val elapsedMillis = firstShift?.elapsedWorkMillis ?: 0L
-        val chronometerBase = System.currentTimeMillis() - elapsedMillis
+        val chronometerBase = chronometerBaseOverride ?: (((nowEpochMillis - elapsedMillis) / 1000L) * 1000L)
 
         val progressStyle = Notification.ProgressStyle().apply {
             val fraction = firstShift?.progressFraction
@@ -162,9 +193,11 @@ object LiveUpdateNotificationHelper {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(!isPaused)
+            .setShowWhen(!isPaused)
+            .setChronometerCountDown(false)
             .setWhen(chronometerBase)
             .setRequestPromotedOngoing(true)
-            .setShortCriticalText(formatChipText(snapshot.totalEarnedWon, isPaused))
+            .setShortCriticalText(formatPromotedChipText(snapshot.totalEarnedWon, isPaused))
             .setStyle(progressStyle)
             .addAction(breakAction)
             .addAction(clockOutAction)

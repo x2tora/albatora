@@ -31,10 +31,10 @@
 - [x] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 3 로컬 커밋
 
 ### Phase 4 — 앱별 핵심 신기능 & UX 확장
-- [ ] 알바토라: 캘린더 `HorizontalPager`, 고정 알바 요일별/고정휴게 편집, `WorkDetail`/`Records`, `WidgetStudio`, 리마인더/라이브 알림, 숨은 기능 개방, `ExportManager` 마감
-- [ ] 오토 클리커: 고급 시나리오 UI, 오버레이 확장 & 터치 녹화 궤적, `RunHistory` 캘린더/6개월 차트 필터, 홈 위젯 2종, 3단계 온보딩, `TouchTest`/`Guide` 고도화
-- [ ] 토라박스: 상세 택배사/송장 편집, `BarcodeScanner` 고도화, Glance 위젯 강제 테마/AMOLED/오류 표시/Intent 충돌 방지, 라이브/완료 알림 중복 제거, PCCC 검증/대기 알림/Toast 여백/`README.md`
-- [ ] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 4 로컬 커밋
+- [x] 알바토라: 캘린더 `HorizontalPager`, 고정 알바 요일별/고정휴게 편집, `WorkDetail`/`Records`, `WidgetStudio`, 리마인더/라이브 알림, 숨은 기능 개방, `ExportManager` 마감
+- [x] 오토 클리커: 고급 시나리오 UI, 오버레이 확장 & 터치 녹화 궤적, `RunHistory` 캘린더/6개월 차트 필터, 홈 위젯 2종, 3단계 온보딩, `TouchTest`/`Guide` 고도화
+- [x] 토라박스: 상세 택배사/송장 편집, `BarcodeScanner` 고도화, Glance 위젯 강제 테마/AMOLED/오류 표시/Intent 충돌 방지, 라이브/완료 알림 중복 제거, PCCC 검증/대기 알림/Toast 여백/`README.md`
+- [x] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 4 로컬 커밋
 
 ### Phase 5 — 풀 테스트 게이트 · Baseline Profile · APK 빌드 · Google Drive 전달
 - [ ] 도메인/SQLite/엔진/어댑터/SAF 병합 단위 테스트 확충

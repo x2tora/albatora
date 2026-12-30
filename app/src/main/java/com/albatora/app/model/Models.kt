@@ -32,7 +32,7 @@ data class WidgetConfig(
     val themeStyle: WidgetThemeStyle = WidgetThemeStyle.AUTO,
     val opacity: WidgetOpacity = WidgetOpacity.HIGH,
     val useAppAccent: Boolean = true,
-    val customAccentHex: Long = 0xFF3482FF,
+    val customAccentHex: Long = 0xFF6038FF,
     val showTangibleConversion: Boolean = true,
     val showQuickActions: Boolean = true,
     val weeklyHidePastDays: Boolean = true,

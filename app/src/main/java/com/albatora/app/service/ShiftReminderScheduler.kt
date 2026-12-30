@@ -217,7 +217,9 @@ object ShiftReminderScheduler {
             }
         }
 
-        return result.sortedBy { it.triggerAtMillis }
+        return result
+            .distinctBy { Triple(it.kind, it.jobId, it.triggerAtMillis) }
+            .sortedBy { it.triggerAtMillis }
     }
 
     private const val BASE_REQUEST_CODE = 7100

@@ -12,14 +12,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.domain.CalendarDayScheduleItem
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.PaymentStatus
@@ -39,6 +48,8 @@ import dev.irisui.core.IrisTheme
 import dev.irisui.effects.IrisHaptic
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
@@ -46,9 +57,13 @@ internal fun CalendarMonthGridCard(
     visibleMonth: YearMonth,
     today: LocalDate,
     selectedDate: LocalDate,
-    gridDates: List<LocalDate?>,
-    monthDayItems: Map<LocalDate, List<CalendarDayScheduleItem>>,
+    pagerState: PagerState,
+    baseMonth: YearMonth,
+    basePageIndex: Int,
     monthTotalNet: Long,
+    activeShiftCount: Int,
+    monthDayItemsCacheKey: Any,
+    monthDayItemsProvider: (YearMonth) -> Map<LocalDate, List<CalendarDayScheduleItem>>,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onOpenMonthJump: () -> Unit,
@@ -56,9 +71,6 @@ internal fun CalendarMonthGridCard(
     onSelectDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeShiftCount = monthDayItems.values.sumOf { dayItems ->
-        dayItems.count { it.status != ShiftStatus.ABSENT }
-    }
     AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(AlbaIris.spacing.md)
@@ -77,26 +89,40 @@ internal fun CalendarMonthGridCard(
 
             CalendarWeekdayRow()
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                gridDates.chunked(7).forEach { week ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        for (i in 0 until 7) {
-                            val cellDate = week.getOrNull(i)
-                            if (cellDate == null) {
-                                Box(modifier = Modifier.weight(1f).height(52.dp))
-                            } else {
-                                CalendarDayCell(
-                                    cellDate = cellDate,
-                                    dayOfWeekColumn = i,
-                                    isSelected = cellDate == selectedDate,
-                                    isToday = cellDate == today,
-                                    items = monthDayItems[cellDate].orEmpty().filter { it.status != ShiftStatus.ABSENT },
-                                    onClick = { onSelectDate(cellDate) },
-                                    modifier = Modifier.weight(1f)
-                                )
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(332.dp)
+            ) { page ->
+                val pageMonth = baseMonth.plusMonths((page - basePageIndex).toLong())
+                val pageGridDates = remember(pageMonth) { buildMonthGridDates(pageMonth) }
+                val pageDayItems = remember(pageMonth, monthDayItemsCacheKey) {
+                    monthDayItemsProvider(pageMonth)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pageGridDates.chunked(7).forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            for (i in 0 until 7) {
+                                val cellDate = week.getOrNull(i)
+                                if (cellDate == null) {
+                                    Box(modifier = Modifier.weight(1f).height(52.dp))
+                                } else {
+                                    CalendarDayCell(
+                                        cellDate = cellDate,
+                                        dayOfWeekColumn = i,
+                                        isSelected = cellDate == selectedDate,
+                                        isToday = cellDate == today,
+                                        items = pageDayItems[cellDate].orEmpty().filter { it.status != ShiftStatus.ABSENT },
+                                        onClick = { onSelectDate(cellDate) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -212,6 +238,36 @@ private fun CalendarDayCell(
     val semantic = AlbaTheme.semantic
     val dayNet = items.sumOf { it.estimatedNetPay }
     val hasUnpaid = items.any { it.paymentStatus == PaymentStatus.UNPAID && !it.isVirtualFuture }
+    val virtualCount = items.count { it.isVirtualSchedule }
+    val recordedCount = items.size - virtualCount
+    val labelToday = stringResource(R.string.calendar_day_today)
+    val labelSelected = stringResource(R.string.calendar_day_selected)
+    val labelNoShifts = stringResource(R.string.calendar_day_no_shifts)
+    val labelRecorded = if (recordedCount > 0) stringResource(R.string.calendar_day_shift_count, recordedCount) else null
+    val labelVirtual = if (virtualCount > 0) stringResource(R.string.calendar_day_virtual_count, virtualCount) else null
+    val labelUnpaid = if (hasUnpaid) stringResource(R.string.calendar_day_unpaid_flag) else null
+    val formattedDate = remember(cellDate) {
+        cellDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    }
+    val cellContentDescription = remember(formattedDate, labelRecorded, labelVirtual, labelNoShifts, dayNet, labelUnpaid) {
+        buildList {
+            add(formattedDate)
+            if (labelRecorded != null) add(labelRecorded)
+            if (labelVirtual != null) add(labelVirtual)
+            if (labelRecorded == null && labelVirtual == null) {
+                add(labelNoShifts)
+            } else {
+                add(PayrollCalculator.formatWon(dayNet))
+            }
+            if (labelUnpaid != null) add(labelUnpaid)
+        }.joinToString(", ")
+    }
+    val cellStateDescription = when {
+        isToday && isSelected -> "$labelToday, $labelSelected"
+        isSelected -> labelSelected
+        isToday -> labelToday
+        else -> null
+    }
     val dowColor = when (dayOfWeekColumn) {
         0 -> semantic.danger
         6 -> colors.accentText
@@ -220,11 +276,18 @@ private fun CalendarDayCell(
     Box(
         modifier = modifier
             .height(52.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = cellContentDescription
+                if (cellStateDescription != null) {
+                    stateDescription = cellStateDescription
+                }
+            }
             .albaPressable(
                 shape = AlbaIris.shapes.xs,
                 pressedScale = 0.96f,
                 haptic = IrisHaptic.Tick,
                 highlightAlpha = 0f,
+                role = Role.Button,
                 onClick = onClick
             )
             .background(

@@ -25,7 +25,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         val holder = AlbaToraStateHolder.getInstance(context)
         val currentState = holder.loadStateSync()
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
                 ShiftReminderScheduler.sync(context, currentState)
             }
             ACTION_TRIGGER_REMINDER -> {
@@ -38,7 +41,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
                 val job = currentState.jobs.find { it.id == jobId }
                 if (job != null) {
-                    val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                    val today = LocalDate.now()
+                    val wage = PayrollCalculator.effectiveJobWage(job, today)
+                    val defaults = AlbaToraStateHolder.resolveJobStopwatchDefaults(job, today)
                     holder.startManualStopwatch(
                         title = job.name,
                         emoji = job.emoji,
@@ -47,10 +52,15 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         unitAmount = wage,
                         jobId = job.id,
                         colorHex = job.colorHex,
-                        plannedDurationMinutes = null,
-                        unpaidBreakMinutes = 0,
-                        breakPayType = BreakPayType.PAID,
-                        allowance = job.allowance
+                        plannedDurationMinutes = defaults.plannedDurationMinutes,
+                        unpaidBreakMinutes = defaults.unpaidBreakMinutes,
+                        breakPayType = defaults.breakPayType,
+                        fixedBreakStartMinute = defaults.fixedBreakStartMinute,
+                        fixedBreakEndMinute = defaults.fixedBreakEndMinute,
+                        allowance = job.allowance,
+                        taxMode = job.taxMode,
+                        customTaxRatePercent = job.customTaxRatePercent,
+                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
                     )
                 } else {
                     holder.startManualStopwatch(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,9 +75,14 @@ import dev.irisui.inputs.IrisTextField
 import dev.irisui.navigation.IrisChip
 import dev.irisui.navigation.IrisChipRow
 import dev.irisui.popups.IrisDialog
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+
+private const val CALENDAR_PAGER_BASE_INDEX = 120
+private const val CALENDAR_PAGER_COUNT = 240
 
 @Composable
 fun CalendarScreen(
@@ -107,10 +114,30 @@ fun CalendarScreen(
     val semantic = AlbaTheme.semantic
     val haptics = LocalColorOSHaptics.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var today by remember { mutableStateOf(LocalDate.now()) }
     var nowDt by remember { mutableStateOf(LocalDateTime.now()) }
-    var visibleMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    var baseMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    val pagerState = rememberPagerState(
+        initialPage = CALENDAR_PAGER_BASE_INDEX,
+        pageCount = { CALENDAR_PAGER_COUNT }
+    )
+    val visibleMonth = baseMonth.plusMonths((pagerState.currentPage - CALENDAR_PAGER_BASE_INDEX).toLong())
     var selectedDate by remember { mutableStateOf(today) }
+
+    fun navigateToMonth(targetMonth: YearMonth, animate: Boolean = true) {
+        val offset = ChronoUnit.MONTHS.between(baseMonth, targetMonth)
+        val targetPage = CALENDAR_PAGER_BASE_INDEX + offset
+        if (targetPage in 0 until CALENDAR_PAGER_COUNT) {
+            scope.launch {
+                if (animate) pagerState.animateScrollToPage(targetPage.toInt())
+                else pagerState.scrollToPage(targetPage.toInt())
+            }
+        } else {
+            baseMonth = targetMonth
+            scope.launch { pagerState.scrollToPage(CALENDAR_PAGER_BASE_INDEX) }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -125,7 +152,7 @@ fun CalendarScreen(
                         onSelectedDateChanged(freshToday)
                     }
                     if (visibleMonth == YearMonth.from(prevToday)) {
-                        visibleMonth = YearMonth.from(freshToday)
+                        navigateToMonth(YearMonth.from(freshToday), animate = false)
                     }
                 }
                 nowDt = freshNow
@@ -146,7 +173,7 @@ fun CalendarScreen(
     if (confirmEarlyLeaveRec != null) lastEarlyLeaveRec = confirmEarlyLeaveRec
     if (confirmAbsentRec != null) lastAbsentRec = confirmAbsentRec
 
-    val gridDates = remember(visibleMonth) { buildMonthGridDates(visibleMonth) }
+    val activeJobs = remember(state.jobs) { state.jobs.filter { !it.isArchived } }
     val monthDayItems = remember(state, visibleMonth, nowDt) {
         (1..visibleMonth.lengthOfMonth()).associate { day ->
             val d = visibleMonth.atDay(day)
@@ -158,6 +185,9 @@ fun CalendarScreen(
     }
     val selectedDayNet = selectedDayItems.filter { it.status != ShiftStatus.ABSENT }.sumOf { it.estimatedNetPay }
     val monthTotalNet = monthDayItems.values.flatten().filter { it.status != ShiftStatus.ABSENT }.sumOf { it.estimatedNetPay }
+    val activeShiftCount = monthDayItems.values.sumOf { dayItems ->
+        dayItems.count { it.status != ShiftStatus.ABSENT }
+    }
 
     fun toWorkRecord(item: CalendarDayScheduleItem, date: LocalDate): WorkRecord {
         item.record?.let { return it }
@@ -202,14 +232,29 @@ fun CalendarScreen(
                 visibleMonth = visibleMonth,
                 today = today,
                 selectedDate = selectedDate,
-                gridDates = gridDates,
-                monthDayItems = monthDayItems,
+                pagerState = pagerState,
+                baseMonth = baseMonth,
+                basePageIndex = CALENDAR_PAGER_BASE_INDEX,
                 monthTotalNet = monthTotalNet,
-                onPreviousMonth = { visibleMonth = visibleMonth.minusMonths(1) },
-                onNextMonth = { visibleMonth = visibleMonth.plusMonths(1) },
+                activeShiftCount = activeShiftCount,
+                monthDayItemsCacheKey = state to nowDt,
+                monthDayItemsProvider = { pageMonth ->
+                    (1..pageMonth.lengthOfMonth()).associate { day ->
+                        val d = pageMonth.atDay(day)
+                        d to PayrollCalculator.resolveCalendarDayItems(state, d, nowDt)
+                    }
+                },
+                onPreviousMonth = {
+                    val prevPage = (pagerState.currentPage - 1).coerceAtLeast(0)
+                    scope.launch { pagerState.animateScrollToPage(prevPage) }
+                },
+                onNextMonth = {
+                    val nextPage = (pagerState.currentPage + 1).coerceAtMost(CALENDAR_PAGER_COUNT - 1)
+                    scope.launch { pagerState.animateScrollToPage(nextPage) }
+                },
                 onOpenMonthJump = { showMonthJumpDialog = true },
                 onJumpToToday = {
-                    visibleMonth = YearMonth.from(today)
+                    navigateToMonth(YearMonth.from(today), animate = true)
                     selectedDate = today
                     onSelectedDateChanged(today)
                 },
@@ -292,7 +337,7 @@ fun CalendarScreen(
                 topPadding = 8.dp,
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (state.jobs.isNotEmpty()) {
+                        if (activeJobs.isNotEmpty()) {
                             AlbaStatusPill(
                                 text = "대타",
                                 backgroundColor = colors.surfaceVariant,
@@ -373,7 +418,7 @@ fun CalendarScreen(
         current = visibleMonth,
         onDismiss = { showMonthJumpDialog = false },
         onSelect = { ym ->
-            visibleMonth = ym
+            navigateToMonth(ym, animate = true)
             selectedDate = ym.atDay(1)
             onSelectedDateChanged(selectedDate)
             showMonthJumpDialog = false
@@ -382,7 +427,7 @@ fun CalendarScreen(
 
     SubstituteQuickDialog(
         visible = showSubstituteDialog,
-        jobs = state.jobs,
+        jobs = activeJobs,
         date = selectedDate,
         onDismiss = { showSubstituteDialog = false },
         onConfirm = { job, sMin, eMin, brkMins ->

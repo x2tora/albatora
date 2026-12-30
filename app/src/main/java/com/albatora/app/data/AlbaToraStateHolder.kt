@@ -973,6 +973,12 @@ class AlbaToraStateHolder private constructor(context: Context) {
         const val ACTION_QUICK_CLOCK_IN = "com.albatora.app.ACTION_QUICK_CLOCK_IN"
         const val EARLY_LEAVE_GRACE_MINUTES = 15L
 
+        internal fun resolveJobStopwatchDefaults(
+            job: Job,
+            date: LocalDate = LocalDate.now()
+        ): LiveShiftController.JobStopwatchDefaults =
+            LiveShiftController.resolveJobStopwatchDefaults(job, date)
+
         internal fun buildStopwatchClockOutRecord(
             stopwatch: ActiveStopwatchSession,
             nowEpochMillis: Long,

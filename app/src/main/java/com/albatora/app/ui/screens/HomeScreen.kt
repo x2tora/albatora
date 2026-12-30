@@ -91,6 +91,8 @@ fun HomeScreen(
     onOpenAnalytics: () -> Unit,
     onToggleBreak: (String) -> Unit,
     onClockOut: (String) -> Unit,
+    onRestoreScheduledShift: (String) -> Unit = {},
+    onUnarchiveJob: (Job) -> Unit = {},
     onStartStopwatch: (
         title: String,
         iconKey: String,
@@ -121,7 +123,9 @@ fun HomeScreen(
     var showGoalSheet by remember { mutableStateOf(false) }
     var editingGoal by remember { mutableStateOf<WishlistGoal?>(null) }
     var showGoalArchiveSheet by remember { mutableStateOf(false) }
+    var showArchivedJobs by remember { mutableStateOf(false) }
     var selectedLiveKey by remember { mutableStateOf<String?>(null) }
+    var resumeTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(openStopwatchTrigger) {
         if (openStopwatchTrigger > 0) {
@@ -135,6 +139,7 @@ fun HomeScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
                 val freshToday = LocalDate.now()
                 if (freshToday != today) {
                     today = freshToday
@@ -199,15 +204,22 @@ fun HomeScreen(
     val selectedTangible = state.tangibleItems.find { it.id == state.settings.selectedTangibleItemId }
         ?: state.tangibleItems.firstOrNull()
 
+    val activeJobs = remember(state.jobs) { state.jobs.filter { !it.isArchived } }
+    val archivedJobs = remember(state.jobs) { state.jobs.filter { it.isArchived } }
     val activeShiftCount by remember(liveDashboardFlow) {
         liveDashboardFlow.map { it.activeShifts.size }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.activeShifts.size)
+    val recoverableShifts = remember(state, activeShiftCount, resumeTick) {
+        PayrollCalculator.findRecoverableClockedOutShifts(state, System.currentTimeMillis())
+    }
 
     val completelyEmpty = state.jobs.isEmpty() &&
         state.records.isEmpty() &&
         activeShiftCount == 0
 
     val msgClockOutFmt = stringResource(R.string.home_toast_clock_out)
+    val msgRecoverableRestoredFmt = stringResource(R.string.home_recoverable_toast)
+    val msgJobRestoredFmt = stringResource(R.string.home_archived_job_restored_toast)
     val msgShiftStartedFmt = stringResource(R.string.toast_shift_started)
     val msgWishlistArchivedFmt = stringResource(R.string.home_wishlist_archived_toast)
     val msgStopwatchStartedFmt = stringResource(R.string.home_toast_stopwatch_started)
@@ -268,7 +280,7 @@ fun HomeScreen(
                     }
                     else -> {
                         StandbyFocusCard(
-                            jobs = state.jobs,
+                            jobs = activeJobs,
                             templates = state.templates,
                             onStartJob = { job ->
                                 val wage = PayrollCalculator.effectiveJobWage(job, today)
@@ -509,9 +521,9 @@ fun HomeScreen(
     }
 
     val jobsCard: @Composable (Boolean) -> Unit = { horizontalPad ->
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
             IrisSectionHeader(
-                text = stringResource(R.string.home_sec_regular_jobs, state.jobs.size),
+                text = stringResource(R.string.home_sec_regular_jobs, activeJobs.size),
                 topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
                 trailing = {
                     IrisText(
@@ -528,18 +540,71 @@ fun HomeScreen(
                     )
                 }
             )
-            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
-                AlbaGroupedSurface(dividerStart = 68.dp) {
-                    state.jobs.forEach { job ->
-                        val todayWage = PayrollCalculator.effectiveJobWage(job, today)
-                        item {
-                            IrisListItem(
-                                headline = job.name,
-                                supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel} · ${stringResource(R.string.home_job_monthly_day, job.paydayDay)}",
-                                leading = { AlbaIconTile(job.emoji, Color(job.colorHex), size = 38.dp) },
-                                showChevron = true,
-                                onClick = { onEditRegularJob(job.id) }
-                            )
+            if (activeJobs.isNotEmpty()) {
+                Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
+                        activeJobs.forEach { job ->
+                            val todayWage = PayrollCalculator.effectiveJobWage(job, today)
+                            item {
+                                IrisListItem(
+                                    headline = job.name,
+                                    supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel} · ${stringResource(R.string.home_job_monthly_day, job.paydayDay)}",
+                                    leading = { AlbaIconTile(job.emoji, Color(job.colorHex), size = 38.dp) },
+                                    showChevron = true,
+                                    onClick = { onEditRegularJob(job.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (archivedJobs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (horizontalPad) AlbaIris.spacing.md else 0.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IrisText(
+                        text = stringResource(R.string.home_archived_jobs_title, archivedJobs.size),
+                        style = IrisTheme.typography.caption.tnum(),
+                        color = colors.contentTertiary
+                    )
+                    AlbaStatusPill(
+                        text = stringResource(
+                            if (showArchivedJobs) R.string.home_archived_jobs_collapse else R.string.home_archived_jobs_expand
+                        ),
+                        backgroundColor = colors.surfaceVariant,
+                        contentColor = colors.contentSecondary,
+                        onClick = { showArchivedJobs = !showArchivedJobs }
+                    )
+                }
+                if (showArchivedJobs) {
+                    Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                        AlbaGroupedSurface(dividerStart = 68.dp) {
+                            archivedJobs.forEach { job ->
+                                val todayWage = PayrollCalculator.effectiveJobWage(job, today)
+                                item {
+                                    IrisListItem(
+                                        headline = job.name,
+                                        supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel}",
+                                        leading = { AlbaIconTile(job.emoji, colors.contentTertiary, size = 38.dp) },
+                                        trailing = {
+                                            AlbaStatusPill(
+                                                text = stringResource(R.string.home_archived_job_restore),
+                                                backgroundColor = semantic.infoSoft,
+                                                contentColor = colors.accentText,
+                                                onClick = {
+                                                    onUnarchiveJob(job)
+                                                    onNotify(String.format(msgJobRestoredFmt, job.name))
+                                                }
+                                            )
+                                        },
+                                        onClick = { onEditRegularJob(job.id) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -558,6 +623,20 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             header?.invoke(this)
+
+            if (recoverableShifts.isNotEmpty()) {
+                item(key = "home_recoverable_shifts") {
+                    RecoverableShiftBannerCard(
+                        candidates = recoverableShifts,
+                        onRestore = { candidate ->
+                            haptics.perform(IrisHaptic.Confirm)
+                            onRestoreScheduledShift(candidate.runtimeKey)
+                            onNotify(String.format(msgRecoverableRestoredFmt, candidate.title))
+                        },
+                        modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
+                    )
+                }
+            }
 
             if (isWideDual && !completelyEmpty) {
                 item(key = "home_dual_row_1") {
@@ -646,7 +725,7 @@ fun HomeScreen(
 
     ManualStopwatchBottomSheet(
         visible = showStopwatchSheet,
-        jobs = state.jobs,
+        jobs = activeJobs,
         defaultMinWage = state.settings.defaultMinWage,
         onDismiss = { showStopwatchSheet = false },
         onStart = { title, iconKey, kind, payType, unit, jobId, colorHex, breakMin, breakType ->

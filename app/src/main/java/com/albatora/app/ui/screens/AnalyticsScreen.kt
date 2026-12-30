@@ -33,11 +33,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.domain.AnalyticsCalculator
 import com.albatora.app.domain.AnalyticsDashboardSnapshot
 import com.albatora.app.domain.MonthlyTrendPoint
@@ -45,6 +47,8 @@ import com.albatora.app.domain.PayrollCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.albatora.app.model.AlbaToraDataState
+import com.albatora.app.ui.theme.AlbaEmptyState
+import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.OdometerText
@@ -101,6 +105,10 @@ fun AnalyticsScreen(
         }
     }
     val snapshot = asyncSnapshot
+    val hasNoRecords = snapshot.totalWorkMinutes == 0 &&
+        snapshot.totalNetWon == 0L &&
+        snapshot.workplaceShares.isEmpty() &&
+        snapshot.goalInsight.annualFreelanceGrossWon == 0L
     var selectedBarIndex by remember(monthCount) { mutableIntStateOf(monthCount - 1) }
     var showGoalDialog by remember { mutableStateOf(false) }
 
@@ -128,6 +136,18 @@ fun AnalyticsScreen(
                 )
             }
 
+            if (hasNoRecords) {
+                item(key = "analytics_empty") {
+                    AlbaEmptyState(
+                        icon = AlbaIcons.Report,
+                        title = stringResource(R.string.analytics_empty_title),
+                        subtitle = stringResource(R.string.analytics_empty_desc),
+                        actionLabel = stringResource(R.string.analytics_empty_action),
+                        onAction = onBack,
+                        modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
+                    )
+                }
+            } else {
             // KPI Summary Card (Tier 1 Hero)
             item(key = "analytics_kpi") {
                 AlbaHeroCard(
@@ -239,6 +259,37 @@ fun AnalyticsScreen(
                                 color = if (g.annualThresholdFraction >= 0.85f) semantic.warning else semantic.success
                             )
                         }
+                        if (g.annualFreelanceGrossWon > 0L) {
+                            AlbaMetricTile(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = semantic.infoSoft,
+                                borderColor = colors.accent.copy(alpha = 0.24f)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IrisText(
+                                            text = stringResource(R.string.analytics_freelance_gross_title),
+                                            style = IrisTheme.typography.bodySmall,
+                                            color = colors.contentSecondary
+                                        )
+                                        IrisText(
+                                            text = PayrollCalculator.formatWon(g.annualFreelanceGrossWon),
+                                            style = IrisTheme.typography.headline.tnum(),
+                                            color = colors.accentText
+                                        )
+                                    }
+                                    IrisText(
+                                        text = stringResource(R.string.analytics_freelance_gross_desc),
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentTertiary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -315,6 +366,7 @@ fun AnalyticsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

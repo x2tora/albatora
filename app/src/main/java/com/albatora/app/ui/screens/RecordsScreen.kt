@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -130,9 +132,12 @@ fun RecordsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var filterJobId by remember { mutableStateOf<String?>(null) }
+    var showArchivedJobs by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var kindFilter by remember { mutableIntStateOf(0) } // 0=전체, 1=정규, 2=단기, 3=미수금, 4=예정
     var selectedDetailId by remember { mutableStateOf<String?>(null) }
+    val activeJobs = remember(state.jobs) { state.jobs.filter { !it.isArchived } }
+    val archivedJobs = remember(state.jobs) { state.jobs.filter { it.isArchived } }
 
     val labelAll = stringResource(R.string.records_filter_all)
     val labelRegular = stringResource(R.string.records_filter_regular)
@@ -215,7 +220,11 @@ fun RecordsScreen(
                 else -> true
             }
             matchesQuery && matchesKind
-        }.sortedByDescending { it.record.date }
+        }.sortedWith(
+            compareByDescending<ResolvedRecordItem> { it.record.isPinned }
+                .thenByDescending { it.record.date }
+                .thenByDescending { it.record.startMinute }
+        )
     }
 
     val exportTitle = remember(modeTab, filterJobId, state.jobs, anchorMonth) {
@@ -320,16 +329,30 @@ fun RecordsScreen(
                 // Workplace Filter Chips
                 if (state.jobs.isNotEmpty()) {
                     item(key = "records_job_chips") {
+                        val shownJobs = if (showArchivedJobs) {
+                            activeJobs + archivedJobs
+                        } else {
+                            activeJobs + archivedJobs.filter { it.id == filterJobId }
+                        }
                         IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
                             item {
                                 IrisChip(labelAll, selected = filterJobId == null, onClick = { filterJobId = null })
                             }
-                            items(state.jobs, key = { it.id }) { job ->
+                            items(shownJobs, key = { it.id }) { job ->
                                 IrisChip(
                                     text = job.name,
                                     selected = filterJobId == job.id,
                                     onClick = { filterJobId = if (filterJobId == job.id) null else job.id }
                                 )
+                            }
+                            if (archivedJobs.isNotEmpty()) {
+                                item(key = "records_archived_toggle") {
+                                    IrisChip(
+                                        text = stringResource(R.string.records_archived_jobs_toggle, archivedJobs.size),
+                                        selected = showArchivedJobs,
+                                        onClick = { showArchivedJobs = !showArchivedJobs }
+                                    )
+                                }
                             }
                         }
                     }
@@ -443,7 +466,12 @@ fun RecordsScreen(
                                         modifier = Modifier.weight(0.7f),
                                         onClick = {
                                             runCatching {
-                                                val csv = ExportManager.buildCsvContent(filteredItems, includeBom = true)
+                                                ExportManager.cleanupOldExports(context)
+                                                val csv = ExportManager.buildCsvContent(
+                                                    items = filteredItems,
+                                                    includeBom = true,
+                                                    weeklyHolidaySummary = if (modeTab == 0) summary.weeklyHolidayBreakdown else emptyList()
+                                                )
                                                 val dir = File(context.cacheDir, "exports").apply { mkdirs() }
                                                 val file = File(dir, "albatora_${System.currentTimeMillis()}.csv")
                                                 file.writeText(csv, Charsets.UTF_8)
@@ -620,6 +648,7 @@ private fun StatementRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordDetailCard(
     item: ResolvedRecordItem,
@@ -694,6 +723,31 @@ private fun RecordDetailCard(
                     style = IrisTheme.typography.caption.tnum(),
                     color = colors.contentSecondary
                 )
+                if (rec.tags.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rec.tags.forEach { tag ->
+                            AlbaStatusPill(
+                                text = "#$tag",
+                                backgroundColor = semantic.infoSoft,
+                                contentColor = colors.accentText
+                            )
+                        }
+                    }
+                }
+                if (rec.memo.isNotBlank()) {
+                    IrisText(
+                        text = rec.memo,
+                        style = IrisTheme.typography.caption,
+                        color = colors.contentTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
             }
 
             Column(

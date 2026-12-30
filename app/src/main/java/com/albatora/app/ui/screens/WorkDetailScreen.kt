@@ -12,8 +12,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,9 +43,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
@@ -79,6 +86,7 @@ private data class TimelineEntry(
     val dotColor: Color
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkDetailScreen(
     item: ResolvedRecordItem,
@@ -377,7 +385,10 @@ fun WorkDetailScreen(
                             style = IrisTheme.typography.largeTitle,
                             color = colors.content
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             AlbaStatusPill(
                                 text = "${rec.payType.label} ${PayrollCalculator.formatWon(rec.unitAmount)}",
                                 backgroundColor = colors.surfaceVariant,
@@ -388,7 +399,7 @@ fun WorkDetailScreen(
                                 backgroundColor = colors.surfaceVariant,
                                 contentColor = colors.contentSecondary
                             )
-                            rec.tags.firstOrNull()?.let { tag ->
+                            rec.tags.forEach { tag ->
                                 AlbaStatusPill(
                                     text = "#$tag",
                                     backgroundColor = semantic.infoSoft,
@@ -580,7 +591,9 @@ fun WorkDetailScreen(
                         )
                         timeline.forEachIndexed { idx, entry ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 IrisText(
@@ -593,11 +606,22 @@ fun WorkDetailScreen(
                                 )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(24.dp)
+                                    modifier = Modifier
+                                        .width(24.dp)
+                                        .fillMaxHeight()
                                 ) {
+                                    if (idx > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .height(4.dp)
+                                                .background(colors.divider)
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
                                     Box(
                                         modifier = Modifier
-                                            .padding(top = 4.dp)
                                             .size(8.dp)
                                             .clip(AlbaIris.shapes.pill)
                                             .background(entry.dotColor)
@@ -606,7 +630,7 @@ fun WorkDetailScreen(
                                         Box(
                                             modifier = Modifier
                                                 .width(1.5.dp)
-                                                .height(42.dp)
+                                                .weight(1f)
                                                 .background(colors.divider)
                                         )
                                     }
@@ -632,6 +656,31 @@ fun WorkDetailScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // 5. Full Memo Card (never truncated)
+            if (rec.memo.isNotBlank()) {
+                item(key = "wd_memo") {
+                    AlbaSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        contentPadding = PaddingValues(AlbaIris.spacing.md)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                            IrisText(
+                                text = stringResource(R.string.work_detail_memo_title),
+                                style = IrisTheme.typography.sectionHeader,
+                                color = colors.contentSecondary
+                            )
+                            IrisText(
+                                text = rec.memo,
+                                style = IrisTheme.typography.body,
+                                color = colors.content
+                            )
                         }
                     }
                 }

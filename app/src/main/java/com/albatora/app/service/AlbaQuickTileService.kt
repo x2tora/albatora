@@ -40,7 +40,9 @@ class AlbaQuickTileService : TileService() {
             ?: state.jobs.firstOrNull()
 
         if (targetJob != null) {
-            val wage = PayrollCalculator.effectiveJobWage(targetJob, LocalDate.now())
+            val today = LocalDate.now()
+            val wage = PayrollCalculator.effectiveJobWage(targetJob, today)
+            val defaults = AlbaToraStateHolder.resolveJobStopwatchDefaults(targetJob, today)
             holder.startManualStopwatch(
                 title = targetJob.name,
                 emoji = targetJob.emoji,
@@ -49,6 +51,11 @@ class AlbaQuickTileService : TileService() {
                 unitAmount = wage,
                 jobId = targetJob.id,
                 colorHex = targetJob.colorHex,
+                plannedDurationMinutes = defaults.plannedDurationMinutes,
+                unpaidBreakMinutes = defaults.unpaidBreakMinutes,
+                breakPayType = defaults.breakPayType,
+                fixedBreakStartMinute = defaults.fixedBreakStartMinute,
+                fixedBreakEndMinute = defaults.fixedBreakEndMinute,
                 allowance = targetJob.allowance,
                 taxMode = targetJob.taxMode,
                 customTaxRatePercent = targetJob.customTaxRatePercent,

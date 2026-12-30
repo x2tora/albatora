@@ -107,6 +107,7 @@ fun QuickRegisterBottomSheet(
     var tagsText by remember(show) { mutableStateOf("") }
     var selectedColor by remember(show) { mutableStateOf(0xFF6038FFL) }
     var selectedIcon by remember(show) { mutableStateOf("store") }
+    var selectedJobId by remember(show) { mutableStateOf<String?>(null) }
     var paymentStatus by remember(show) { mutableStateOf(PaymentStatus.UNPAID) }
 
     fun applyParsed(raw: String) {
@@ -206,6 +207,7 @@ fun QuickRegisterBottomSheet(
                             text = job.name,
                             selected = title == job.name,
                             onClick = {
+                                selectedJobId = job.id
                                 title = job.name
                                 payType = job.payType
                                 amountText = PayrollCalculator.effectiveJobWage(job, date).toString()
@@ -219,6 +221,7 @@ fun QuickRegisterBottomSheet(
                             text = tpl.name,
                             selected = title == tpl.name,
                             onClick = {
+                                selectedJobId = null
                                 title = tpl.name
                                 payType = tpl.payType
                                 amountText = tpl.unitAmount.toString()
@@ -326,7 +329,17 @@ fun QuickRegisterBottomSheet(
                     onClick = {
                         val safeTitle = title.trim().ifBlank { "실시간 근무" }
                         val unit = amountText.toLongOrNull()?.coerceAtLeast(1L) ?: state.settings.defaultMinWage
-                        onStartLiveStopwatch(safeTitle, selectedIcon, JobKind.SHORT_TERM, payType, unit, null, selectedColor)
+                        val matchedJob = selectedJobId?.let { id -> state.jobs.find { it.id == id } }
+                            ?: state.jobs.find { !it.isArchived && it.name == safeTitle }
+                        onStartLiveStopwatch(
+                            safeTitle,
+                            selectedIcon,
+                            matchedJob?.kind ?: JobKind.SHORT_TERM,
+                            payType,
+                            unit,
+                            matchedJob?.id,
+                            selectedColor
+                        )
                         onDismiss()
                     }
                 )
