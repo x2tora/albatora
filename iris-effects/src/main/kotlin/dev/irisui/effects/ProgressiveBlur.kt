@@ -43,7 +43,7 @@ fun ProgressiveBlur(
     val visible by remember(alpha) { derivedStateOf { alpha() > 0.005f } }
     if (!visible) return
 
-    Box(modifier.graphicsLayer { this.alpha = alpha() }) {
+    Box(modifier.graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }) {
         if (steps <= 1) {
             Box(
                 Modifier
@@ -62,7 +62,12 @@ fun ProgressiveBlur(
                             drawRect(brush = mask, blendMode = BlendMode.DstIn)
                         }
                     }
-                    .glass(RectangleShape, GlassStyle(material = GlassMaterial(maxBlur, emptyList()), fallbackBackdrop = tint), backdrop),
+                    .glass(
+                        shape = RectangleShape,
+                        style = GlassStyle(material = GlassMaterial(maxBlur, emptyList()), fallbackBackdrop = tint),
+                        backdrop = backdrop,
+                        enabled = { alpha() > 0.005f },
+                    ),
             )
         } else {
             for (k in 1..steps) {
@@ -88,7 +93,12 @@ fun ProgressiveBlur(
                                 drawRect(brush = mask, blendMode = BlendMode.DstIn)
                             }
                         }
-                        .glass(RectangleShape, GlassStyle(material = GlassMaterial(sigma, emptyList()), fallbackBackdrop = tint), backdrop),
+                        .glass(
+                            shape = RectangleShape,
+                            style = GlassStyle(material = GlassMaterial(sigma, emptyList()), fallbackBackdrop = tint),
+                            backdrop = backdrop,
+                            enabled = { alpha() > 0.005f },
+                        ),
                 )
             }
         }

@@ -5,8 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.albatora.app.BuildConfig
 import com.albatora.app.data.AlbaToraStateHolder
+import com.albatora.app.domain.AnalyticsCalculator
+import com.albatora.app.domain.AnalyticsDashboardSnapshot
+import com.albatora.app.domain.GoalAndThresholdInsight
 import com.albatora.app.domain.LiveDashboardSnapshot
+import com.albatora.app.domain.PayBreakdownSummary
+import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.ResolvedRecordItem
+import com.albatora.app.domain.SettlementSummary
 import com.albatora.app.model.*
 import com.albatora.app.ui.components.AppUpdatePhase
 import com.albatora.app.ui.components.AppUpdateUiState
@@ -20,11 +27,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
+import java.time.YearMonth
 
 class AlbaToraViewModel(application: Application) : AndroidViewModel(application) {
 
     val stateHolder = AlbaToraStateHolder.getInstance(application)
     val state: StateFlow<AlbaToraDataState> = stateHolder.state
+    val isLoaded: StateFlow<Boolean> = stateHolder.isLoaded
+    val loadError: StateFlow<String?> = stateHolder.loadError
+
+    private val _today = MutableStateFlow(LocalDate.now())
+    val today: StateFlow<LocalDate> = _today.asStateFlow()
+
+    private val _isForeground = MutableStateFlow(true)
 
     private val _nowEpochMillis = MutableStateFlow(System.currentTimeMillis())
     val nowEpochMillis: StateFlow<Long> = _nowEpochMillis.asStateFlow()
@@ -40,7 +55,68 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = PayrollCalculator.evaluateLiveDashboard(state.value, System.currentTimeMillis())
+            initialValue = LiveDashboardSnapshot()
+        )
+
+    val currentMonthSummary: StateFlow<SettlementSummary> = combine(
+        state,
+        today
+    ) { st, d ->
+        val ym = YearMonth.from(d)
+        PayrollCalculator.calculateSettlementSummary(
+            state = st,
+            fromDate = ym.atDay(1),
+            toDate = ym.atEndOfMonth()
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptySettlementSummary(_today.value)
+        )
+
+    val globalUnpaidSummary: StateFlow<Pair<Long, List<ResolvedRecordItem>>> = combine(
+        state,
+        today
+    ) { st, d ->
+        PayrollCalculator.calculateGlobalUnpaidSummary(st, d)
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0L to emptyList()
+        )
+
+    val nextPaydays: StateFlow<List<PaydayCountdownInfo>> = combine(
+        state,
+        today
+    ) { st, d ->
+        PayrollCalculator.calculateNextPaydays(st, d)
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val analyticsSummary: StateFlow<AnalyticsDashboardSnapshot> = combine(
+        state,
+        today
+    ) { st, d ->
+        AnalyticsCalculator.evaluate(st, YearMonth.from(d), monthCount = 6)
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyAnalyticsSnapshot()
         )
 
     private val _updateUiState = MutableStateFlow(
@@ -53,13 +129,17 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         AppUpdater.cleanupCache(application)
         checkForUpdate(manual = false)
         viewModelScope.launch(Dispatchers.Default) {
+            isLoaded.first { it }
             stateHolder.syncForegroundService()
         }
         viewModelScope.launch {
-            state
-                .map { it.activeStopwatches.size to it.scheduledRuntimes.size }
+            combine(
+                _isForeground,
+                state.map { it.activeStopwatches.size to it.scheduledRuntimes.size }.distinctUntilChanged()
+            ) { fg, counts -> fg to counts }
                 .distinctUntilChanged()
-                .collectLatest {
+                .collectLatest { (fg, _) ->
+                    if (!fg) return@collectLatest
                     while (isActive) {
                         _nowEpochMillis.value = System.currentTimeMillis()
                         val hasActive = state.value.activeStopwatches.isNotEmpty() ||
@@ -67,6 +147,21 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                         delay(if (hasActive) 1_000L else 5_000L)
                     }
                 }
+        }
+    }
+
+    fun setForeground(foreground: Boolean) {
+        if (foreground) {
+            refreshTodayIfChanged()
+            _nowEpochMillis.value = System.currentTimeMillis()
+        }
+        _isForeground.value = foreground
+    }
+
+    fun refreshTodayIfChanged() {
+        val freshToday = LocalDate.now()
+        if (freshToday != _today.value) {
+            _today.value = freshToday
         }
     }
 
@@ -350,4 +445,58 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     }
     fun runAutoBackupNow(): Result<String> = stateHolder.runAutoBackupNow()
     fun resetAllData() = stateHolder.resetAllData()
+
+    companion object {
+        private fun emptySettlementSummary(today: LocalDate): SettlementSummary {
+            val ym = YearMonth.from(today)
+            return SettlementSummary(
+                periodStart = ym.atDay(1),
+                periodEnd = ym.atEndOfMonth(),
+                totalWorkMinutes = 0,
+                shiftCount = 0,
+                totalBasePay = 0L,
+                totalAllowancePay = 0L,
+                totalWeeklyHolidayPay = 0L,
+                totalSiteBonus = 0L,
+                totalGrossPay = 0L,
+                totalAgencyFee = 0L,
+                totalTaxAmount = 0L,
+                totalExpenses = 0L,
+                totalNetPay = 0L,
+                unpaidAmount = 0L,
+                unpaidCount = 0,
+                items = emptyList(),
+                weeklyHolidayBreakdown = emptyList(),
+                totalExtraDeduction = 0L
+            )
+        }
+
+        private fun emptyAnalyticsSnapshot(): AnalyticsDashboardSnapshot = AnalyticsDashboardSnapshot(
+            months = emptyList(),
+            workplaceShares = emptyList(),
+            payBreakdown = PayBreakdownSummary(
+                basePay = 0L,
+                weeklyHolidayPay = 0L,
+                allowancePay = 0L,
+                siteBonus = 0L,
+                taxAndFeeDeductions = 0L,
+                expenses = 0L,
+                netPay = 0L,
+                extraDeductions = 0L
+            ),
+            goalInsight = GoalAndThresholdInsight(
+                monthTargetWon = 0L,
+                monthCurrentWon = 0L,
+                monthProgressFraction = 0f,
+                estimatedRemainingHours = null,
+                annualNetWon = 0L,
+                annualFreelanceGrossWon = 0L,
+                annualThresholdWon = 0L,
+                annualThresholdFraction = 0f
+            ),
+            totalNetWon = 0L,
+            totalWorkMinutes = 0,
+            averageEffectiveHourlyWon = 0L
+        )
+    }
 }

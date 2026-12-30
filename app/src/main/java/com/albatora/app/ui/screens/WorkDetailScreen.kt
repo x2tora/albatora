@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -328,11 +329,12 @@ fun WorkDetailScreen(
                                     IrisText(
                                         text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
                                         style = IrisTheme.typography.caption.tnum(),
-                                        color = colors.contentSecondary
+                                        color = colors.contentSecondary,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                             .albaPressable(
                                                 shape = AlbaIris.shapes.xs,
                                                 pressedScale = 0.92f,

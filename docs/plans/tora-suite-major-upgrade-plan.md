@@ -7,21 +7,21 @@
 
 ### Step 0 — 문서 저장 & 기준선 체크포인트 커밋
 - [x] 의도/스펙/계획 문서 3종 작성
-- [ ] `project_8`, `project_9`, `project_11` Checkpoint 0 로컬 커밋 (`chore: baseline ...`)
+- [x] `project_8`, `project_9`, `project_11` Checkpoint 0 로컬 커밋 (`chore: baseline ...`)
 
 ### Phase 1 — P0/P1 치명 결함 & 데이터 무결성 복구
-- [ ] 알바토라(`project_8`): `scheduleStartDate`, 달력 예정근무, FGS 크래시, SQLite 안전 복구/사전 스냅샷, 퇴직금 `12개월`, 2026 4대보험(`0.0972`), 휴게 이중차감/야간수당 드리프트, 자정 날짜 갱신, 권한 갱신
-- [ ] 오토 클리커(`project_9`): `PresetsScreen` `applyPreset`, 전 단계 비활성 ANR, 드래그 `ACTION_UP` 비동기 저장, 감지 시 오버레이 숨김, 타이밍 단위 보존, `COLOR_MATCH`/`DELAY_RANDOM`, `ScreenDetector` 워커 복사/비트맵 회수/`LruCache`/1.0x 우선/백오프, 배터리 캐싱, 회전/컷아웃/모달/stopReason/볼륨키/DPI/고아 템플릿
-- [ ] 토라박스(`project_11`): `inferPhaseFromText`, SQLite/`transact`/편집 race/시크릿 보존, UNI-PASS, WebView 메인스레드 해제/`Semaphore`, 어댑터/HTTP 백오프, 알림 `exported="true"`/`MessagingStyle`/`InboxStyle`/`050X` 필터, 삭제 이중 pop/2027년/Top발송인/권한 런처/야간조용/검색취소/CSV 인젝션/shortcuts
-- [ ] 검증: 3개 저장소 순차 `testDebugUnitTest` 통과 → Checkpoint 1 로컬 커밋
+- [x] 알바토라(`project_8`): `scheduleStartDate`, 달력 예정근무, FGS 크래시, SQLite 안전 복구/사전 스냅샷, 퇴직금 `12개월`, 2026 4대보험(`0.0972`), 휴게 이중차감/야간수당 드리프트, 자정 날짜 갱신, 권한 갱신
+- [x] 오토 클리커(`project_9`): `PresetsScreen` `applyPreset`, 전 단계 비활성 ANR, 드래그 `ACTION_UP` 비동기 저장, 감지 시 오버레이 숨김, 타이밍 단위 보존, `COLOR_MATCH`/`DELAY_RANDOM`, `ScreenDetector` 워커 복사/비트맵 회수/`LruCache`/1.0x 우선/백오프, 배터리 캐싱, 회전/컷아웃/모달/stopReason/볼륨키/DPI/고아 템플릿
+- [x] 토라박스(`project_11`): `inferPhaseFromText`, SQLite/`transact`/편집 race/시크릿 보존, UNI-PASS, WebView 메인스레드 해제/`Semaphore`, 어댑터/HTTP 백오프, 알림 `exported="true"`/`MessagingStyle`/`InboxStyle`/`050X` 필터, 삭제 이중 pop/2027년/Top발송인/권한 런처/야간조용/검색취소/CSV 인젝션/shortcuts
+- [x] 검증: 3개 저장소 순차 `testDebugUnitTest` 통과 → Checkpoint 1 로컬 커밋
 
 ### Phase 2 — 공용 Iris 슈퍼셋 · 리팩터링 · WAL SQLite · 가변 폰트 · 위생
-- [ ] `iris-*` 8개 모듈 LF 정규화 & API 슈퍼셋 통합 + `composeBom 2026.09.00` + `scripts/verify-iris-sync.ps1`
-- [ ] 알바토라 4종 파일 분리 (`Home`, `Payroll`, `StateHolder`, `Calendar`)
-- [ ] 오토 클리커 분리 (`OverlayViews` 8모듈, `ClickExecutionEngine`/`ScenarioRunner`, `PresetActionController`)
-- [ ] 토라박스 5종 파일 분리 (`MoreSettings`, `ShipmentDetail`, `MainScaffold`, `Home`, `ViewModel`)
-- [ ] 비동기 시작 + 싱글톤 WAL 증분 SQLite + `WantedSansVariable.ttf` 교체 + R8 Log 제거/raw `.sp`/TalkBack/48dp 접근성
-- [ ] 검증: `verify-iris-sync.ps1` + 순차 `testDebugUnitTest` 통과 → Checkpoint 2 로컬 커밋
+- [x] `iris-*` 8개 모듈 LF 정규화 & API 슈퍼셋 통합 + `composeBom 2026.09.00` + `scripts/verify-iris-sync.ps1`
+- [x] 알바토라 4종 파일 분리 (`Home`, `Payroll`, `StateHolder`, `Calendar`)
+- [x] 오토 클리커 분리 (`OverlayViews` 8모듈, `ClickExecutionEngine`/`ScenarioRunner`, `PresetActionController`)
+- [x] 토라박스 5종 파일 분리 (`MoreSettings`, `ShipmentDetail`, `MainScaffold`, `Home`, `ViewModel`)
+- [x] 비동기 시작 + 싱글톤 WAL 증분 SQLite + `WantedSansVariable.ttf` 교체 + R8 Log 제거/raw `.sp`/TalkBack/48dp 접근성
+- [x] 검증: `verify-iris-sync.ps1` + 순차 `testDebugUnitTest` 통과 → Checkpoint 2 로컬 커밋
 
 ### Phase 3 — 공통 플랫폼 · 다국어 · SAF 자동 백업 · 태블릿 2열
 - [ ] `locales_config.xml`, `values/strings.xml`, `values-en/strings.xml`, 인앱 언어 선택기(Per-App Language)

@@ -22,6 +22,10 @@ class OverlayHost {
 
     internal val entries = mutableStateListOf<Entry>()
 
+    val hasEntries: Boolean get() = entries.isNotEmpty()
+
+    val captureKey: Any? get() = entries.lastOrNull()
+
     internal fun add(content: @Composable () -> Unit): Entry {
         val entry = Entry(mutableStateOf(content))
         entries.add(entry)

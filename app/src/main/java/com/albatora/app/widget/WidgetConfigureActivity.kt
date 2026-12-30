@@ -59,7 +59,7 @@ class WidgetConfigureActivity : ComponentActivity() {
 
         setResult(Activity.RESULT_CANCELED)
         val stateHolder = AlbaToraStateHolder.getInstance(applicationContext)
-        val initialWidgetConfig = stateHolder.state.value.settings.widgetConfig
+        val initialWidgetConfig = stateHolder.loadStateSync().settings.widgetConfig
 
         fun cancelAndFinish() {
             stateHolder.updateSettings { st ->

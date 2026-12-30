@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -43,13 +44,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.iris.AlbaSquircleShimmer
@@ -112,7 +114,7 @@ fun AlbaStatusPill(
     ) {
         IrisText(
             text = text,
-            style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp).tnum(),
+            style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -133,7 +135,9 @@ fun OdometerText(
     val tnumStyle = style.tnum()
     val motion = AlbaIris.motion
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = text
+        },
         verticalAlignment = Alignment.CenterVertically
     ) {
         text.forEachIndexed { index, ch ->
@@ -515,16 +519,21 @@ fun AlbaColorPickerDialog(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs),
-                        modifier = Modifier.albaPressable(
-                            shape = AlbaIris.shapes.sm,
-                            pressedScale = 0.95f,
-                            haptic = IrisHaptic.Selection,
-                            highlightAlpha = 0f,
-                            onClick = {
-                                onSelect(hex)
-                                onDismiss()
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${name} 색상${if (selected) ", 선택됨" else ""}"
                             }
-                        )
+                            .albaPressable(
+                                shape = AlbaIris.shapes.sm,
+                                pressedScale = 0.95f,
+                                haptic = IrisHaptic.Selection,
+                                highlightAlpha = 0f,
+                                onClick = {
+                                    onSelect(hex)
+                                    onDismiss()
+                                }
+                            )
                     ) {
                         Box(
                             modifier = Modifier

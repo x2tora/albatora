@@ -3,6 +3,7 @@ package dev.irisui.content
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -152,6 +153,14 @@ private fun RowDropdownArrows(color: Color) {
     }
 }
 
+/** Free-standing colored glyph as used in Settings rows (24 dp box: the text then starts 56 dp from the card edge). */
+@Composable
+fun IrisListIcon(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
+    Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        IrisIcon(icon, null, tint = tint, size = 24.dp)
+    }
+}
+
 /** Glyph on a rounded colored tile, as used in the Files app. */
 @Composable
 fun IrisIconTile(
@@ -192,11 +201,15 @@ fun IrisGroupedList(
     content: GroupedListScope.() -> Unit,
 ) {
     val scope = GroupedListScope().apply(content)
+    val colors = IrisTheme.colors
+    val cardShape = IrisTheme.shapes.card
+    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(IrisTheme.shapes.card)
-            .background(color),
+            .clip(cardShape)
+            .background(color)
+            .border(width = 0.5.dp, color = hairline, shape = cardShape),
     ) {
         scope.items.forEachIndexed { index, item ->
             if (index > 0) IrisDivider(start = dividerStart, end = 16.dp)

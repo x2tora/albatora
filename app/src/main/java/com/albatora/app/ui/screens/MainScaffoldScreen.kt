@@ -3,11 +3,16 @@ package com.albatora.app.ui.screens
 import android.app.Activity
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,10 +42,14 @@ import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaQrShareDialog
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.iris.AlbaAnimatedState
+import com.albatora.app.ui.theme.iris.AlbaIris
+import com.albatora.app.ui.theme.iris.AlbaSquircleShimmer
 import com.albatora.app.ui.theme.rememberAlbaToastState
 import com.albatora.app.viewmodel.AlbaToraViewModel
 import dev.irisui.buttons.IrisIconButton
 import dev.irisui.core.IrisIcons
+import dev.irisui.core.IrisText
+import dev.irisui.core.IrisTheme
 import dev.irisui.navigation.IrisBottomNavPill
 import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.IrisPageHost
@@ -93,6 +102,13 @@ fun MainScaffoldScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
+    val loadError by viewModel.loadError.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
+    val currentMonthSummary by viewModel.currentMonthSummary.collectAsStateWithLifecycle()
+    val globalUnpaidSummary by viewModel.globalUnpaidSummary.collectAsStateWithLifecycle()
+    val nextPaydays by viewModel.nextPaydays.collectAsStateWithLifecycle()
+    val analyticsSummary by viewModel.analyticsSummary.collectAsStateWithLifecycle()
     val activeShiftCount by remember(viewModel) {
         viewModel.liveDashboard.map { it.activeShifts.size }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = viewModel.liveDashboard.value.activeShifts.size)
@@ -133,30 +149,18 @@ fun MainScaffoldScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    var today by remember { mutableStateOf(LocalDate.now()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val freshToday = LocalDate.now()
-                if (freshToday != today) {
-                    today = freshToday
-                }
+                viewModel.refreshTodayIfChanged()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val currentMonth = remember(today) { YearMonth.from(today) }
-    val monthNet = remember(state, currentMonth) {
-        PayrollCalculator.calculateSettlementSummary(
-            state = state,
-            fromDate = currentMonth.atDay(1),
-            toDate = currentMonth.atEndOfMonth()
-        ).totalNetPay
-    }
-    val unpaidCount = remember(state, today) {
-        PayrollCalculator.calculateGlobalUnpaidSummary(state, today).second.size
-    }
+    val monthNet = currentMonthSummary.totalNetPay
+    val unpaidCount = globalUnpaidSummary.second.size
 
     val navItems = remember {
         listOf(
@@ -250,10 +254,63 @@ fun MainScaffoldScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AlbaAnimatedState(
-            targetState = state.settings.onboardingCompleted,
-            label = "onboarding_gate"
-        ) { completed ->
+        when {
+            loadError != null && !isLoaded -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AlbaIris.colors.canvas)
+                        .padding(AlbaIris.spacing.xl),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
+                    ) {
+                        IrisText(
+                            text = "데이터를 불러오지 못했습니다",
+                            style = IrisTheme.typography.title,
+                            color = IrisTheme.colors.content
+                        )
+                        IrisText(
+                            text = loadError.orEmpty(),
+                            style = IrisTheme.typography.bodySmall,
+                            color = IrisTheme.colors.contentSecondary
+                        )
+                    }
+                }
+            }
+            !isLoaded -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AlbaIris.colors.canvas)
+                        .statusBarsPadding()
+                        .padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
+                ) {
+                    AlbaSquircleShimmer(
+                        modifier = Modifier.fillMaxWidth(0.45f).height(34.dp),
+                        shape = AlbaIris.shapes.sm
+                    )
+                    AlbaSquircleShimmer(
+                        modifier = Modifier.fillMaxWidth().height(176.dp),
+                        shape = AlbaIris.shapes.xl
+                    )
+                    AlbaSquircleShimmer(
+                        modifier = Modifier.fillMaxWidth().height(124.dp),
+                        shape = AlbaIris.shapes.lg
+                    )
+                    AlbaSquircleShimmer(
+                        modifier = Modifier.fillMaxWidth().height(148.dp),
+                        shape = AlbaIris.shapes.xl
+                    )
+                }
+            }
+            else -> AlbaAnimatedState(
+                targetState = state.settings.onboardingCompleted,
+                label = "onboarding_gate"
+            ) { completed ->
             if (!completed) {
                 OnboardingScreen(
                     initialPersona = state.settings.userPersona,
@@ -376,6 +433,9 @@ fun MainScaffoldScreen(
                                             header = { item(key = "home_large_title") { LargeTitle() } },
                                             openStopwatchTrigger = stopwatchTrigger,
                                             onConsumeStopwatchTrigger = { stopwatchTrigger = 0 },
+                                            monthSummaryOverride = currentMonthSummary,
+                                            paydaysOverride = nextPaydays,
+                                            unpaidSummaryOverride = globalUnpaidSummary,
                                             onAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
                                             onEditRegularJob = { id -> stack.push(ToraRoute.AddEditRegularJob(id, null)) },
                                             onQuickAddShortTerm = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) },
@@ -433,6 +493,8 @@ fun MainScaffoldScreen(
                                             contentPadding = padding,
                                             header = { item(key = "records_large_title") { LargeTitle() } },
                                             externalUnpaidFilterNonce = unpaidFilterNonce,
+                                            globalUnpaidSummaryOverride = globalUnpaidSummary,
+                                            currentMonthSummaryOverride = currentMonthSummary,
                                             selectionMode = selectionMode,
                                             selectedIds = selectedIds,
                                             onEnterSelectionMode = { id ->
@@ -501,6 +563,7 @@ fun MainScaffoldScreen(
                         is ToraRoute.Analytics -> {
                             AnalyticsScreen(
                                 state = state,
+                                analyticsSummaryOverride = analyticsSummary,
                                 onBack = { stack.pop() },
                                 onUpdateMonthlyGoal = viewModel::updateMonthlyIncomeGoal,
                                 onUpdateAnnualThreshold = viewModel::updateAnnualIncomeThreshold,
@@ -607,6 +670,7 @@ fun MainScaffoldScreen(
                     }
                 }
             }
+        }
         }
 
         // One-stop Quick Register bottom sheet

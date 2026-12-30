@@ -166,7 +166,7 @@ object AlbaToraWidgetUpdater {
         )
         if (ids.isEmpty()) return
 
-        val state = AlbaToraStateHolder.getInstance(context).state.value
+        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
         val cfg = state.settings.widgetConfig
         val palette = resolvePalette(context, state)
         val snapshot = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
@@ -304,7 +304,7 @@ object AlbaToraWidgetUpdater {
         )
         if (ids.isEmpty()) return
 
-        val state = AlbaToraStateHolder.getInstance(context).state.value
+        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
         val cfg = state.settings.widgetConfig
         val palette = resolvePalette(context, state)
         val snapshot = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
@@ -399,7 +399,7 @@ object AlbaToraWidgetUpdater {
         )
         if (ids.isEmpty()) return
 
-        val state = AlbaToraStateHolder.getInstance(context).state.value
+        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
         val cfg = state.settings.widgetConfig
         val palette = resolvePalette(context, state)
         val today = LocalDate.now()
@@ -485,7 +485,7 @@ object AlbaToraWidgetUpdater {
         )
         if (ids.isEmpty()) return
 
-        val state = AlbaToraStateHolder.getInstance(context).state.value
+        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
         val cfg = state.settings.widgetConfig
         val palette = resolvePalette(context, state)
         val month = YearMonth.now()

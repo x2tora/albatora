@@ -23,19 +23,20 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val holder = AlbaToraStateHolder.getInstance(context)
+        val currentState = holder.loadStateSync()
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
-                ShiftReminderScheduler.sync(context, holder.state.value)
+                ShiftReminderScheduler.sync(context, currentState)
             }
             ACTION_TRIGGER_REMINDER -> {
                 showReminderNotification(context, intent)
                 // Keep rolling 7-day schedule fresh
-                ShiftReminderScheduler.sync(context, holder.state.value)
+                ShiftReminderScheduler.sync(context, currentState)
             }
             ACTION_REMINDER_START_SHIFT -> {
                 val jobId = intent.getStringExtra(EXTRA_JOB_ID)
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
-                val job = holder.state.value.jobs.find { it.id == jobId }
+                val job = currentState.jobs.find { it.id == jobId }
                 if (job != null) {
                     val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
                     holder.startManualStopwatch(
@@ -56,7 +57,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         title = intent.getStringExtra(EXTRA_JOB_NAME) ?: "근무",
                         kind = JobKind.SHORT_TERM,
                         payType = PayType.HOURLY,
-                        unitAmount = holder.state.value.settings.defaultMinWage,
+                        unitAmount = currentState.settings.defaultMinWage,
                         allowance = AllowanceSettings()
                     )
                 }
@@ -68,7 +69,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val dow = intent.getIntExtra(EXTRA_DAY_OF_WEEK, 1)
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
                 if (jobId != null && dateIso != null) {
-                    val job = holder.state.value.jobs.find { it.id == jobId }
+                    val job = currentState.jobs.find { it.id == jobId }
                     val slot = job?.schedules?.firstOrNull { it.dayOfWeek == dow }
                     if (slot != null) {
                         holder.confirmVirtualScheduleAsRecord(jobId, dateIso, slot)

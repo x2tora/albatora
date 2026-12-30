@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -28,13 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -80,7 +76,6 @@ import dev.irisui.popups.IrisDialog
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
-import java.util.Locale
 
 @Composable
 fun CalendarScreen(
@@ -202,192 +197,37 @@ fun CalendarScreen(
     ) {
         header?.invoke(this)
 
-        // Month Navigator Card
         item(key = "calendar_month_card") {
-            AlbaSurfaceCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AlbaIris.spacing.md),
-                contentPadding = PaddingValues(AlbaIris.spacing.md)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IrisIconButton(
-                            icon = AlbaIcons.ChevronLeft,
-                            onClick = { visibleMonth = visibleMonth.minusMonths(1) },
-                            contentDescription = "이전 달",
-                            style = IconButtonStyle.Plain,
-                            size = 38.dp
-                        )
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .albaPressable(
-                                    shape = AlbaIris.shapes.sm,
-                                    pressedScale = 0.96f,
-                                    onClick = { showMonthJumpDialog = true }
-                                )
-                                .padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs)
-                        ) {
-                            IrisText(
-                                text = "${visibleMonth.year}년 ${visibleMonth.monthValue}월",
-                                style = IrisTheme.typography.headline.tnum(),
-                                color = colors.content
-                            )
-                            IrisText(
-                                text = "합계 ${PayrollCalculator.formatWon(monthTotalNet)}",
-                                style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
-                                color = colors.accentText
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (visibleMonth != YearMonth.from(today) || selectedDate != today) {
-                                AlbaStatusPill(
-                                    text = "오늘",
-                                    backgroundColor = semantic.infoSoft,
-                                    contentColor = colors.accentText,
-                                    onClick = {
-                                        visibleMonth = YearMonth.from(today)
-                                        selectedDate = today
-                                        onSelectedDateChanged(today)
-                                    }
-                                )
-                            }
-                            IrisIconButton(
-                                icon = IrisIcons.ChevronRight,
-                                onClick = { visibleMonth = visibleMonth.plusMonths(1) },
-                                contentDescription = "다음 달",
-                                style = IconButtonStyle.Plain,
-                                size = 38.dp
-                            )
+            CalendarMonthGridCard(
+                visibleMonth = visibleMonth,
+                today = today,
+                selectedDate = selectedDate,
+                gridDates = gridDates,
+                monthDayItems = monthDayItems,
+                monthTotalNet = monthTotalNet,
+                onPreviousMonth = { visibleMonth = visibleMonth.minusMonths(1) },
+                onNextMonth = { visibleMonth = visibleMonth.plusMonths(1) },
+                onOpenMonthJump = { showMonthJumpDialog = true },
+                onJumpToToday = {
+                    visibleMonth = YearMonth.from(today)
+                    selectedDate = today
+                    onSelectedDateChanged(today)
+                },
+                onSelectDate = { cellDate ->
+                    val stamp = activeStampTemplate
+                    if (stamp != null) {
+                        val newId = onStampTemplateOnDate(stamp, cellDate)
+                        if (newId.isNotBlank()) {
+                            lastStampedRecordId = newId
+                            haptics.perform(IrisHaptic.Tick)
+                            onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
                         }
                     }
-
-                    // Weekday headers
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { idx, dow ->
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                IrisText(
-                                    text = dow,
-                                    style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
-                                    color = when (idx) {
-                                        0 -> semantic.danger
-                                        6 -> colors.accentText
-                                        else -> colors.contentTertiary
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    // Grid rows
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        gridDates.chunked(7).forEach { week ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                for (i in 0 until 7) {
-                                    val cellDate = week.getOrNull(i)
-                                    if (cellDate == null) {
-                                        Box(modifier = Modifier.weight(1f).height(52.dp))
-                                    } else {
-                                        val isSelected = cellDate == selectedDate
-                                        val isToday = cellDate == today
-                                        val items = monthDayItems[cellDate].orEmpty().filter { it.status != ShiftStatus.ABSENT }
-                                        val dayNet = items.sumOf { it.estimatedNetPay }
-                                        val hasUnpaid = items.any { it.paymentStatus == PaymentStatus.UNPAID && !it.isVirtualFuture }
-                                        val dowColor = when (i) {
-                                            0 -> semantic.danger
-                                            6 -> colors.accentText
-                                            else -> colors.content
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(52.dp)
-                                                .albaPressable(
-                                                    shape = AlbaIris.shapes.xs,
-                                                    pressedScale = 0.96f,
-                                                    haptic = IrisHaptic.Tick,
-                                                    highlightAlpha = 0f,
-                                                    onClick = {
-                                                        val stamp = activeStampTemplate
-                                                        if (stamp != null) {
-                                                            val newId = onStampTemplateOnDate(stamp, cellDate)
-                                                            if (newId.isNotBlank()) {
-                                                                lastStampedRecordId = newId
-                                                                haptics.perform(IrisHaptic.Tick)
-                                                                onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
-                                                            }
-                                                        }
-                                                        selectedDate = cellDate
-                                                        onSelectedDateChanged(cellDate)
-                                                    }
-                                                )
-                                                .background(
-                                                    when {
-                                                        isSelected -> semantic.infoSoft
-                                                        isToday -> colors.surfaceVariant
-                                                        else -> Color.Transparent
-                                                    }
-                                                )
-                                                .then(
-                                                    if (isSelected) Modifier.border(1.5.dp, colors.accent, AlbaIris.shapes.xs)
-                                                    else Modifier
-                                                )
-                                                .padding(vertical = AlbaIris.spacing.xxs, horizontal = 2.dp)
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                IrisText(
-                                                    text = cellDate.dayOfMonth.toString(),
-                                                    style = IrisTheme.typography.caption.copy(
-                                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium
-                                                    ).tnum(),
-                                                    color = if (isSelected) colors.accentText else dowColor
-                                                )
-                                                if (items.isNotEmpty()) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        items.take(3).forEach { item ->
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(5.dp)
-                                                                    .clip(AlbaIris.shapes.pill)
-                                                                    .background(Color(item.colorHex))
-                                                            )
-                                                        }
-                                                    }
-                                                    IrisText(
-                                                        text = compactManWon(dayNet, hasUnpaid),
-                                                        style = IrisTheme.typography.caption.copy(
-                                                            fontSize = 9.sp,
-                                                            lineHeight = 11.sp
-                                                        ).tnum(),
-                                                        color = if (hasUnpaid) semantic.warning else colors.contentSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Clip
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                    selectedDate = cellDate
+                    onSelectedDateChanged(cellDate)
+                },
+                modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
+            )
         }
 
         // 1-tap Short-term Template Stamp Bar
@@ -845,23 +685,4 @@ private fun SubstituteQuickDialog(
             pickMode = null
         }
     )
-}
-
-private fun buildMonthGridDates(month: YearMonth): List<LocalDate?> {
-    val firstDay = month.atDay(1)
-    val leadingEmpty = firstDay.dayOfWeek.value % 7
-    val days = (1..month.lengthOfMonth()).map { month.atDay(it) }
-    val cells = List<LocalDate?>(leadingEmpty) { null } + days
-    val remainder = cells.size % 7
-    return if (remainder == 0) cells else cells + List(7 - remainder) { null }
-}
-
-private fun compactManWon(won: Long, unpaid: Boolean): String {
-    if (won <= 0L) return "0"
-    val suffix = if (unpaid) "*" else ""
-    return when {
-        won >= 10_000L -> String.format(Locale.US, "%.1f만%s", won / 10_000.0, suffix).replace(".0만", "만")
-        won >= 1_000L -> "${won / 1_000L}천$suffix"
-        else -> "$won$suffix"
-    }
 }

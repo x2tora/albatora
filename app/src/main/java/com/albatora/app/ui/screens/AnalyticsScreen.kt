@@ -2,6 +2,7 @@ package com.albatora.app.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,12 +33,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.AnalyticsCalculator
+import com.albatora.app.domain.AnalyticsDashboardSnapshot
 import com.albatora.app.domain.MonthlyTrendPoint
 import com.albatora.app.domain.PayrollCalculator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.ui.theme.AlbaStatusPill
 import com.albatora.app.ui.theme.AlbaTheme
@@ -61,6 +72,7 @@ import java.util.Locale
 @Composable
 fun AnalyticsScreen(
     state: AlbaToraDataState,
+    analyticsSummaryOverride: AnalyticsDashboardSnapshot? = null,
     onBack: () -> Unit,
     onUpdateMonthlyGoal: (Long) -> Unit,
     onUpdateAnnualThreshold: (Long) -> Unit,
@@ -71,9 +83,24 @@ fun AnalyticsScreen(
     val listState = rememberLazyListState()
     var rangeIndex by remember { mutableIntStateOf(0) } // 0 = 6개월, 1 = 12개월
     val monthCount = if (rangeIndex == 0) 6 else 12
-    val snapshot = remember(state, monthCount) {
-        AnalyticsCalculator.evaluate(state, YearMonth.now(), monthCount)
+    val fallbackSnapshot = remember(state, analyticsSummaryOverride) {
+        analyticsSummaryOverride ?: AnalyticsCalculator.evaluate(state, YearMonth.now(), 6)
     }
+    val asyncSnapshot by produceState(
+        initialValue = fallbackSnapshot,
+        key1 = state,
+        key2 = monthCount,
+        key3 = analyticsSummaryOverride
+    ) {
+        value = if (monthCount == 6 && analyticsSummaryOverride != null) {
+            analyticsSummaryOverride
+        } else {
+            withContext(Dispatchers.Default) {
+                AnalyticsCalculator.evaluate(state, YearMonth.now(), monthCount)
+            }
+        }
+    }
+    val snapshot = asyncSnapshot
     var selectedBarIndex by remember(monthCount) { mutableIntStateOf(monthCount - 1) }
     var showGoalDialog by remember { mutableStateOf(false) }
 
@@ -314,13 +341,21 @@ private fun MonthlyBarChart(
 ) {
     val colors = IrisTheme.colors
     val maxVal = (points.maxOfOrNull { it.netPay } ?: 0L).coerceAtLeast(1L)
+    val shouldScroll = points.size > 6
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(144.dp)
     ) {
+        val rowModifier = if (shouldScroll) {
+            Modifier
+                .fillMaxHeight()
+                .horizontalScroll(rememberScrollState())
+        } else {
+            Modifier.fillMaxSize()
+        }
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = rowModifier,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.Bottom
         ) {
@@ -333,10 +368,18 @@ private fun MonthlyBarChart(
                 )
                 val isSel = idx == selectedIndex
                 val barColor = if (isSel) colors.accent else colors.accent.copy(alpha = 0.28f)
+                val sizeModifier = if (shouldScroll) {
+                    Modifier.width(48.dp)
+                } else {
+                    Modifier.weight(1f).widthIn(min = 48.dp)
+                }
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = sizeModifier
                         .fillMaxHeight()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "${pt.month.monthValue}월 ${PayrollCalculator.formatWon(pt.netPay)}${if (isSel) ", 선택됨" else ""}"
+                        }
                         .albaPressable(
                             shape = AlbaIris.shapes.xs,
                             pressedScale = 0.96f,

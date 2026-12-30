@@ -32,9 +32,9 @@ import kotlin.math.PI
 private fun response(seconds: Float) = (2.0 * PI / seconds).let { (it * it).toFloat() }
 
 /**
- * Rounded-square checkbox, 18 dp inside a 30 dp touch area, as in the selection mode of the stock apps: a 1.7 dp ring
- * in the faint label color turns into an accent filled square with a white check that draws itself. Like the real one
- * it is silent (no haptic).
+ * Rounded-square checkbox, 18 dp inside a 48 dp touch area when interactive (30 dp when display-only inside a clickable
+ * row), as in the selection mode of the stock apps: a 1.7 dp ring in the faint label color turns into an accent filled
+ * square with a white check that draws itself. Like the real one it is silent (no haptic).
  */
 @Composable
 fun IrisCheckbox(
@@ -51,7 +51,7 @@ fun IrisCheckbox(
 
     Box(
         modifier
-            .size(30.dp)
+            .size(if (onCheckedChange != null) 48.dp else 30.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .touchMotion(enabled = enabled && onCheckedChange != null, dragAxes = TouchDragAxes.None, claimAxes = TouchDragAxes.None, highlightAlpha = 0f)
             .toggleable(
@@ -114,7 +114,7 @@ fun IrisRadioButton(
     val progress by animateFloatAsState(if (selected) 1f else 0f, spring(1f, response(0.3f)), label = "radio")
     Box(
         modifier
-            .size(30.dp)
+            .size(if (onClick != null) 48.dp else 30.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .touchMotion(enabled = enabled && onClick != null, dragAxes = TouchDragAxes.None, claimAxes = TouchDragAxes.None, highlightAlpha = 0f)
             .toggleable(

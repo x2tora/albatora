@@ -9,7 +9,7 @@ import com.albatora.app.model.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class AlbaToraDatabaseHelper(
+class AlbaToraDatabaseHelper private constructor(
     context: Context,
     private val json: Json
 ) : SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
@@ -328,107 +328,290 @@ class AlbaToraDatabaseHelper(
         )
     }
 
+    private inline fun inTransaction(block: (SQLiteDatabase) -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            block(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun upsertJobLocked(db: SQLiteDatabase, job: Job, sortOrder: Int) {
+        val cv = ContentValues().apply {
+            put("id", job.id)
+            put("sort_order", sortOrder)
+            put("payload_json", json.encodeToString(job))
+        }
+        db.insertWithOnConflict("jobs", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertRecordLocked(db: SQLiteDatabase, rec: WorkRecord) {
+        val cv = ContentValues().apply {
+            put("id", rec.id)
+            put("job_id", rec.jobId)
+            put("date_iso", rec.date)
+            put("payment_status", rec.paymentStatus.name)
+            put("is_pinned", if (rec.isPinned) 1 else 0)
+            put("payload_json", json.encodeToString(rec))
+        }
+        db.insertWithOnConflict("work_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertTemplateLocked(db: SQLiteDatabase, tpl: ShortTermTemplate, sortOrder: Int) {
+        val cv = ContentValues().apply {
+            put("id", tpl.id)
+            put("sort_order", sortOrder)
+            put("payload_json", json.encodeToString(tpl))
+        }
+        db.insertWithOnConflict("templates", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertTangibleItemLocked(db: SQLiteDatabase, item: TangibleItem, sortOrder: Int) {
+        val cv = ContentValues().apply {
+            put("id", item.id)
+            put("sort_order", sortOrder)
+            put("payload_json", json.encodeToString(item))
+        }
+        db.insertWithOnConflict("tangible_items", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertWishlistGoalLocked(db: SQLiteDatabase, goal: WishlistGoal, sortOrder: Int) {
+        val cv = ContentValues().apply {
+            put("id", goal.id)
+            put("sort_order", sortOrder)
+            put("payload_json", json.encodeToString(goal))
+        }
+        db.insertWithOnConflict("wishlist_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertArchivedGoalLocked(db: SQLiteDatabase, goal: ArchivedGoalAchievement, sortOrder: Int) {
+        val cv = ContentValues().apply {
+            put("id", goal.id)
+            put("sort_order", sortOrder)
+            put("payload_json", json.encodeToString(goal))
+        }
+        db.insertWithOnConflict("archived_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertStopwatchLocked(db: SQLiteDatabase, sw: ActiveStopwatchSession) {
+        val cv = ContentValues().apply {
+            put("id", sw.id)
+            put("payload_json", json.encodeToString(sw))
+        }
+        db.insertWithOnConflict("active_stopwatches", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertScheduledRuntimeLocked(db: SQLiteDatabase, rt: ScheduledShiftRuntime) {
+        val cv = ContentValues().apply {
+            put("key_id", rt.key)
+            put("payload_json", json.encodeToString(rt))
+        }
+        db.insertWithOnConflict("scheduled_runtimes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun saveSettingsLocked(db: SQLiteDatabase, settings: AppSettings) {
+        val cv = ContentValues().apply {
+            put("id", 1)
+            put("payload_json", json.encodeToString(settings))
+        }
+        db.insertWithOnConflict("app_settings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun upsertJob(job: Job, sortOrder: Int) {
+        inTransaction { db -> upsertJobLocked(db, job, sortOrder) }
+    }
+
+    fun deleteJobRow(
+        jobId: String,
+        deleteRecords: Boolean = false,
+        stopwatchIdsToDelete: Collection<String> = emptyList(),
+        runtimeKeysToDelete: Collection<String> = emptyList(),
+        preSnapshotState: AlbaToraDataState? = null,
+        preSnapshotReason: String? = null
+    ) {
+        inTransaction { db ->
+            if (preSnapshotState != null && preSnapshotReason != null) {
+                insertSnapshotLocked(db, preSnapshotState, preSnapshotReason)
+            }
+            db.delete("jobs", "id = ?", arrayOf(jobId))
+            if (deleteRecords) {
+                db.delete("work_records", "job_id = ?", arrayOf(jobId))
+            }
+            stopwatchIdsToDelete.forEach { swId ->
+                db.delete("active_stopwatches", "id = ?", arrayOf(swId))
+            }
+            runtimeKeysToDelete.forEach { key ->
+                db.delete("scheduled_runtimes", "key_id = ?", arrayOf(key))
+            }
+        }
+    }
+
+    fun upsertRecord(record: WorkRecord) {
+        inTransaction { db -> upsertRecordLocked(db, record) }
+    }
+
+    fun upsertRecords(records: Collection<WorkRecord>) {
+        if (records.isEmpty()) return
+        inTransaction { db ->
+            records.forEach { upsertRecordLocked(db, it) }
+        }
+    }
+
+    fun deleteRecordRow(
+        recordId: String,
+        snapshotState: AlbaToraDataState? = null,
+        snapshotReason: String? = null
+    ) {
+        inTransaction { db ->
+            db.delete("work_records", "id = ?", arrayOf(recordId))
+            if (snapshotState != null && snapshotReason != null) {
+                insertSnapshotLocked(db, snapshotState, snapshotReason)
+            }
+        }
+    }
+
+    fun deleteRecordRows(
+        recordIds: Collection<String>,
+        preSnapshotState: AlbaToraDataState? = null,
+        preSnapshotReason: String? = null
+    ) {
+        if (recordIds.isEmpty()) return
+        inTransaction { db ->
+            if (preSnapshotState != null && preSnapshotReason != null) {
+                insertSnapshotLocked(db, preSnapshotState, preSnapshotReason)
+            }
+            recordIds.forEach { id ->
+                db.delete("work_records", "id = ?", arrayOf(id))
+            }
+        }
+    }
+
+    fun upsertTemplate(template: ShortTermTemplate, sortOrder: Int) {
+        inTransaction { db -> upsertTemplateLocked(db, template, sortOrder) }
+    }
+
+    fun deleteTemplateRow(templateId: String) {
+        inTransaction { db -> db.delete("templates", "id = ?", arrayOf(templateId)) }
+    }
+
+    fun upsertTangibleItem(item: TangibleItem, sortOrder: Int, updatedSettings: AppSettings? = null) {
+        inTransaction { db ->
+            upsertTangibleItemLocked(db, item, sortOrder)
+            if (updatedSettings != null) saveSettingsLocked(db, updatedSettings)
+        }
+    }
+
+    fun deleteTangibleItemRow(itemId: String, updatedSettings: AppSettings? = null) {
+        inTransaction { db ->
+            db.delete("tangible_items", "id = ?", arrayOf(itemId))
+            if (updatedSettings != null) saveSettingsLocked(db, updatedSettings)
+        }
+    }
+
+    fun upsertWishlistGoal(goal: WishlistGoal, sortOrder: Int) {
+        inTransaction { db -> upsertWishlistGoalLocked(db, goal, sortOrder) }
+    }
+
+    fun deleteWishlistGoalRow(goalId: String) {
+        inTransaction { db -> db.delete("wishlist_goals", "id = ?", arrayOf(goalId)) }
+    }
+
+    fun archiveWishlistGoalRows(goalId: String, archivedGoals: List<ArchivedGoalAchievement>) {
+        inTransaction { db ->
+            db.delete("wishlist_goals", "id = ?", arrayOf(goalId))
+            db.delete("archived_goals", null, null)
+            archivedGoals.forEachIndexed { idx, archived ->
+                upsertArchivedGoalLocked(db, archived, idx)
+            }
+        }
+    }
+
+    fun deleteArchivedGoalRow(archiveId: String) {
+        inTransaction { db -> db.delete("archived_goals", "id = ?", arrayOf(archiveId)) }
+    }
+
+    fun upsertStopwatch(session: ActiveStopwatchSession) {
+        inTransaction { db -> upsertStopwatchLocked(db, session) }
+    }
+
+    fun deleteStopwatchRow(stopwatchId: String) {
+        inTransaction { db -> db.delete("active_stopwatches", "id = ?", arrayOf(stopwatchId)) }
+    }
+
+    fun clockOutStopwatchTx(stopwatchId: String, record: WorkRecord) {
+        inTransaction { db ->
+            db.delete("active_stopwatches", "id = ?", arrayOf(stopwatchId))
+            upsertRecordLocked(db, record)
+        }
+    }
+
+    fun upsertScheduledRuntime(runtime: ScheduledShiftRuntime) {
+        inTransaction { db -> upsertScheduledRuntimeLocked(db, runtime) }
+    }
+
+    fun deleteScheduledRuntimeRow(runtimeKey: String) {
+        inTransaction { db -> db.delete("scheduled_runtimes", "key_id = ?", arrayOf(runtimeKey)) }
+    }
+
+    fun deleteScheduledRuntimeRows(runtimeKeys: Collection<String>) {
+        if (runtimeKeys.isEmpty()) return
+        inTransaction { db ->
+            runtimeKeys.forEach { key ->
+                db.delete("scheduled_runtimes", "key_id = ?", arrayOf(key))
+            }
+        }
+    }
+
+    fun clockOutScheduledTx(runtime: ScheduledShiftRuntime, record: WorkRecord?) {
+        inTransaction { db ->
+            upsertScheduledRuntimeLocked(db, runtime)
+            if (record != null) {
+                upsertRecordLocked(db, record)
+            }
+        }
+    }
+
+    fun saveSettingsRow(settings: AppSettings) {
+        inTransaction { db -> saveSettingsLocked(db, settings) }
+    }
+
     fun saveStateTransaction(
         state: AlbaToraDataState,
         snapshotReason: String? = null
     ) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        inTransaction { db ->
             db.delete("jobs", null, null)
-            state.jobs.forEachIndexed { idx, job ->
-                val cv = ContentValues().apply {
-                    put("id", job.id)
-                    put("sort_order", idx)
-                    put("payload_json", json.encodeToString(job))
-                }
-                db.insertWithOnConflict("jobs", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.jobs.forEachIndexed { idx, job -> upsertJobLocked(db, job, idx) }
 
             db.delete("work_records", null, null)
-            state.records.forEach { rec ->
-                val cv = ContentValues().apply {
-                    put("id", rec.id)
-                    put("job_id", rec.jobId)
-                    put("date_iso", rec.date)
-                    put("payment_status", rec.paymentStatus.name)
-                    put("is_pinned", if (rec.isPinned) 1 else 0)
-                    put("payload_json", json.encodeToString(rec))
-                }
-                db.insertWithOnConflict("work_records", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.records.forEach { rec -> upsertRecordLocked(db, rec) }
 
             db.delete("templates", null, null)
-            state.templates.forEachIndexed { idx, tpl ->
-                val cv = ContentValues().apply {
-                    put("id", tpl.id)
-                    put("sort_order", idx)
-                    put("payload_json", json.encodeToString(tpl))
-                }
-                db.insertWithOnConflict("templates", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.templates.forEachIndexed { idx, tpl -> upsertTemplateLocked(db, tpl, idx) }
 
             db.delete("tangible_items", null, null)
-            state.tangibleItems.forEachIndexed { idx, item ->
-                val cv = ContentValues().apply {
-                    put("id", item.id)
-                    put("sort_order", idx)
-                    put("payload_json", json.encodeToString(item))
-                }
-                db.insertWithOnConflict("tangible_items", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.tangibleItems.forEachIndexed { idx, item -> upsertTangibleItemLocked(db, item, idx) }
 
             db.delete("wishlist_goals", null, null)
-            state.wishlistGoals.forEachIndexed { idx, goal ->
-                val cv = ContentValues().apply {
-                    put("id", goal.id)
-                    put("sort_order", idx)
-                    put("payload_json", json.encodeToString(goal))
-                }
-                db.insertWithOnConflict("wishlist_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.wishlistGoals.forEachIndexed { idx, goal -> upsertWishlistGoalLocked(db, goal, idx) }
 
             db.delete("archived_goals", null, null)
-            state.archivedGoals.forEachIndexed { idx, goal ->
-                val cv = ContentValues().apply {
-                    put("id", goal.id)
-                    put("sort_order", idx)
-                    put("payload_json", json.encodeToString(goal))
-                }
-                db.insertWithOnConflict("archived_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.archivedGoals.forEachIndexed { idx, goal -> upsertArchivedGoalLocked(db, goal, idx) }
 
             db.delete("active_stopwatches", null, null)
-            state.activeStopwatches.forEach { sw ->
-                val cv = ContentValues().apply {
-                    put("id", sw.id)
-                    put("payload_json", json.encodeToString(sw))
-                }
-                db.insertWithOnConflict("active_stopwatches", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.activeStopwatches.forEach { sw -> upsertStopwatchLocked(db, sw) }
 
             db.delete("scheduled_runtimes", null, null)
-            state.scheduledRuntimes.forEach { rt ->
-                val cv = ContentValues().apply {
-                    put("key_id", rt.key)
-                    put("payload_json", json.encodeToString(rt))
-                }
-                db.insertWithOnConflict("scheduled_runtimes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            }
+            state.scheduledRuntimes.forEach { rt -> upsertScheduledRuntimeLocked(db, rt) }
 
-            val settingsCv = ContentValues().apply {
-                put("id", 1)
-                put("payload_json", json.encodeToString(state.settings))
-            }
-            db.insertWithOnConflict("app_settings", null, settingsCv, SQLiteDatabase.CONFLICT_REPLACE)
+            saveSettingsLocked(db, state.settings)
 
             if (snapshotReason != null) {
                 insertSnapshotLocked(db, state, snapshotReason)
             }
-
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -508,5 +691,21 @@ class AlbaToraDatabaseHelper(
         const val DATABASE_NAME = "albatora_local.db"
         const val DATABASE_VERSION = 2
         const val MAX_LOCAL_SNAPSHOTS = 7
+
+        internal val compactJson: Json = Json {
+            prettyPrint = false
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        @Volatile
+        private var INSTANCE: AlbaToraDatabaseHelper? = null
+
+        fun getInstance(context: Context): AlbaToraDatabaseHelper =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: AlbaToraDatabaseHelper(context.applicationContext, compactJson).also {
+                    INSTANCE = it
+                }
+            }
     }
 }

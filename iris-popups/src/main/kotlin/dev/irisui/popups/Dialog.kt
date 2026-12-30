@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,13 +40,11 @@ import dev.irisui.core.IrisTheme
 import dev.irisui.core.OverlayPortal
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.GlassDefaults
-import dev.irisui.effects.LocalColorOSHaptics
 import dev.irisui.effects.irisClickable
 import dev.irisui.effects.glass
 import dev.irisui.effects.buttonRim
 import dev.irisui.effects.touchGlow
 import dev.irisui.effects.touchMotion
-import androidx.compose.foundation.interaction.MutableInteractionSource
 
 /**
  * Confirmation dialog. It docks near the bottom of the screen like on ColorOS: a dimmed page,
@@ -155,7 +152,6 @@ fun IrisDialogContainer(
         exitSpec = tween(170, easing = IrisEasing.Accelerate),
     )
     if (!transition.shown) return
-    val haptics = LocalColorOSHaptics.current
 
     OverlayPortal {
         BackHandler(enabled = visible) { onDismissRequest() }

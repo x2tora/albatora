@@ -31,7 +31,7 @@ class LiveTrackerForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val stateHolder = AlbaToraStateHolder.getInstance(applicationContext)
-        val currentState = stateHolder.state.value
+        val currentState = stateHolder.loadStateSync()
         val snapshot = PayrollCalculator.evaluateLiveDashboard(currentState, System.currentTimeMillis())
         AutoDndController.sync(applicationContext, currentState.settings, snapshot)
 
@@ -54,7 +54,7 @@ class LiveTrackerForegroundService : Service() {
             var tickCount = 0
             while (isActive) {
                 val stateHolder = AlbaToraStateHolder.getInstance(applicationContext)
-                val st = stateHolder.state.value
+                val st = stateHolder.loadStateSync()
                 val live = PayrollCalculator.evaluateLiveDashboard(st, System.currentTimeMillis())
                 AutoDndController.sync(applicationContext, st.settings, live)
                 if (!st.settings.ongoingNotificationEnabled || live.activeShifts.isEmpty()) {
@@ -75,7 +75,7 @@ class LiveTrackerForegroundService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val st = AlbaToraStateHolder.getInstance(applicationContext).state.value
+        val st = AlbaToraStateHolder.getInstance(applicationContext).loadStateSync()
         val snapshot = PayrollCalculator.evaluateLiveDashboard(st, System.currentTimeMillis())
 
         val openAppIntent = PendingIntent.getActivity(
@@ -165,7 +165,7 @@ class LiveTrackerForegroundService : Service() {
 
     override fun onDestroy() {
         val stateHolder = AlbaToraStateHolder.getInstance(applicationContext)
-        val st = stateHolder.state.value
+        val st = stateHolder.loadStateSync()
         val live = PayrollCalculator.evaluateLiveDashboard(st, System.currentTimeMillis())
         AutoDndController.sync(applicationContext, st.settings, live)
         tickerJob?.cancel()

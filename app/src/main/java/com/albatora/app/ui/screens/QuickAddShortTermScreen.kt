@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.PayrollCalculator
@@ -44,6 +47,7 @@ import com.albatora.app.ui.theme.AlbaColorPickerDialog
 import com.albatora.app.ui.theme.AlbaDatePickerDialog
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaTheme
+import com.albatora.app.ui.theme.JobAccentPalette
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
 import com.albatora.app.ui.theme.OdometerText
 import com.albatora.app.ui.theme.iris.AlbaHeroCard
@@ -308,17 +312,25 @@ fun QuickAddShortTermScreen(
                                 }
                             }
                             item {
+                                val selectedColorName = JobAccentPalette.firstOrNull { it.second == colorHex }?.first ?: "사용자 지정"
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .semantics { contentDescription = "근무지 색상 선택 ($selectedColorName)" }
                                         .albaPressable(
                                             shape = AlbaIris.shapes.xs,
                                             pressedScale = 0.95f,
                                             haptic = IrisHaptic.Selection,
                                             onClick = { showColorPicker = true }
-                                        )
-                                        .background(Color(colorHex))
-                                )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .background(Color(colorHex), AlbaIris.shapes.xs)
+                                    )
+                                }
                             }
                         }
 

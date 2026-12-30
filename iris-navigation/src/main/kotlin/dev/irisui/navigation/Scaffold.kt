@@ -72,6 +72,10 @@ fun IrisScaffold(
     imeAwareBottomBar: Boolean = false,
     /** Dock bottomBar edge-to-edge at the bottom without floating pill margins/insets. */
     dockedBottomBar: Boolean = false,
+    /** Show the progressive blur behind the status bar and top bar. */
+    showTopBlur: Boolean = true,
+    /** Alpha (0..1) of the 0.5 dp divider hairline along the bottom edge of the top bar. */
+    hairlineAlpha: () -> Float = topBlurAlpha,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = IrisTheme.colors
@@ -95,23 +99,25 @@ fun IrisScaffold(
     Box(modifier.fillMaxSize().background(colors.background)) {
         // The background lives inside the source so the blurred copy is opaque and fully covers
         // the sharp content underneath the glass.
-        Box(Modifier.fillMaxSize().backdropSource(backdrop).background(colors.background)) {
+        Box(Modifier.fillMaxSize().graphicsLayer().backdropSource(backdrop).background(colors.background)) {
             content(PaddingValues(top = statusTop + topBarHeight, bottom = contentBottom))
         }
 
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
             // Progressive blur under the status bar and top bar (radius and page colour fade out towards the content).
             Box(Modifier.fillMaxWidth().height(statusTop + topBarHeight)) {
-                ProgressiveBlur(
-                    modifier = Modifier.fillMaxSize(),
-                    alpha = topBlurAlpha,
-                )
+                if (showTopBlur) {
+                    ProgressiveBlur(
+                        modifier = Modifier.fillMaxSize(),
+                        alpha = topBlurAlpha,
+                    )
+                }
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(0.5.dp)
-                        .graphicsLayer { alpha = topBlurAlpha() }
+                        .graphicsLayer { alpha = hairlineAlpha().coerceIn(0f, 1f) }
                         .background(colors.divider),
                 )
             }
@@ -145,8 +151,8 @@ fun IrisScaffold(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            floatingActionButton()
-                            bottomBar()
+                            floatingActionButton?.invoke()
+                            bottomBar?.invoke()
                         }
                     } else {
                         Row(
@@ -307,6 +313,8 @@ fun IrisLargeTitleScaffold(
     imeAwareBottomBar: Boolean = false,
     dockedBottomBar: Boolean = false,
     titleCollapse: TitleCollapse = TitleCollapse.Fade,
+    showTopBlur: Boolean = true,
+    hairlineAlpha: (() -> Float)? = null,
     content: @Composable LargeTitleScope.(PaddingValues) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -316,6 +324,8 @@ fun IrisLargeTitleScaffold(
     val currentOffset by rememberUpdatedState(scrollOffset)
     val scope = remember(title, subtitle, titleCollapse) { LargeTitleScope(title, subtitle, titleCollapse) { currentOffset() } }
     val arcRise = with(density) { TitleArc.Rise.toPx() }
+    val topBlurAlphaLambda: () -> Float = { (scrollOffset() / blurStart).coerceIn(0f, 1f) }
+    val resolvedHairlineAlpha = hairlineAlpha ?: topBlurAlphaLambda
     IrisScaffold(
         modifier = modifier,
         topBar = {
@@ -329,11 +339,14 @@ fun IrisLargeTitleScaffold(
                         ((scrollOffset() - titleStart) / (titleEnd - titleStart)).coerceIn(0f, 1f)
                     }
                 },
+                hairlineAlpha = { 0f },
                 navigationIcon = navigationIcon,
                 actions = actions,
             )
         },
-        topBlurAlpha = { (scrollOffset() / blurStart).coerceIn(0f, 1f) },
+        topBlurAlpha = topBlurAlphaLambda,
+        showTopBlur = showTopBlur,
+        hairlineAlpha = resolvedHairlineAlpha,
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         fabAbovePill = fabAbovePill,

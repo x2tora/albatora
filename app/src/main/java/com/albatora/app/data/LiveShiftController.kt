@@ -1,0 +1,397 @@
+package com.albatora.app.data
+
+import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.model.ActiveStopwatchSession
+import com.albatora.app.model.AlbaToraDataState
+import com.albatora.app.model.AllowanceSettings
+import com.albatora.app.model.BreakPayType
+import com.albatora.app.model.Job
+import com.albatora.app.model.JobKind
+import com.albatora.app.model.PauseInterval
+import com.albatora.app.model.PayType
+import com.albatora.app.model.PaymentStatus
+import com.albatora.app.model.ScheduledShiftRuntime
+import com.albatora.app.model.ShiftStatus
+import com.albatora.app.model.TaxMode
+import com.albatora.app.model.WorkRecord
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+internal class LiveShiftController(
+    private val repository: AlbaToraRepository,
+    private val getState: () -> AlbaToraDataState,
+    private val ensureLoadedSync: () -> AlbaToraDataState,
+    private val mutateAndEnqueue: (
+        transform: (AlbaToraDataState) -> AlbaToraDataState,
+        dbAction: (before: AlbaToraDataState, next: AlbaToraDataState) -> Unit
+    ) -> Unit
+) {
+
+    fun startManualStopwatch(
+        title: String,
+        emoji: String = "",
+        kind: JobKind,
+        payType: PayType,
+        unitAmount: Long,
+        jobId: String? = null,
+        colorHex: Long = 0xFF3482FF,
+        plannedDurationMinutes: Int? = null,
+        unpaidBreakMinutes: Int = 0,
+        breakPayType: BreakPayType = BreakPayType.UNPAID,
+        fixedBreakStartMinute: Int? = null,
+        fixedBreakEndMinute: Int? = null,
+        allowance: AllowanceSettings = AllowanceSettings(),
+        taxMode: TaxMode = TaxMode.NONE,
+        customTaxRatePercent: Double = 0.0,
+        dailyWorkerIncludeLocalTax: Boolean = true
+    ) {
+        val now = System.currentTimeMillis()
+        val plannedEnd = plannedDurationMinutes?.takeIf { it > 0 }?.let { now + it * 60_000L }
+        val session = ActiveStopwatchSession(
+            id = UUID.randomUUID().toString(),
+            jobId = jobId,
+            title = title,
+            emoji = emoji,
+            kind = kind,
+            colorHex = colorHex,
+            payType = payType,
+            unitAmount = unitAmount,
+            startEpochMillis = now,
+            plannedEndEpochMillis = plannedEnd,
+            unpaidBreakMinutes = unpaidBreakMinutes,
+            breakPayType = breakPayType,
+            fixedBreakStartMinute = fixedBreakStartMinute,
+            fixedBreakEndMinute = fixedBreakEndMinute,
+            allowance = allowance,
+            taxMode = taxMode,
+            customTaxRatePercent = customTaxRatePercent,
+            dailyWorkerIncludeLocalTax = dailyWorkerIncludeLocalTax
+        )
+        mutateAndEnqueue(
+            { st -> st.copy(activeStopwatches = st.activeStopwatches + session) },
+            { _, _ -> repository.upsertStopwatch(session) }
+        )
+    }
+
+    fun toggleBreakForShift(runtimeKey: String) {
+        val now = System.currentTimeMillis()
+        mutateAndEnqueue(
+            { st ->
+                val stopwatch = st.activeStopwatches.find { it.id == runtimeKey }
+                if (stopwatch != null) {
+                    val updatedList = st.activeStopwatches.map { s ->
+                        if (s.id != runtimeKey) s
+                        else if (!s.isPaused) {
+                            s.copy(isPaused = true, pausedAtEpochMillis = now)
+                        } else {
+                            val pauseStart = s.pausedAtEpochMillis ?: now
+                            val pauseDuration = (now - pauseStart).coerceAtLeast(0L)
+                            val nextIntervals = if (pauseDuration > 0L) {
+                                s.pauseIntervals + PauseInterval(pauseStart, now)
+                            } else {
+                                s.pauseIntervals
+                            }
+                            s.copy(
+                                isPaused = false,
+                                pausedAtEpochMillis = null,
+                                accumulatedManualPauseMillis = s.accumulatedManualPauseMillis + pauseDuration,
+                                pauseIntervals = nextIntervals
+                            )
+                        }
+                    }
+                    st.copy(activeStopwatches = updatedList)
+                } else {
+                    val jobId = runtimeKey.substringBeforeLast("_")
+                    val existing = st.scheduledRuntimes.find { it.key == runtimeKey }
+                    val nextRuntime = if (existing == null) {
+                        ScheduledShiftRuntime(
+                            key = runtimeKey,
+                            jobId = jobId,
+                            isManualPaused = true,
+                            manualPausedAtEpochMillis = now
+                        )
+                    } else if (!existing.isManualPaused) {
+                        existing.copy(isManualPaused = true, manualPausedAtEpochMillis = now)
+                    } else {
+                        val pauseStart = existing.manualPausedAtEpochMillis ?: now
+                        val pauseDuration = (now - pauseStart).coerceAtLeast(0L)
+                        val nextIntervals = if (pauseDuration > 0L) {
+                            existing.pauseIntervals + PauseInterval(pauseStart, now)
+                        } else {
+                            existing.pauseIntervals
+                        }
+                        existing.copy(
+                            isManualPaused = false,
+                            manualPausedAtEpochMillis = null,
+                            accumulatedManualPauseMillis = existing.accumulatedManualPauseMillis + pauseDuration,
+                            pauseIntervals = nextIntervals
+                        )
+                    }
+                    val filtered = st.scheduledRuntimes.filterNot { it.key == runtimeKey }
+                    st.copy(scheduledRuntimes = filtered + nextRuntime)
+                }
+            },
+            { _, next ->
+                val updatedStopwatch = next.activeStopwatches.find { it.id == runtimeKey }
+                if (updatedStopwatch != null) {
+                    repository.upsertStopwatch(updatedStopwatch)
+                } else {
+                    next.scheduledRuntimes.find { it.key == runtimeKey }?.let { rt ->
+                        repository.upsertScheduledRuntime(rt)
+                    }
+                }
+            }
+        )
+    }
+
+    fun restoreScheduledShift(runtimeKey: String) {
+        mutateAndEnqueue(
+            { st ->
+                val nextRuntimes = st.scheduledRuntimes.map { rt ->
+                    if (rt.key == runtimeKey) {
+                        rt.copy(
+                            clockedOutAtEpochMillis = null,
+                            isManualPaused = false,
+                            manualPausedAtEpochMillis = null
+                        )
+                    } else {
+                        rt
+                    }
+                }
+                st.copy(scheduledRuntimes = nextRuntimes)
+            },
+            { _, next ->
+                next.scheduledRuntimes.find { it.key == runtimeKey }?.let { rt ->
+                    repository.upsertScheduledRuntime(rt)
+                }
+            }
+        )
+    }
+
+    fun clockOutShift(runtimeKey: String) {
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        var createdRecord: WorkRecord? = null
+        var wasStopwatch = false
+        var updatedRuntime: ScheduledShiftRuntime? = null
+        mutateAndEnqueue(
+            { st ->
+                val stopwatch = st.activeStopwatches.find { it.id == runtimeKey }
+                if (stopwatch != null) {
+                    wasStopwatch = true
+                    val rec = buildStopwatchClockOutRecord(stopwatch, now, zone)
+                    createdRecord = rec
+                    st.copy(
+                        activeStopwatches = st.activeStopwatches.filterNot { it.id == runtimeKey },
+                        records = st.records + rec
+                    )
+                } else {
+                    wasStopwatch = false
+                    val jobId = runtimeKey.substringBeforeLast("_")
+                    val startMs = runtimeKey.substringAfterLast("_").toLongOrNull() ?: now
+                    val job = st.jobs.find { it.id == jobId }
+                    val existingRt = st.scheduledRuntimes.find { it.key == runtimeKey }
+                    val nextRt = (existingRt ?: ScheduledShiftRuntime(runtimeKey, jobId)).copy(
+                        isManualPaused = false,
+                        manualPausedAtEpochMillis = null,
+                        clockedOutAtEpochMillis = now
+                    )
+                    updatedRuntime = nextRt
+                    val rec = job?.let { buildScheduledClockOutRecord(it, startMs, existingRt, now, zone) }
+                    createdRecord = rec
+                    val nextRecords = if (rec != null) st.records + rec else st.records
+                    st.copy(
+                        scheduledRuntimes = st.scheduledRuntimes.filterNot { it.key == runtimeKey } + nextRt,
+                        records = nextRecords
+                    )
+                }
+            },
+            { _, _ ->
+                if (wasStopwatch) {
+                    val rec = createdRecord
+                    if (rec != null) {
+                        repository.clockOutStopwatchTx(runtimeKey, rec)
+                    } else {
+                        repository.deleteStopwatchRow(runtimeKey)
+                    }
+                } else {
+                    updatedRuntime?.let { rt ->
+                        repository.clockOutScheduledTx(rt, createdRecord)
+                    }
+                }
+            }
+        )
+    }
+
+    fun handleNotificationAction(action: String) {
+        val st = ensureLoadedSync()
+        if (action == AlbaToraStateHolder.ACTION_QUICK_CLOCK_IN) {
+            val jobId = st.settings.widgetConfig.defaultQuickJobId
+            val targetJob = st.jobs.find { it.id == jobId } ?: st.jobs.firstOrNull()
+            if (targetJob != null) {
+                val wage = PayrollCalculator.effectiveJobWage(targetJob, LocalDate.now())
+                startManualStopwatch(
+                    title = targetJob.name,
+                    emoji = targetJob.emoji,
+                    kind = targetJob.kind,
+                    payType = targetJob.payType,
+                    unitAmount = wage,
+                    jobId = targetJob.id,
+                    colorHex = targetJob.colorHex,
+                    allowance = targetJob.allowance,
+                    taxMode = targetJob.taxMode,
+                    customTaxRatePercent = targetJob.customTaxRatePercent,
+                    dailyWorkerIncludeLocalTax = targetJob.dailyWorkerIncludeLocalTax
+                )
+            }
+            return
+        }
+        val live = PayrollCalculator.evaluateLiveDashboard(getState(), System.currentTimeMillis())
+        val target = live.activeShifts.firstOrNull() ?: return
+        when (action) {
+            AlbaToraStateHolder.ACTION_TOGGLE_BREAK -> toggleBreakForShift(target.runtimeKey)
+            AlbaToraStateHolder.ACTION_CLOCK_OUT -> clockOutShift(target.runtimeKey)
+        }
+    }
+
+    companion object {
+        const val SCHEDULED_RUNTIME_RETENTION_DAYS = 7L
+
+        internal fun findExpiredScheduledRuntimeKeys(
+            runtimes: List<ScheduledShiftRuntime>,
+            nowEpochMillis: Long,
+            maxAgeDays: Long = SCHEDULED_RUNTIME_RETENTION_DAYS
+        ): List<String> {
+            val cutoffMs = nowEpochMillis - maxAgeDays * 24L * 60L * 60L * 1000L
+            return runtimes.mapNotNull { rt ->
+                val ts = rt.clockedOutAtEpochMillis
+                    ?: rt.key.substringAfterLast('_').toLongOrNull()
+                    ?: rt.manualPausedAtEpochMillis
+                if (ts != null && ts < cutoffMs) rt.key else null
+            }
+        }
+
+        internal fun buildStopwatchClockOutRecord(
+            stopwatch: ActiveStopwatchSession,
+            nowEpochMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault(),
+            recordId: String = UUID.randomUUID().toString()
+        ): WorkRecord {
+            // Clamp end to pause timestamp when paused; do NOT also add (now - pausedAt) to breakMinutes.
+            val effectiveEndMs = if (stopwatch.isPaused && stopwatch.pausedAtEpochMillis != null) {
+                stopwatch.pausedAtEpochMillis
+            } else {
+                nowEpochMillis
+            }
+            val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(stopwatch.startEpochMillis), zone)
+            val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(stopwatch.startEpochMillis + 60_000L, effectiveEndMs)), zone)
+            val startMin = startDt.hour * 60 + startDt.minute
+            var endMin = endDt.hour * 60 + endDt.minute
+            if (endMin == startMin) endMin = (startMin + 1) % 1440
+            val manualPauseMins = (stopwatch.accumulatedManualPauseMillis / 60_000.0).roundToInt()
+            val totalBreakMins = (stopwatch.unpaidBreakMinutes + manualPauseMins).coerceAtLeast(0)
+            return WorkRecord(
+                id = recordId,
+                jobId = stopwatch.jobId,
+                title = stopwatch.title,
+                emoji = stopwatch.emoji,
+                kind = stopwatch.kind,
+                colorHex = stopwatch.colorHex,
+                date = PayrollCalculator.formatDate(startDt.toLocalDate()),
+                startMinute = startMin,
+                endMinute = endMin,
+                status = ShiftStatus.NORMAL,
+                payType = stopwatch.payType,
+                unitAmount = stopwatch.unitAmount,
+                breakMinutes = totalBreakMins,
+                breakPayType = if (totalBreakMins > 0 && stopwatch.breakPayType == BreakPayType.PAID && manualPauseMins > 0) BreakPayType.UNPAID else stopwatch.breakPayType,
+                fixedBreakStartMinute = stopwatch.fixedBreakStartMinute,
+                fixedBreakEndMinute = stopwatch.fixedBreakEndMinute,
+                transportExpense = stopwatch.transportExpense,
+                mealExpense = stopwatch.mealExpense,
+                siteBonus = stopwatch.siteBonus,
+                extraDeduction = stopwatch.extraDeduction,
+                agencyFeeValue = stopwatch.agencyFeeValue,
+                agencyFeeType = stopwatch.agencyFeeType,
+                taxMode = stopwatch.taxMode,
+                customTaxRatePercent = stopwatch.customTaxRatePercent,
+                dailyWorkerIncludeLocalTax = stopwatch.dailyWorkerIncludeLocalTax,
+                allowance = stopwatch.allowance,
+                paymentStatus = if (stopwatch.kind == JobKind.SHORT_TERM) PaymentStatus.UNPAID else PaymentStatus.PAID
+            )
+        }
+
+        internal fun buildScheduledClockOutRecord(
+            job: Job,
+            startEpochMillis: Long,
+            existingRt: ScheduledShiftRuntime?,
+            nowEpochMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault(),
+            recordId: String = UUID.randomUUID().toString()
+        ): WorkRecord {
+            // Respect manual pause clamp so post-pause time isn't counted as worked or double-deducted.
+            val effectiveEndMs = if (existingRt?.isManualPaused == true && existingRt.manualPausedAtEpochMillis != null) {
+                existingRt.manualPausedAtEpochMillis
+            } else {
+                nowEpochMillis
+            }
+            val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(startEpochMillis), zone)
+            val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(startEpochMillis + 60_000L, effectiveEndMs)), zone)
+            val startMin = startDt.hour * 60 + startDt.minute
+            var endMin = endDt.hour * 60 + endDt.minute
+            if (endMin == startMin) endMin = (startMin + 1) % 1440
+
+            val slot = job.schedules.find {
+                it.dayOfWeek == startDt.dayOfWeek.value && it.startMinute == startMin
+            }
+            val plannedDurMins = slot?.let { PayrollCalculator.rawDurationMinutes(it.startMinute, it.endMinute) }
+            val actualDurMins = PayrollCalculator.rawDurationMinutes(startMin, endMin)
+            val slotBreakMins = if (slot != null) {
+                if (slot.autoRecommendBreak) {
+                    PayrollCalculator.recommendedBreakMinutes(actualDurMins)
+                } else {
+                    slot.breakMinutes.coerceAtMost(actualDurMins)
+                }
+            } else 0
+            val manualPauseMins = ((existingRt?.accumulatedManualPauseMillis ?: 0L) / 60_000.0).roundToInt()
+            val totalBreakMins = (slotBreakMins + manualPauseMins).coerceAtLeast(0)
+            val resolvedBreakPayType = if (slot != null) {
+                if (manualPauseMins > 0 && slot.breakPayType == BreakPayType.PAID) BreakPayType.UNPAID else slot.breakPayType
+            } else {
+                BreakPayType.UNPAID
+            }
+            val plannedEndMs = plannedDurMins?.let { startEpochMillis + it * 60_000L }
+            val isEarlyLeave = plannedEndMs != null && (plannedEndMs - effectiveEndMs) >= AlbaToraStateHolder.EARLY_LEAVE_GRACE_MINUTES * 60_000L
+
+            return WorkRecord(
+                id = recordId,
+                jobId = job.id,
+                title = job.name,
+                emoji = job.emoji,
+                kind = JobKind.REGULAR,
+                colorHex = job.colorHex,
+                date = PayrollCalculator.formatDate(startDt.toLocalDate()),
+                startMinute = startMin,
+                endMinute = endMin,
+                status = if (isEarlyLeave) ShiftStatus.EARLY_LEAVE else ShiftStatus.NORMAL,
+                payType = job.payType,
+                unitAmount = PayrollCalculator.effectiveJobWage(job, startDt.toLocalDate()),
+                breakMinutes = totalBreakMins,
+                breakPayType = resolvedBreakPayType,
+                fixedBreakStartMinute = slot?.fixedBreakStartMinute,
+                fixedBreakEndMinute = slot?.fixedBreakEndMinute,
+                taxMode = job.taxMode,
+                customTaxRatePercent = job.customTaxRatePercent,
+                dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                allowance = job.allowance,
+                isScheduledOverride = true,
+                paymentStatus = PaymentStatus.PAID
+            )
+        }
+    }
+}

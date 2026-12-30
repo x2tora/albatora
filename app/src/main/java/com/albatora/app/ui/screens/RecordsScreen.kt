@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
+import com.albatora.app.domain.SettlementSummary
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PaymentStatus
@@ -81,6 +82,8 @@ fun RecordsScreen(
     contentPadding: PaddingValues = PaddingValues(bottom = 16.dp),
     header: (LazyListScope.() -> Unit)? = null,
     externalUnpaidFilterNonce: Int = 0,
+    globalUnpaidSummaryOverride: Pair<Long, List<ResolvedRecordItem>>? = null,
+    currentMonthSummaryOverride: SettlementSummary? = null,
     selectionMode: Boolean = false,
     selectedIds: Set<String> = emptySet(),
     onEnterSelectionMode: (String) -> Unit = {},
@@ -126,7 +129,10 @@ fun RecordsScreen(
         }
     }
 
-    val globalUnpaidPair = remember(state, today) { PayrollCalculator.calculateGlobalUnpaidSummary(state, today) }
+    val fallbackUnpaidPair = remember(state, today, globalUnpaidSummaryOverride) {
+        globalUnpaidSummaryOverride ?: PayrollCalculator.calculateGlobalUnpaidSummary(state, today)
+    }
+    val globalUnpaidPair = globalUnpaidSummaryOverride ?: fallbackUnpaidPair
 
     val periodPair = remember(state, filterJobId, anchorMonth) {
         val job = filterJobId?.let { id -> state.jobs.find { it.id == id } }
@@ -137,8 +143,15 @@ fun RecordsScreen(
         }
     }
 
-    val summary = remember(state, modeTab, periodPair, filterJobId, today) {
-        if (modeTab == 0) {
+    val useCurrentMonthOverride = modeTab == 0 &&
+        filterJobId == null &&
+        anchorMonth == YearMonth.from(today) &&
+        currentMonthSummaryOverride != null
+
+    val computedSummary = remember(state, modeTab, periodPair, filterJobId, today, useCurrentMonthOverride) {
+        if (useCurrentMonthOverride) {
+            null
+        } else if (modeTab == 0) {
             PayrollCalculator.calculateSettlementSummary(
                 state = state,
                 fromDate = periodPair.first,
@@ -155,6 +168,17 @@ fun RecordsScreen(
                 onlyUnpaid = true
             )
         }
+    }
+    val summary = if (useCurrentMonthOverride && currentMonthSummaryOverride != null) {
+        currentMonthSummaryOverride
+    } else {
+        computedSummary ?: PayrollCalculator.calculateSettlementSummary(
+            state = state,
+            fromDate = periodPair.first,
+            toDate = periodPair.second,
+            filterJobId = filterJobId,
+            onlyUnpaid = modeTab != 0
+        )
     }
 
     val filteredItems = remember(summary.items, searchQuery, kindFilter) {

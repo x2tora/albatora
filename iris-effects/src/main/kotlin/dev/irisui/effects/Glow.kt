@@ -107,20 +107,18 @@ fun Modifier.touchGlow(
 ): Modifier {
     val alpha = remember { Animatable(0f) }
     var position by remember { mutableStateOf(Offset.Unspecified) }
-    var pressed by remember { mutableStateOf(false) }
-    var animJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(enabled) {
         if (!enabled) {
-            pressed = false
-            animJob?.cancel()
-            animJob = null
             alpha.snapTo(0f)
+            position = Offset.Unspecified
         }
     }
     if (!enabled) return this
     return this
         .pointerInput(Unit) {
+            var isPressed = false
+            var animJob: Job? = null
             try {
                 awaitPointerEventScope {
                     while (true) {
@@ -128,23 +126,30 @@ fun Modifier.touchGlow(
                         val active = event.changes.firstOrNull { it.pressed }
                         if (active != null) {
                             position = active.position
-                            if (!pressed) {
-                                pressed = true
+                            if (!isPressed) {
+                                isPressed = true
                                 animJob?.cancel()
                                 animJob = scope.launch { alpha.animateTo(1f, tween(110)) }
                             }
-                        } else if (pressed || alpha.value > 0f || alpha.targetValue > 0f) {
-                            pressed = false
+                        } else if (isPressed || alpha.value > 0f || alpha.targetValue > 0f) {
+                            isPressed = false
                             animJob?.cancel()
-                            animJob = scope.launch { alpha.animateTo(0f, tween(320)) }
+                            animJob = scope.launch {
+                                alpha.animateTo(0f, tween(320))
+                                if (!isPressed && alpha.value <= 0f) {
+                                    position = Offset.Unspecified
+                                }
+                            }
                         }
                     }
                 }
             } finally {
-                pressed = false
+                isPressed = false
                 animJob?.cancel()
-                animJob = null
-                scope.launch { alpha.snapTo(0f) }
+                scope.launch {
+                    alpha.snapTo(0f)
+                    position = Offset.Unspecified
+                }
             }
         }
         .drawWithContent {

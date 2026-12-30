@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.irisui.core.IrisTheme
 import dev.irisui.core.LocalOverlayHost
 import dev.irisui.core.OverlayHost
@@ -35,11 +36,19 @@ fun IrisPopupHost(
     val host = remember { OverlayHost() }
     val backdrop = rememberBackdrop(isModal = true)
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().backdropSource(backdrop).background(IrisTheme.colors.background)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .backdropSource(backdrop, captureKey = { host.captureKey })
+                .background(IrisTheme.colors.background),
+        ) {
             CompositionLocalProvider(LocalOverlayHost provides host) { content() }
         }
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
-            OverlayHostLayer(host)
+            Box(Modifier.fillMaxSize().graphicsLayer()) {
+                OverlayHostLayer(host)
+            }
         }
     }
 }
