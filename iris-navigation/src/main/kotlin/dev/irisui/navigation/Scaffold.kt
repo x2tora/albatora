@@ -70,6 +70,8 @@ fun IrisScaffold(
     fabAbovePill: Boolean = false,
     /** Lift the bottom bar above the IME keyboard when true (for form screens with bottom CTAs). */
     imeAwareBottomBar: Boolean = false,
+    /** Dock bottomBar edge-to-edge at the bottom without floating pill margins/insets. */
+    dockedBottomBar: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val colors = IrisTheme.colors
@@ -80,7 +82,11 @@ fun IrisScaffold(
     val topBarHeight = if (topBar != null) IrisTopBarDefaults.Height else 0.dp
     val hasBottom = bottomBar != null || floatingActionButton != null
     val fabAbove = fabAbovePill && floatingActionButton != null && bottomBar != null
-    val bottomArea = if (hasBottom) 66.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp) else 0.dp
+    val bottomArea = when {
+        !hasBottom -> 0.dp
+        dockedBottomBar -> 96.dp
+        else -> 66.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp)
+    }
     val contentBottom = maxOf(
         navBottom + bottomArea,
         imeBottom + if (imeAwareBottomBar && hasBottom) bottomArea else 0.dp,
@@ -114,20 +120,25 @@ fun IrisScaffold(
             }
 
             if (hasBottom) {
-                val bottomInsetMod = if (imeAwareBottomBar) {
-                    Modifier.windowInsetsPadding(
-                        WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom),
-                    )
+                val bottomContainerModifier = if (dockedBottomBar) {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
                 } else {
-                    Modifier.navigationBarsPadding()
-                }
-                Box(
+                    val bottomInsetMod = if (imeAwareBottomBar) {
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom),
+                        )
+                    } else {
+                        Modifier.navigationBarsPadding()
+                    }
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .then(bottomInsetMod)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                ) {
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                }
+                Box(bottomContainerModifier) {
                     if (fabAbove) {
                         Column(
                             Modifier.fillMaxWidth(),
@@ -294,6 +305,7 @@ fun IrisLargeTitleScaffold(
     floatingActionButton: (@Composable () -> Unit)? = null,
     fabAbovePill: Boolean = false,
     imeAwareBottomBar: Boolean = false,
+    dockedBottomBar: Boolean = false,
     titleCollapse: TitleCollapse = TitleCollapse.Fade,
     content: @Composable LargeTitleScope.(PaddingValues) -> Unit,
 ) {
@@ -326,6 +338,7 @@ fun IrisLargeTitleScaffold(
         floatingActionButton = floatingActionButton,
         fabAbovePill = fabAbovePill,
         imeAwareBottomBar = imeAwareBottomBar,
+        dockedBottomBar = dockedBottomBar,
         content = { padding -> scope.content(padding) },
     )
 }

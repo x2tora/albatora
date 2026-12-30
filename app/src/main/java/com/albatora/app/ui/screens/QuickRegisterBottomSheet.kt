@@ -96,7 +96,8 @@ fun QuickRegisterBottomSheet(
     IrisBottomSheet(
         visible = show,
         onDismissRequest = onDismiss,
-        showHandle = true
+        showHandle = true,
+        floatingCard = true
     ) {
         Column(
             modifier = Modifier

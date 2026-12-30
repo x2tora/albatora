@@ -244,6 +244,7 @@ fun MainScaffoldScreen(
                                 title = tabTitles.getOrElse(selectedTab) { "알바토라" },
                                 subtitle = tabSubtitle,
                                 scrollOffset = activeListState.titleScrollOffset(),
+                                dockedBottomBar = !showSelectionBar,
                                 actions = {
                                     if (selectedTab == 2) {
                                         IrisIconButton(
@@ -309,7 +310,6 @@ fun MainScaffoldScreen(
                                         IrisBottomNavPill(
                                             items = navItems,
                                             selectedIndex = selectedTab,
-                                            modifier = Modifier.widthIn(max = 344.dp),
                                             centerAction = NavCenterAction(
                                                 onClick = { showQuickRegisterSheet = true },
                                                 contentDescription = "빠른 등록"
@@ -646,7 +646,7 @@ fun MainScaffoldScreen(
         // Glass Floating Toast Host
         AlbaGlassToastHost(
             state = toastState,
-            bottomInsetPadding = 96.dp
+            bottomInsetPadding = 112.dp
         )
     }
 }
