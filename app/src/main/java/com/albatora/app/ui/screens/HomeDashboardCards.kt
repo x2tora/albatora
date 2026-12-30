@@ -202,7 +202,7 @@ internal fun ActiveFocusTimerCard(
                     leadingIcon = AlbaIcons.Stop,
                     color = colors.destructive,
                     onClick = onClockOut,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.25f)
                 )
                 IrisIconButton(
                     icon = IrisIcons.Plus,

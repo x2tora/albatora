@@ -37,10 +37,10 @@
 - [x] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 4 로컬 커밋
 
 ### Phase 5 — 풀 테스트 게이트 · Baseline Profile · APK 빌드 · Google Drive 전달
-- [ ] 도메인/SQLite/엔진/어댑터/SAF 병합 단위 테스트 확충
-- [ ] Roborazzi JVM 스크린샷 골든 (`recordRoborazziDebug` → `verifyRoborazziDebug`)
-- [ ] Compose UI 계측 테스트 (`connectedDebugAndroidTest`)
-- [ ] Baseline Profile (`androidx.profileinstaller` + `baseline-prof.txt`) 패키징 확인
-- [ ] 순차 `testDebugUnitTest verifyRoborazziDebug assembleRelease` + `apksigner` V2 검증 + 에뮬레이터 QA(0 `AndroidRuntime:E`)
-- [ ] Checkpoint 5 로컬 커밋 (버전 상향·push·tag·GitHub Release는 보류)
+- [x] 도메인/SQLite/엔진/어댑터/SAF 병합 단위 테스트 확충
+- [x] Roborazzi JVM 스크린샷 골든 (`recordRoborazziDebug` → `verifyRoborazziDebug`)
+- [x] Compose UI 계측 테스트 (`connectedDebugAndroidTest`)
+- [x] Baseline Profile (`androidx.profileinstaller` + `baseline-prof.txt`) 패키징 확인
+- [x] 순차 `testDebugUnitTest verifyRoborazziDebug assembleRelease` + `apksigner` V2 검증 + 에뮬레이터 QA(0 `AndroidRuntime:E`)
+- [x] Checkpoint 5 로컬 커밋 (버전 상향·push·tag·GitHub Release는 보류)
 - [ ] Google Drive `orca-test` 폴더에 `AlbaTora-v5.0.0.apk`, `AutoClicker-v6.0.0.apk`, `ToraBox-v6.0.0.apk` 저장 및 링크 전달

@@ -1,0 +1,32 @@
+# AlbaTora Baseline Profile (ART Human-Readable Format)
+# Compiled by AGP profgen during release builds (compileReleaseArtProfile).
+
+# App entry point & startup
+Lcom/albatora/app/MainActivity;
+HSPLcom/albatora/app/MainActivity;->**(**)**
+
+# ViewModel & reactive state orchestration
+Lcom/albatora/app/viewmodel/**;
+HSPLcom/albatora/app/viewmodel/**;->**(**)**
+
+# SQLite WAL persistence, repository, and state holder
+Lcom/albatora/app/data/**;
+HSPLcom/albatora/app/data/**;->**(**)**
+
+# Payroll, analytics, live shift, and export domain logic
+Lcom/albatora/app/domain/**;
+HSPLcom/albatora/app/domain/**;->**(**)**
+
+# Primary UI screens & theme tokens
+Lcom/albatora/app/ui/screens/**;
+HSPLcom/albatora/app/ui/screens/**;->**(**)**
+Lcom/albatora/app/ui/theme/**;
+HSPLcom/albatora/app/ui/theme/**;->**(**)**
+
+# Iris UI Kit (vendored design system)
+Ldev/irisui/**;
+HSPLdev/irisui/**;->**(**)**
+
+# Kotlinx Serialization runtime & route/model serializers
+Lkotlinx/serialization/**;
+HSPLkotlinx/serialization/**;->**(**)**

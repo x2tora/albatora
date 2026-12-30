@@ -25,6 +25,14 @@
 -keep class com.albatora.app.data.AlbaToraDatabaseHelper { *; }
 -keep class com.albatora.app.data.AutoBackupWorker { <init>(...); }
 
+# WorkManager & Room (R8 full mode strips reflective WorkDatabase_Impl / Initializer constructors)
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.startup.Initializer { <init>(); }
+
 -dontwarn kotlinx.serialization.**
 
 # Strip verbose/debug/info logs from release builds
