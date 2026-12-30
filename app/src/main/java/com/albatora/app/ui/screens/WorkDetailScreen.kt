@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +87,9 @@ fun WorkDetailScreen(
     onTogglePaid: () -> Unit,
     onConfirmVirtual: () -> Unit,
     onShowQrDialog: (title: String, payload: String) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    embedded: Boolean = false,
+    embeddedContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
@@ -220,68 +223,56 @@ fun WorkDetailScreen(
         }
     }
 
-    IrisLargeTitleScaffold(
-        title = "근무 상세",
-        subtitle = rec.date,
-        scrollOffset = listState.titleScrollOffset(),
-        navigationIcon = { IrisBackButton(onBack) },
-        actions = {
-            IrisIconButton(
-                icon = AlbaIcons.Edit,
-                onClick = onEdit,
-                contentDescription = "수정"
-            )
-        },
-        bottomBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IrisSecondaryButton(
-                    text = "PNG",
-                    leadingIcon = AlbaIcons.Share,
-                    modifier = Modifier.weight(0.95f),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    onClick = {
-                        ExportManager.renderWorkDetailCardPngUri(context, item)
-                            .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
-                            .onFailure { onNotify("이미지 카드 생성 실패") }
-                    }
-                )
-                IrisSecondaryButton(
-                    text = "QR",
-                    leadingIcon = AlbaIcons.QrCode,
-                    modifier = Modifier.weight(0.85f),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    onClick = {
-                        onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
-                    }
-                )
-                IrisPrimaryButton(
-                    text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "입금 대기 전환",
-                    color = when {
-                        item.isVirtualSchedule -> colors.accent
-                        rec.paymentStatus == PaymentStatus.UNPAID -> semantic.successButton
-                        else -> semantic.warningButton
-                    },
-                    modifier = Modifier.weight(1.3f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    onClick = {
-                        if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
-                    }
+    val actionBar: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (embedded) {
+                IrisIconButton(
+                    icon = AlbaIcons.Edit,
+                    onClick = onEdit,
+                    contentDescription = "수정"
                 )
             }
+            IrisSecondaryButton(
+                text = "PNG",
+                leadingIcon = AlbaIcons.Share,
+                modifier = Modifier.weight(0.95f),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                onClick = {
+                    ExportManager.renderWorkDetailCardPngUri(context, item)
+                        .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
+                        .onFailure { onNotify("이미지 카드 생성 실패") }
+                }
+            )
+            IrisSecondaryButton(
+                text = "QR",
+                leadingIcon = AlbaIcons.QrCode,
+                modifier = Modifier.weight(0.85f),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                onClick = {
+                    onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
+                }
+            )
+            IrisPrimaryButton(
+                text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "입금 대기 전환",
+                color = when {
+                    item.isVirtualSchedule -> colors.accent
+                    rec.paymentStatus == PaymentStatus.UNPAID -> semantic.successButton
+                    else -> semantic.warningButton
+                },
+                modifier = Modifier.weight(1.3f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                onClick = {
+                    if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
+                }
+            )
         }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-            flingBehavior = rememberIrisFlingBehavior(),
-            contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "wd_large_title") { LargeTitle() }
+    }
 
+    val detailBody: LazyListScope.() -> Unit = {
             // 1. Boarding-Pass Hero Card (Tier 1)
             item(key = "wd_hero") {
                 val notchY = if (topSectionHeightPx > 0) {
@@ -644,6 +635,60 @@ fun WorkDetailScreen(
                         }
                     }
                 }
+            }
+    }
+
+    if (embedded) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                flingBehavior = rememberIrisFlingBehavior(),
+                contentPadding = PaddingValues(
+                    top = embeddedContentPadding.calculateTopPadding() + 8.dp,
+                    bottom = 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                detailBody()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AlbaIris.spacing.md,
+                        end = AlbaIris.spacing.md,
+                        top = 4.dp,
+                        bottom = embeddedContentPadding.calculateBottomPadding() + 12.dp
+                    )
+            ) {
+                actionBar()
+            }
+        }
+    } else {
+        IrisLargeTitleScaffold(
+            title = "근무 상세",
+            subtitle = rec.date,
+            scrollOffset = listState.titleScrollOffset(),
+            navigationIcon = { IrisBackButton(onBack) },
+            actions = {
+                IrisIconButton(
+                    icon = AlbaIcons.Edit,
+                    onClick = onEdit,
+                    contentDescription = "수정"
+                )
+            },
+            bottomBar = { actionBar() }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                flingBehavior = rememberIrisFlingBehavior(),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "wd_large_title") { LargeTitle() }
+                detailBody()
             }
         }
     }

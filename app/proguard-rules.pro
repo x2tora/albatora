@@ -23,6 +23,7 @@
 -keep class com.albatora.app.viewmodel.** { *; }
 -keep class com.albatora.app.service.** { *; }
 -keep class com.albatora.app.data.AlbaToraDatabaseHelper { *; }
+-keep class com.albatora.app.data.AutoBackupWorker { <init>(...); }
 
 -dontwarn kotlinx.serialization.**
 

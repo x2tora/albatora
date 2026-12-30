@@ -24,9 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.tnum
@@ -87,11 +89,15 @@ fun AppUpdateDialog(
     val isDownloading = phase is AppUpdatePhase.Downloading
 
     val title = when (phase) {
-        is AppUpdatePhase.Available -> "새 버전 업데이트 안내"
-        is AppUpdatePhase.Downloading -> "업데이트 다운로드 중"
-        is AppUpdatePhase.ReadyToInstall -> if (phase.needsPermission) "설치 권한 허용 필요" else "설치 준비 완료"
-        is AppUpdatePhase.Error -> "업데이트 오류"
-        null -> "앱 업데이트"
+        is AppUpdatePhase.Available -> stringResource(R.string.update_title_available)
+        is AppUpdatePhase.Downloading -> stringResource(R.string.update_title_downloading)
+        is AppUpdatePhase.ReadyToInstall -> if (phase.needsPermission) {
+            stringResource(R.string.update_title_permission)
+        } else {
+            stringResource(R.string.update_title_ready)
+        }
+        is AppUpdatePhase.Error -> stringResource(R.string.update_title_error)
+        null -> stringResource(R.string.update_title_default)
     }
 
     IrisDialogContainer(
@@ -130,8 +136,13 @@ fun AppUpdateDialog(
                     when (activePhase) {
                         is AppUpdatePhase.Available -> {
                             val rel = activePhase.release
-                            val notes = rel.releaseNotes.ifBlank { "성능 개선 및 오류 수정이 포함된 최신 버전입니다." }
+                            val notes = rel.releaseNotes.ifBlank { stringResource(R.string.update_notes_default) }
                             val notesShape = AlbaIris.shapes.sm
+                            val sizeText = if (rel.selectedAsset.sizeBytes <= 0L) {
+                                stringResource(R.string.update_size_checking)
+                            } else {
+                                formatMb(rel.selectedAsset.sizeBytes)
+                            }
                             IrisText(
                                 text = "v${uiState.currentVersionName} → v${rel.versionName}",
                                 style = IrisTheme.typography.title.tnum(),
@@ -140,7 +151,7 @@ fun AppUpdateDialog(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             IrisText(
-                                text = "기기 맞춤 패키지: ${rel.matchedAbiLabel} (${formatMb(rel.selectedAsset.sizeBytes)})",
+                                text = stringResource(R.string.update_abi_package_format, rel.matchedAbiLabel, sizeText),
                                 style = IrisTheme.typography.caption.tnum().copy(fontWeight = FontWeight.Normal),
                                 color = colors.contentSecondary,
                                 textAlign = TextAlign.Center,
@@ -163,12 +174,12 @@ fun AppUpdateDialog(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
                                 IrisSecondaryButton(
-                                    text = "나중에",
+                                    text = stringResource(R.string.update_btn_later),
                                     onClick = onDismiss,
                                     modifier = Modifier.weight(1f)
                                 )
                                 IrisPrimaryButton(
-                                    text = "업데이트",
+                                    text = stringResource(R.string.update_btn_update),
                                     onClick = onStartDownload,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -183,7 +194,7 @@ fun AppUpdateDialog(
                                 String.format(Locale.US, "%.2f", activePhase.totalBytes / (1024.0 * 1024.0))
                             } else "?"
                             IrisText(
-                                text = "v${activePhase.release.versionName} 내려받는 중 $pct%",
+                                text = stringResource(R.string.update_downloading_format, activePhase.release.versionName, pct),
                                 style = IrisTheme.typography.body.tnum(),
                                 color = colors.content,
                                 textAlign = TextAlign.Center,
@@ -205,9 +216,9 @@ fun AppUpdateDialog(
                         is AppUpdatePhase.ReadyToInstall -> {
                             IrisText(
                                 text = if (activePhase.needsPermission) {
-                                    "보안 설정에서 '알바토라'의 출처를 알 수 없는 앱 설치 권한을 허용한 뒤 [설치 실행]을 눌러 주세요."
+                                    stringResource(R.string.update_ready_permission_desc)
                                 } else {
-                                    "v${activePhase.release.versionName} 다운로드가 끝났습니다. 지금 설치를 계속 진행할까요?"
+                                    stringResource(R.string.update_ready_desc, activePhase.release.versionName)
                                 },
                                 style = IrisTheme.typography.bodySmall,
                                 color = colors.contentSecondary,
@@ -219,19 +230,19 @@ fun AppUpdateDialog(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
                                 IrisSecondaryButton(
-                                    text = "닫기",
+                                    text = stringResource(R.string.update_btn_close),
                                     onClick = onDismiss,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (activePhase.needsPermission) {
                                     IrisSecondaryButton(
-                                        text = "권한 설정",
+                                        text = stringResource(R.string.update_btn_permission_settings),
                                         onClick = onOpenPermissionSettings,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                                 IrisPrimaryButton(
-                                    text = "설치 실행",
+                                    text = stringResource(R.string.update_btn_install),
                                     onClick = onInstallReadyApk,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -251,13 +262,13 @@ fun AppUpdateDialog(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
                                 IrisSecondaryButton(
-                                    text = "닫기",
+                                    text = stringResource(R.string.update_btn_close),
                                     onClick = onDismiss,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (activePhase.release != null) {
                                     IrisPrimaryButton(
-                                        text = "다시 시도",
+                                        text = stringResource(R.string.update_btn_retry),
                                         onClick = onStartDownload,
                                         modifier = Modifier.weight(1f)
                                     )

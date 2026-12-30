@@ -5,13 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,12 +27,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.BuildConfig
+import com.albatora.app.R
 import com.albatora.app.data.AutoBackupManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.AlbaToraDataState
+import com.albatora.app.model.BackupDiffSummary
 import com.albatora.app.model.LocalSnapshotMeta
 import com.albatora.app.model.ThemeOption
 import com.albatora.app.model.UserPersona
@@ -50,6 +55,7 @@ import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.iris.AlbaMetricTile
 import com.albatora.app.ui.theme.tnum
+import com.albatora.app.util.AppLocaleHelper
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
 import dev.irisui.content.IrisIconTile
@@ -78,6 +84,7 @@ fun MoreSettingsScreen(
     updateUiState: AppUpdateUiState,
     onBack: () -> Unit,
     onUpdateTheme: (ThemeOption) -> Unit,
+    onUpdateAppLanguage: (String) -> Unit,
     onUpdateAmoledBlack: (Boolean) -> Unit,
     onUpdateWideDualLayout: (Boolean) -> Unit,
     onUpdateOngoingNotification: (Boolean) -> Unit,
@@ -95,10 +102,12 @@ fun MoreSettingsScreen(
     onRestoreLocalSnapshot: (Long) -> Unit,
     onExportJson: () -> String,
     onPreviewBackupJson: (String) -> Result<AlbaToraDataState>,
+    onComputeBackupDiff: (AlbaToraDataState) -> BackupDiffSummary,
     onImportJson: (String) -> Result<Unit>,
     onMergeJson: (String) -> Result<Unit>,
     onUpdateAutoBackupTreeUri: (String?) -> Unit,
     onRunAutoBackupNow: () -> Result<String>,
+    onReadLatestAutoBackup: () -> Result<String>,
     onResetAllData: () -> Unit,
     onCheckForUpdate: () -> Unit,
     onNotify: (String) -> Unit
@@ -131,7 +140,7 @@ fun MoreSettingsScreen(
         if (granted) {
             action?.invoke()
         } else {
-            onNotify("알림 권한이 허용되어야 알림을 받을 수 있습니다")
+            onNotify(context.getString(R.string.settings_noti_permission_required))
         }
     }
 
@@ -158,10 +167,24 @@ fun MoreSettingsScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var pendingImportBackup by remember { mutableStateOf<Pair<String, AlbaToraDataState>?>(null) }
     var lastImportBackup by remember { mutableStateOf<Pair<String, AlbaToraDataState>?>(null) }
+    var pendingImportDiff by remember { mutableStateOf<BackupDiffSummary?>(null) }
+    var lastImportDiff by remember { mutableStateOf<BackupDiffSummary?>(null) }
     var snapshots by remember { mutableStateOf<List<LocalSnapshotMeta>>(emptyList()) }
 
     if (pendingImportBackup != null) {
         lastImportBackup = pendingImportBackup
+    }
+    if (pendingImportDiff != null) {
+        lastImportDiff = pendingImportDiff
+    }
+
+    fun openBackupPreview(raw: String) {
+        onPreviewBackupJson(raw)
+            .onSuccess { parsed ->
+                pendingImportBackup = raw to parsed
+                pendingImportDiff = onComputeBackupDiff(parsed)
+            }
+            .onFailure { onNotify(context.getString(R.string.settings_toast_import_invalid)) }
     }
 
     val exportFileLauncher = rememberLauncherForActivityResult(
@@ -171,9 +194,9 @@ fun MoreSettingsScreen(
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(onExportJson().toByteArray(Charsets.UTF_8))
-                } ?: error("파일 쓰기 실패")
-            }.onSuccess { onNotify("JSON 백업을 저장했습니다") }
-                .onFailure { onNotify("백업 저장 실패") }
+                } ?: error("write failed")
+            }.onSuccess { onNotify(context.getString(R.string.settings_toast_export_success)) }
+                .onFailure { onNotify(context.getString(R.string.settings_toast_export_fail)) }
         }
     }
 
@@ -183,12 +206,9 @@ fun MoreSettingsScreen(
         if (uri != null) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("파일 읽기 실패")
-            }.onSuccess { raw ->
-                onPreviewBackupJson(raw)
-                    .onSuccess { parsed -> pendingImportBackup = raw to parsed }
-                    .onFailure { onNotify("올바른 알바토라 JSON 백업이 아닙니다") }
-            }.onFailure { onNotify("백업 파일 열기 실패") }
+                    ?: error("read failed")
+            }.onSuccess(::openBackupPreview)
+                .onFailure { onNotify(context.getString(R.string.settings_toast_import_open_fail)) }
         }
     }
 
@@ -199,8 +219,8 @@ fun MoreSettingsScreen(
             AutoBackupManager.persistTreePermission(context, treeUri)
             onUpdateAutoBackupTreeUri(treeUri.toString())
             onRunAutoBackupNow()
-                .onSuccess { onNotify("자동 백업 폴더 연결 완료: $it") }
-                .onFailure { onNotify("자동 백업 폴더 연결됨") }
+                .onSuccess { onNotify(context.getString(R.string.settings_toast_saf_connected_file, it)) }
+                .onFailure { onNotify(context.getString(R.string.settings_toast_saf_connected)) }
         }
     }
 
@@ -211,339 +231,468 @@ fun MoreSettingsScreen(
         BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
     }
 
+    val currentLangTag = remember(context, state.settings.appLanguage, permissionRefreshTick) {
+        AppLocaleHelper.getEffectiveSelectionTag(context, state.settings.appLanguage)
+    }
+    val langTags = remember {
+        listOf(AppLocaleHelper.LANG_SYSTEM, AppLocaleHelper.LANG_KO, AppLocaleHelper.LANG_EN)
+    }
+
+    val themeSection: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.settings_sec_theme),
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    item {
+                        Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm)) {
+                            IrisSegmentedTabs(
+                                options = listOf(
+                                    stringResource(R.string.settings_theme_system),
+                                    stringResource(R.string.settings_theme_light),
+                                    stringResource(R.string.settings_theme_dark)
+                                ),
+                                selectedIndex = when (state.settings.themeOption) {
+                                    ThemeOption.SYSTEM -> 0
+                                    ThemeOption.LIGHT -> 1
+                                    ThemeOption.DARK -> 2
+                                },
+                                onSelectedChange = { idx ->
+                                    onUpdateTheme(
+                                        when (idx) {
+                                            0 -> ThemeOption.SYSTEM
+                                            1 -> ThemeOption.LIGHT
+                                            else -> ThemeOption.DARK
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                        ) {
+                            IrisText(
+                                text = stringResource(R.string.settings_language_label),
+                                style = IrisTheme.typography.headline,
+                                color = colors.content
+                            )
+                            IrisText(
+                                text = stringResource(R.string.settings_language_desc),
+                                style = IrisTheme.typography.caption,
+                                color = colors.contentSecondary
+                            )
+                            IrisSegmentedTabs(
+                                options = listOf(
+                                    stringResource(R.string.settings_lang_system),
+                                    stringResource(R.string.settings_lang_ko),
+                                    stringResource(R.string.settings_lang_en)
+                                ),
+                                selectedIndex = langTags.indexOf(currentLangTag).coerceAtLeast(0),
+                                onSelectedChange = { idx ->
+                                    val nextTag = langTags[idx]
+                                    if (nextTag != currentLangTag) {
+                                        onUpdateAppLanguage(nextTag)
+                                        AppLocaleHelper.applyLocale(context, nextTag)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_amoled_title),
+                            supporting = stringResource(R.string.settings_amoled_desc),
+                            leading = { IrisIconTile(AlbaIcons.Moon, AlbaIris.colors.categorySlate, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.amoledBlackEnabled,
+                                    onCheckedChange = onUpdateAmoledBlack
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_wide_layout_title),
+                            supporting = stringResource(R.string.settings_wide_layout_desc),
+                            leading = { IrisIconTile(AlbaIcons.Layers, colors.accent, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.wideDualLayoutEnabled,
+                                    onCheckedChange = onUpdateWideDualLayout
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_widget_studio_title),
+                            supporting = stringResource(
+                                R.string.settings_widget_studio_desc,
+                                state.settings.widgetConfig.themeStyle.label,
+                                state.settings.widgetConfig.opacity.label
+                            ),
+                            leading = { IrisIconTile(AlbaIcons.Widget, AlbaIris.colors.categoryCyan, size = 36.dp) },
+                            showChevron = true,
+                            onClick = onOpenWidgetStudio
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val notificationsSection: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.settings_sec_notifications),
+                topPadding = if (horizontalPad) AlbaIris.spacing.lg else 0.dp
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_ongoing_noti_title),
+                            supporting = stringResource(R.string.settings_ongoing_noti_desc),
+                            leading = { IrisIconTile(AlbaIcons.Clock, colors.accent, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.ongoingNotificationEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) enableWithNotificationPermission { onUpdateOngoingNotification(true) }
+                                        else onUpdateOngoingNotification(false)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        item {
+                            val canPromoted = remember(context, permissionRefreshTick) {
+                                LiveUpdateNotificationHelper.canPostPromoted(context)
+                            }
+                            IrisListItem(
+                                headline = stringResource(R.string.settings_live_chip_title),
+                                supporting = stringResource(
+                                    if (canPromoted) R.string.settings_live_chip_allowed else R.string.settings_live_chip_needed
+                                ),
+                                leading = { IrisIconTile(IrisIcons.Bell, if (canPromoted) semantic.success else semantic.warning, size = 36.dp) },
+                                showChevron = true,
+                                onClick = { LiveUpdateNotificationHelper.openPromotionSettings(context) }
+                            )
+                        }
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_auto_dnd_title),
+                            supporting = stringResource(
+                                if (hasDndAccess) R.string.settings_auto_dnd_allowed else R.string.settings_permission_needed
+                            ),
+                            leading = { IrisIconTile(IrisIcons.Bell, AlbaIris.colors.categoryIndigo, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.autoDndEnabled && hasDndAccess,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !hasDndAccess) {
+                                            AutoDndController.openPolicyAccessSettings(context)
+                                        } else {
+                                            onUpdateAutoDnd(enabled)
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_pre_shift_title),
+                            supporting = stringResource(R.string.settings_pre_shift_desc, state.settings.preShiftReminderMinutes),
+                            leading = { IrisIconTile(AlbaIcons.Calendar, semantic.success, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.preShiftReminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) enableWithNotificationPermission { onUpdatePreShiftReminder(true) }
+                                        else onUpdatePreShiftReminder(false)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_post_shift_title),
+                            supporting = stringResource(R.string.settings_post_shift_desc),
+                            leading = { IrisIconTile(AlbaIcons.CheckCircle, AlbaIris.colors.categoryCyan, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.postShiftReminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) enableWithNotificationPermission { onUpdatePostShiftReminder(true) }
+                                        else onUpdatePostShiftReminder(false)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_payday_noti_title),
+                            supporting = stringResource(R.string.settings_payday_noti_desc),
+                            leading = { IrisIconTile(AlbaIcons.Wallet, semantic.warning, size = 36.dp) },
+                            trailing = {
+                                IrisSwitch(
+                                    checked = state.settings.paydayReminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) enableWithNotificationPermission { onUpdatePaydayReminder(true) }
+                                        else onUpdatePaydayReminder(false)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_battery_title),
+                            supporting = stringResource(
+                                if (hasBatteryExemption) R.string.settings_battery_allowed else R.string.settings_battery_needed
+                            ),
+                            leading = { IrisIconTile(AlbaIcons.AlertTriangle, if (hasBatteryExemption) semantic.success else semantic.warning, size = 36.dp) },
+                            showChevron = true,
+                            onClick = { BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val workSection: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.settings_sec_work),
+                topPadding = AlbaIris.spacing.lg
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_min_wage_title),
+                            value = PayrollCalculator.formatWon(state.settings.defaultMinWage),
+                            leading = { IrisIconTile(AlbaIcons.Wallet, semantic.success, size = 36.dp) },
+                            showChevron = true,
+                            onClick = {
+                                minWageInput = state.settings.defaultMinWage.toString()
+                                showMinWageDialog = true
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_persona_title),
+                            value = state.settings.userPersona.label,
+                            leading = { IrisIconTile(AlbaIcons.Store, colors.accent, size = 36.dp) },
+                            showChevron = true,
+                            onClick = { showPersonaDialog = true }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_reopen_onboarding_title),
+                            supporting = stringResource(R.string.settings_reopen_onboarding_desc),
+                            leading = { IrisIconTile(AlbaIcons.Play, AlbaIris.colors.categorySlate, size = 36.dp) },
+                            showChevron = true,
+                            onClick = onReopenOnboarding
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val dataSection: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.settings_sec_data),
+                topPadding = AlbaIris.spacing.lg
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_snapshots_title),
+                            supporting = stringResource(R.string.settings_snapshots_desc),
+                            leading = { IrisIconTile(AlbaIcons.Backup, colors.accent, size = 36.dp) },
+                            showChevron = true,
+                            onClick = {
+                                snapshots = onListLocalSnapshots()
+                                showSnapshotDialog = true
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_export_json_title),
+                            supporting = stringResource(R.string.settings_export_json_desc),
+                            leading = { IrisIconTile(AlbaIcons.Download, semantic.success, size = 36.dp) },
+                            showChevron = true,
+                            onClick = {
+                                val today = PayrollCalculator.formatDate(LocalDate.now()).replace("-", "")
+                                exportFileLauncher.launch("albatora-backup-$today.json")
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_import_json_title),
+                            supporting = stringResource(R.string.settings_import_json_desc),
+                            leading = { IrisIconTile(AlbaIcons.Paste, AlbaIris.colors.categoryCyan, size = 36.dp) },
+                            showChevron = true,
+                            onClick = {
+                                importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            }
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_auto_backup_folder_title),
+                            supporting = stringResource(
+                                if (state.settings.autoBackupTreeUri != null) {
+                                    R.string.settings_auto_backup_connected
+                                } else {
+                                    R.string.settings_auto_backup_unconnected
+                                }
+                            ),
+                            leading = { IrisIconTile(AlbaIcons.Archive, AlbaIris.colors.categoryPurple, size = 36.dp) },
+                            showChevron = true,
+                            onClick = { backupTreeLauncher.launch(null) }
+                        )
+                    }
+                    if (state.settings.autoBackupTreeUri != null) {
+                        item {
+                            IrisListItem(
+                                headline = stringResource(R.string.settings_auto_backup_now_title),
+                                supporting = stringResource(R.string.settings_auto_backup_now_desc),
+                                leading = { IrisIconTile(AlbaIcons.CheckCircle, semantic.success, size = 36.dp) },
+                                showChevron = true,
+                                onClick = {
+                                    onRunAutoBackupNow()
+                                        .onSuccess { onNotify(context.getString(R.string.settings_toast_saf_done, it)) }
+                                        .onFailure { onNotify(context.getString(R.string.settings_toast_saf_fail)) }
+                                }
+                            )
+                        }
+                        item {
+                            IrisListItem(
+                                headline = stringResource(R.string.settings_auto_backup_restore_title),
+                                supporting = stringResource(R.string.settings_auto_backup_restore_desc),
+                                leading = { IrisIconTile(AlbaIcons.Backup, AlbaIris.colors.categoryIndigo, size = 36.dp) },
+                                showChevron = true,
+                                onClick = {
+                                    onReadLatestAutoBackup()
+                                        .onSuccess(::openBackupPreview)
+                                        .onFailure { onNotify(context.getString(R.string.settings_toast_saf_restore_empty)) }
+                                }
+                            )
+                        }
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_reset_title),
+                            supporting = stringResource(R.string.settings_reset_desc),
+                            leading = { IrisIconTile(IrisIcons.Trash, semantic.danger, size = 36.dp) },
+                            showChevron = true,
+                            onClick = { showResetConfirm = true }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val aboutSection: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.settings_sec_about),
+                topPadding = AlbaIris.spacing.lg
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_update_check_title),
+                            supporting = updateUiState.lastStatusNote ?: stringResource(
+                                R.string.settings_update_current_version,
+                                BuildConfig.VERSION_NAME
+                            ),
+                            leading = { IrisIconTile(AlbaIcons.Download, colors.accent, size = 36.dp) },
+                            showChevron = true,
+                            onClick = onCheckForUpdate
+                        )
+                    }
+                    item {
+                        IrisListItem(
+                            headline = stringResource(R.string.settings_licenses_title),
+                            supporting = "Iris UI Kit · Solar Icons · Wanted Sans · ZXing",
+                            leading = { IrisIconTile(AlbaIcons.License, AlbaIris.colors.categorySlate, size = 36.dp) },
+                            showChevron = true,
+                            onClick = { showLicenseDialog = true }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     IrisLargeTitleScaffold(
-        title = "설정",
+        title = stringResource(R.string.settings_title),
         scrollOffset = listState.titleScrollOffset(),
         navigationIcon = { IrisBackButton(onBack) }
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = listState,
-            flingBehavior = rememberIrisFlingBehavior(),
-            contentPadding = padding
-        ) {
-            item(key = "settings_large_title") { LargeTitle() }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
 
-            // Theme & Display
-            item(key = "sec_theme") {
-                IrisSectionHeader("화면 · 테마", topPadding = AlbaIris.spacing.sm)
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    AlbaGroupedSurface(dividerStart = 68.dp) {
-                        item {
-                            Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm)) {
-                                IrisSegmentedTabs(
-                                    options = listOf("시스템", "라이트", "다크"),
-                                    selectedIndex = when (state.settings.themeOption) {
-                                        ThemeOption.SYSTEM -> 0
-                                        ThemeOption.LIGHT -> 1
-                                        ThemeOption.DARK -> 2
-                                    },
-                                    onSelectedChange = { idx ->
-                                        onUpdateTheme(
-                                            when (idx) {
-                                                0 -> ThemeOption.SYSTEM
-                                                1 -> ThemeOption.LIGHT
-                                                else -> ThemeOption.DARK
-                                            }
-                                        )
-                                    }
-                                )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                flingBehavior = rememberIrisFlingBehavior(),
+                contentPadding = padding
+            ) {
+                item(key = "settings_large_title") { LargeTitle() }
+
+                if (isWideDual) {
+                    item(key = "settings_dual_grid") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AlbaIris.spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.md),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                themeSection(false)
+                                workSection(false)
+                                aboutSection(false)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                notificationsSection(false)
+                                dataSection(false)
                             }
                         }
-                        item {
-                            IrisListItem(
-                                headline = "AMOLED 순수 블랙",
-                                supporting = "다크 모드에서 #000000 순수 블랙 배경 사용",
-                                leading = { IrisIconTile(AlbaIcons.Moon, AlbaIris.colors.categorySlate, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.amoledBlackEnabled,
-                                        onCheckedChange = onUpdateAmoledBlack
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "태블릿 2열 레이아웃",
-                                supporting = "600dp 이상 넓은 화면에서 2열 배치",
-                                leading = { IrisIconTile(AlbaIcons.Layers, colors.accent, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.wideDualLayoutEnabled,
-                                        onCheckedChange = onUpdateWideDualLayout
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "위젯 스튜디오",
-                                supporting = "${state.settings.widgetConfig.themeStyle.label} · 투명도 ${state.settings.widgetConfig.opacity.label}",
-                                leading = { IrisIconTile(AlbaIcons.Widget, AlbaIris.colors.categoryCyan, size = 36.dp) },
-                                showChevron = true,
-                                onClick = onOpenWidgetStudio
-                            )
-                        }
                     }
-                }
-            }
-
-            // Notifications & Automation
-            item(key = "sec_noti") {
-                IrisSectionHeader("알림 · 자동화")
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    AlbaGroupedSurface(dividerStart = 68.dp) {
-                        item {
-                            IrisListItem(
-                                headline = "상단바 실시간 수익 알림",
-                                supporting = "근무 중 실시간 누적 금액 및 휴게/퇴근 제어",
-                                leading = { IrisIconTile(AlbaIcons.Clock, colors.accent, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.ongoingNotificationEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) enableWithNotificationPermission { onUpdateOngoingNotification(true) }
-                                            else onUpdateOngoingNotification(false)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= 36) {
-                            item {
-                                val canPromoted = remember(context, permissionRefreshTick) {
-                                    LiveUpdateNotificationHelper.canPostPromoted(context)
-                                }
-                                IrisListItem(
-                                    headline = "Live Updates 상태바 칩",
-                                    supporting = if (canPromoted) "상태바 칩 · Now Bar 승격 허용됨" else "시스템 설정에서 승격 허용 필요",
-                                    leading = { IrisIconTile(IrisIcons.Bell, if (canPromoted) semantic.success else semantic.warning, size = 36.dp) },
-                                    showChevron = true,
-                                    onClick = { LiveUpdateNotificationHelper.openPromotionSettings(context) }
-                                )
-                            }
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "알바 중 자동 방해금지",
-                                supporting = if (hasDndAccess) "근무 시작 시 자동 방해금지 전환" else "권한 허용 필요",
-                                leading = { IrisIconTile(IrisIcons.Bell, AlbaIris.colors.categoryIndigo, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.autoDndEnabled && hasDndAccess,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled && !hasDndAccess) {
-                                                AutoDndController.openPolicyAccessSettings(context)
-                                            } else {
-                                                onUpdateAutoDnd(enabled)
-                                            }
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "출근 전 스마트 알림",
-                                supporting = "예정 근무 ${state.settings.preShiftReminderMinutes}분 전 알림",
-                                leading = { IrisIconTile(AlbaIcons.Calendar, semantic.success, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.preShiftReminderEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) enableWithNotificationPermission { onUpdatePreShiftReminder(true) }
-                                            else onUpdatePreShiftReminder(false)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "퇴근 후 기록 확정 알림",
-                                supporting = "예정 퇴근 15분 뒤 원탭 정상 근무 확정",
-                                leading = { IrisIconTile(AlbaIcons.CheckCircle, AlbaIris.colors.categoryCyan, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.postShiftReminderEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) enableWithNotificationPermission { onUpdatePostShiftReminder(true) }
-                                            else onUpdatePostShiftReminder(false)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "월급날 입금 확인 알림",
-                                supporting = "월급날 오전 10시 입금 확인 안내",
-                                leading = { IrisIconTile(AlbaIcons.Wallet, semantic.warning, size = 36.dp) },
-                                trailing = {
-                                    IrisSwitch(
-                                        checked = state.settings.paydayReminderEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) enableWithNotificationPermission { onUpdatePaydayReminder(true) }
-                                            else onUpdatePaydayReminder(false)
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "배터리 최적화 제외",
-                                supporting = if (hasBatteryExemption) "허용됨" else "안정적인 알림과 기록을 위해 제외 권장",
-                                leading = { IrisIconTile(AlbaIcons.AlertTriangle, if (hasBatteryExemption) semantic.success else semantic.warning, size = 36.dp) },
-                                showChevron = true,
-                                onClick = { BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Work Preferences
-            item(key = "sec_work") {
-                IrisSectionHeader("급여 · 근무 설정")
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    AlbaGroupedSurface(dividerStart = 68.dp) {
-                        item {
-                            IrisListItem(
-                                headline = "기본 최저시급 설정",
-                                value = PayrollCalculator.formatWon(state.settings.defaultMinWage),
-                                leading = { IrisIconTile(AlbaIcons.Wallet, semantic.success, size = 36.dp) },
-                                showChevron = true,
-                                onClick = {
-                                    minWageInput = state.settings.defaultMinWage.toString()
-                                    showMinWageDialog = true
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "근무 스타일",
-                                value = state.settings.userPersona.label,
-                                leading = { IrisIconTile(AlbaIcons.Store, colors.accent, size = 36.dp) },
-                                showChevron = true,
-                                onClick = { showPersonaDialog = true }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "시작 설정 다시 보기",
-                                supporting = "근무 스타일 설정 마법사 열기",
-                                leading = { IrisIconTile(AlbaIcons.Play, AlbaIris.colors.categorySlate, size = 36.dp) },
-                                showChevron = true,
-                                onClick = onReopenOnboarding
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Data & Snapshots
-            item(key = "sec_data") {
-                IrisSectionHeader("데이터 백업 · 복원")
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    AlbaGroupedSurface(dividerStart = 68.dp) {
-                        item {
-                            IrisListItem(
-                                headline = "자동 로컬 스냅샷 (최근 7개)",
-                                supporting = "기기 내 시점 복원 · 수동 저장",
-                                leading = { IrisIconTile(AlbaIcons.Backup, colors.accent, size = 36.dp) },
-                                showChevron = true,
-                                onClick = {
-                                    snapshots = onListLocalSnapshots()
-                                    showSnapshotDialog = true
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "JSON 백업 내보내기",
-                                supporting = "전체 데이터를 JSON 파일로 저장",
-                                leading = { IrisIconTile(AlbaIcons.Download, semantic.success, size = 36.dp) },
-                                showChevron = true,
-                                onClick = {
-                                    val today = PayrollCalculator.formatDate(LocalDate.now()).replace("-", "")
-                                    exportFileLauncher.launch("albatora-backup-$today.json")
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "JSON 백업 가져오기",
-                                supporting = "병합 또는 덮어쓰기 복원 선택",
-                                leading = { IrisIconTile(AlbaIcons.Paste, AlbaIris.colors.categoryCyan, size = 36.dp) },
-                                showChevron = true,
-                                onClick = {
-                                    importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                }
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "자동 백업 폴더",
-                                supporting = if (state.settings.autoBackupTreeUri != null) "연결됨 (최대 7개 회전 보관)" else "폴더 선택하여 안전 보관",
-                                leading = { IrisIconTile(AlbaIcons.Archive, AlbaIris.colors.categoryPurple, size = 36.dp) },
-                                showChevron = true,
-                                onClick = { backupTreeLauncher.launch(null) }
-                            )
-                        }
-                        if (state.settings.autoBackupTreeUri != null) {
-                            item {
-                                IrisListItem(
-                                    headline = "지금 자동 백업 실행",
-                                    supporting = "연결된 폴더에 즉시 저장",
-                                    leading = { IrisIconTile(AlbaIcons.CheckCircle, semantic.success, size = 36.dp) },
-                                    showChevron = true,
-                                    onClick = {
-                                        onRunAutoBackupNow()
-                                            .onSuccess { onNotify("백업 완료: $it") }
-                                            .onFailure { onNotify("백업 실패") }
-                                    }
-                                )
-                            }
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "모든 데이터 초기화",
-                                supporting = "초기화 직전 자동 스냅샷이 저장됩니다",
-                                leading = { IrisIconTile(IrisIcons.Trash, semantic.danger, size = 36.dp) },
-                                showChevron = true,
-                                onClick = { showResetConfirm = true }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // App Info & Licenses
-            item(key = "sec_about") {
-                IrisSectionHeader("앱 정보 · 라이선스")
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    AlbaGroupedSurface(dividerStart = 68.dp) {
-                        item {
-                            IrisListItem(
-                                headline = "앱 업데이트 확인",
-                                supporting = updateUiState.lastStatusNote ?: "현재 버전 v${BuildConfig.VERSION_NAME}",
-                                leading = { IrisIconTile(AlbaIcons.Download, colors.accent, size = 36.dp) },
-                                showChevron = true,
-                                onClick = onCheckForUpdate
-                            )
-                        }
-                        item {
-                            IrisListItem(
-                                headline = "오픈소스 라이선스",
-                                supporting = "Iris UI Kit · Solar Icons · Wanted Sans · ZXing",
-                                leading = { IrisIconTile(AlbaIcons.License, AlbaIris.colors.categorySlate, size = 36.dp) },
-                                showChevron = true,
-                                onClick = { showLicenseDialog = true }
-                            )
-                        }
-                    }
+                } else {
+                    item(key = "sec_theme") { themeSection(true) }
+                    item(key = "sec_noti") { notificationsSection(true) }
+                    item(key = "sec_work") { workSection(true) }
+                    item(key = "sec_data") { dataSection(true) }
+                    item(key = "sec_about") { aboutSection(true) }
                 }
             }
         }
@@ -553,17 +702,17 @@ fun MoreSettingsScreen(
     IrisInputDialog(
         visible = showMinWageDialog,
         onDismissRequest = { showMinWageDialog = false },
-        title = "기본 최저시급 설정",
+        title = stringResource(R.string.settings_min_wage_title),
         value = minWageInput,
         onValueChange = { minWageInput = it.filter(Char::isDigit).take(7) },
         placeholder = "10320",
-        confirmText = "저장",
-        dismissText = "취소",
+        confirmText = stringResource(R.string.action_save),
+        dismissText = stringResource(R.string.action_cancel),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         onConfirm = { text ->
             text.toLongOrNull()?.let(onUpdateDefaultMinWage)
             showMinWageDialog = false
-            onNotify("기본 시급이 저장되었습니다")
+            onNotify(context.getString(R.string.settings_toast_min_wage_saved))
         }
     )
 
@@ -572,15 +721,15 @@ fun MoreSettingsScreen(
     IrisSingleChoiceDialog(
         visible = showPersonaDialog,
         onDismissRequest = { showPersonaDialog = false },
-        title = "근무 스타일 선택",
+        title = stringResource(R.string.dialog_persona_title),
         options = personas.map { "${it.label} · ${it.badge}" },
         selectedIndex = personas.indexOf(state.settings.userPersona).coerceAtLeast(0),
-        dismissText = "닫기",
+        dismissText = stringResource(R.string.action_close),
         onSelect = { idx ->
             val picked = personas[idx]
             onUpdateUserPersona(picked)
             showPersonaDialog = false
-            onNotify("${picked.label} 스타일로 변경됨")
+            onNotify(context.getString(R.string.settings_toast_persona_changed, picked.label))
         }
     )
 
@@ -589,10 +738,10 @@ fun MoreSettingsScreen(
     IrisDialog(
         visible = showSnapshotDialog,
         onDismissRequest = { showSnapshotDialog = false },
-        title = "로컬 자동 스냅샷 (최대 7개)",
-        message = "원하는 시점을 탭하면 현재 상태를 해당 시점으로 복원합니다.",
-        confirmText = "지금 저장",
-        dismissText = "닫기",
+        title = stringResource(R.string.dialog_snapshot_title),
+        message = stringResource(R.string.dialog_snapshot_msg),
+        confirmText = stringResource(R.string.dialog_snapshot_save_now),
+        dismissText = stringResource(R.string.action_close),
         onConfirm = {
             onCreateLocalSnapshot()
             snapshots = onListLocalSnapshots()
@@ -606,7 +755,7 @@ fun MoreSettingsScreen(
             ) {
                 if (snapshots.isEmpty()) {
                     IrisText(
-                        text = "저장된 스냅샷이 아직 없습니다.",
+                        text = stringResource(R.string.dialog_snapshot_empty),
                         style = IrisTheme.typography.bodySmall,
                         color = colors.contentTertiary
                     )
@@ -628,12 +777,17 @@ fun MoreSettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     IrisText(snap.reason, style = IrisTheme.typography.headline, color = colors.content)
                                     IrisText(
-                                        text = "${fmt.format(Date(snap.createdAtMillis))} · 근무지 ${snap.jobCount} / 기록 ${snap.recordCount}",
+                                        text = stringResource(
+                                            R.string.dialog_snapshot_meta,
+                                            fmt.format(Date(snap.createdAtMillis)),
+                                            snap.jobCount,
+                                            snap.recordCount
+                                        ),
                                         style = IrisTheme.typography.caption.tnum(),
                                         color = colors.contentSecondary
                                     )
                                 }
-                                AlbaStatusPill("복원", semantic.infoSoft, colors.accentText)
+                                AlbaStatusPill(stringResource(R.string.action_restore), semantic.infoSoft, colors.accentText)
                             }
                         }
                     }
@@ -646,9 +800,9 @@ fun MoreSettingsScreen(
     IrisDialog(
         visible = showLicenseDialog,
         onDismissRequest = { showLicenseDialog = false },
-        title = "오픈소스 라이선스",
-        message = "알바토라 v${BuildConfig.VERSION_NAME} (ColorOS 17 / Iris UI Kit)에 사용된 오픈소스입니다.",
-        confirmText = "닫기",
+        title = stringResource(R.string.dialog_license_title),
+        message = stringResource(R.string.dialog_license_msg, BuildConfig.VERSION_NAME),
+        confirmText = stringResource(R.string.action_close),
         dismissText = null,
         onConfirm = { showLicenseDialog = false },
         content = {
@@ -667,16 +821,22 @@ fun MoreSettingsScreen(
         }
     )
 
-    // Backup Merge / Replace Dialog
+    // Backup Merge / Overwrite Dialog with Diff Summary
     val importPair = pendingImportBackup ?: lastImportBackup
+    val importDiff = pendingImportDiff ?: lastImportDiff
     if (importPair != null) {
         val (rawJson, preview) = importPair
         IrisDialog(
             visible = pendingImportBackup != null,
             onDismissRequest = { pendingImportBackup = null },
-            title = "백업 복원 방식 선택",
-            message = "고정 근무 ${preview.jobs.size}개 · 기록 ${preview.records.size}건 · 단기 템플릿 ${preview.templates.size}개",
-            confirmText = "취소",
+            title = stringResource(R.string.dialog_backup_restore_title),
+            message = stringResource(
+                R.string.dialog_backup_restore_counts,
+                preview.jobs.size,
+                preview.records.size,
+                preview.wishlistGoals.size
+            ),
+            confirmText = stringResource(R.string.action_cancel),
             dismissText = null,
             onConfirm = { pendingImportBackup = null },
             content = {
@@ -686,27 +846,51 @@ fun MoreSettingsScreen(
                         .padding(top = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (importDiff != null) {
+                        AlbaMetricTile(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                IrisText(
+                                    text = stringResource(
+                                        R.string.backup_diff_summary_format,
+                                        importDiff.added,
+                                        importDiff.updated,
+                                        importDiff.unchanged
+                                    ),
+                                    style = IrisTheme.typography.headline.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                    color = colors.accentText
+                                )
+                                IrisText(
+                                    text = stringResource(R.string.backup_diff_note),
+                                    style = IrisTheme.typography.caption,
+                                    color = colors.contentSecondary
+                                )
+                            }
+                        }
+                    }
                     IrisPrimaryButton(
-                        text = "현재 데이터와 병합 (권장)",
+                        text = stringResource(R.string.backup_btn_merge),
                         color = semantic.successButton,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
                             onMergeJson(rawJson)
-                                .onSuccess { onNotify("백업을 병합 복원했습니다") }
-                                .onFailure { onNotify("병합 복원 실패") }
+                                .onSuccess { onNotify(context.getString(R.string.settings_toast_merged)) }
+                                .onFailure { onNotify(context.getString(R.string.settings_toast_merge_fail)) }
                         }
                     )
                     IrisSecondaryButton(
-                        text = "덮어쓰고 전체 복원",
+                        text = stringResource(R.string.backup_btn_overwrite),
                         containerColor = semantic.dangerSoft,
                         contentColor = semantic.onDangerSoft,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
                             onImportJson(rawJson)
-                                .onSuccess { onNotify("백업을 덮어쓰기 복원했습니다") }
-                                .onFailure { onNotify("복원 실패") }
+                                .onSuccess { onNotify(context.getString(R.string.settings_toast_overwritten)) }
+                                .onFailure { onNotify(context.getString(R.string.settings_toast_overwrite_fail)) }
                         }
                     )
                 }
@@ -718,15 +902,15 @@ fun MoreSettingsScreen(
     IrisDialog(
         visible = showResetConfirm,
         onDismissRequest = { showResetConfirm = false },
-        title = "전체 데이터 초기화",
-        message = "모든 근무지·근무 기록·단기 템플릿·목표가 삭제됩니다. 초기화 직전 상태는 로컬 스냅샷에 자동 백업됩니다.",
-        confirmText = "초기화",
-        dismissText = "취소",
+        title = stringResource(R.string.dialog_reset_title),
+        message = stringResource(R.string.dialog_reset_msg),
+        confirmText = stringResource(R.string.dialog_reset_confirm),
+        dismissText = stringResource(R.string.action_cancel),
         destructive = true,
         onConfirm = {
             onResetAllData()
             showResetConfirm = false
-            onNotify("모든 데이터가 초기화되었습니다")
+            onNotify(context.getString(R.string.settings_toast_reset_done))
         }
     )
 }

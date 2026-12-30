@@ -82,6 +82,7 @@ dependencies {
     implementation(libs.jetbrains.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // ColorOS 17 style Iris UI Kit (vendored modules)
     implementation(project(":iris-ui"))

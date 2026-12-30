@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,13 +46,15 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val autoBackupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistSeq = AtomicLong(0L)
+    private var autoBackupDebounceJob: kotlinx.coroutines.Job? = null
 
     private val liveShiftController = LiveShiftController(
         repository = repository,
         getState = { _state.value },
         ensureLoadedSync = ::loadStateSync,
-        mutateAndEnqueue = ::mutateAndEnqueue
+        mutateAndEnqueue = { transform, dbAction -> mutateAndEnqueue(transform, dbAction) }
     )
 
     private val backupCoordinator = AlbaBackupCoordinator(
@@ -61,12 +64,15 @@ class AlbaToraStateHolder private constructor(context: Context) {
         replaceState = { next -> _state.value = next },
         persistWithPreSnapshot = ::persistWithPreSnapshot,
         updateWithPreSnapshot = ::updateWithPreSnapshot,
-        updateSettings = ::updateSettings
+        updateLastAutoBackupMillis = { millis ->
+            updateSettings(triggerAutoBackup = false) { it.copy(lastAutoBackupMillis = millis) }
+        }
     )
 
     init {
         persistScope.launch {
-            loadStateSync()
+            val loaded = loadStateSync()
+            AutoBackupWorker.syncSchedule(appContext, !loaded.settings.autoBackupTreeUri.isNullOrBlank())
         }
     }
 
@@ -126,7 +132,8 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     private fun mutateAndEnqueue(
         transform: (AlbaToraDataState) -> AlbaToraDataState,
-        dbAction: (before: AlbaToraDataState, next: AlbaToraDataState) -> Unit
+        dbAction: (before: AlbaToraDataState, next: AlbaToraDataState) -> Unit,
+        triggerAutoBackup: Boolean = true
     ) {
         var beforeState: AlbaToraDataState? = null
         var nextState: AlbaToraDataState? = null
@@ -139,7 +146,28 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val before = beforeState ?: return
         val next = nextState ?: return
         if (before != next) {
+            if (before.settings.autoBackupTreeUri != next.settings.autoBackupTreeUri) {
+                autoBackupScope.launch {
+                    AutoBackupWorker.syncSchedule(appContext, !next.settings.autoBackupTreeUri.isNullOrBlank())
+                }
+            }
             enqueueDbWrite(next) { dbAction(before, next) }
+            if (triggerAutoBackup) {
+                scheduleDebouncedAutoBackup(next)
+            }
+        }
+    }
+
+    private fun scheduleDebouncedAutoBackup(nextState: AlbaToraDataState) {
+        if (nextState.settings.autoBackupTreeUri.isNullOrBlank()) {
+            autoBackupDebounceJob?.cancel()
+            autoBackupDebounceJob = null
+            return
+        }
+        autoBackupDebounceJob?.cancel()
+        autoBackupDebounceJob = autoBackupScope.launch {
+            delay(AUTO_BACKUP_DEBOUNCE_MS)
+            backupCoordinator.runAutoBackupNow()
         }
     }
 
@@ -153,6 +181,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
             repository.createLocalSnapshot(before, preSnapshotReason)
             repository.save(next)
         }
+        scheduleDebouncedAutoBackup(next)
     }
 
     private fun updateWithPreSnapshot(
@@ -768,10 +797,14 @@ class AlbaToraStateHolder private constructor(context: Context) {
     }
 
     // Settings
-    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+    fun updateSettings(
+        triggerAutoBackup: Boolean = true,
+        transform: (AppSettings) -> AppSettings
+    ) {
         mutateAndEnqueue(
             transform = { st -> st.copy(settings = transform(st.settings)) },
-            dbAction = { _, next -> repository.saveSettingsRow(next.settings) }
+            dbAction = { _, next -> repository.saveSettingsRow(next.settings) },
+            triggerAutoBackup = triggerAutoBackup
         )
     }
 
@@ -909,6 +942,11 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun previewBackupJson(rawJson: String): Result<AlbaToraDataState> =
         backupCoordinator.previewBackupJson(rawJson)
 
+    fun computeBackupDiff(imported: AlbaToraDataState): BackupDiffSummary =
+        backupCoordinator.computeBackupDiff(imported)
+
+    fun readLatestAutoBackup(): Result<String> = backupCoordinator.readLatestAutoBackup()
+
     fun importBackupJson(rawJson: String): Result<Unit> =
         backupCoordinator.importBackupJson(rawJson)
 
@@ -929,6 +967,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     companion object {
         private const val TAG = "AlbaToraStateHolder"
+        private const val AUTO_BACKUP_DEBOUNCE_MS = 10_000L
         const val ACTION_TOGGLE_BREAK = "com.albatora.app.ACTION_TOGGLE_BREAK"
         const val ACTION_CLOCK_OUT = "com.albatora.app.ACTION_CLOCK_OUT"
         const val ACTION_QUICK_CLOCK_IN = "com.albatora.app.ACTION_QUICK_CLOCK_IN"

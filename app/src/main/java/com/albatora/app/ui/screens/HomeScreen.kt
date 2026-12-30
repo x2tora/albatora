@@ -3,6 +3,7 @@ package com.albatora.app.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,12 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.albatora.app.R
 import com.albatora.app.domain.LiveDashboardSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
@@ -204,340 +207,263 @@ fun HomeScreen(
         state.records.isEmpty() &&
         activeShiftCount == 0
 
-    val focusSection: LazyListScope.() -> Unit = {
-        item(key = "home_focus_hero") {
-            val liveDashboard by liveDashboardFlow.collectAsStateWithLifecycle()
-            val lastActiveShiftsRef = remember { arrayOf(liveDashboard.activeShifts) }
-            if (liveDashboard.activeShifts.isNotEmpty()) {
-                lastActiveShiftsRef[0] = liveDashboard.activeShifts
-            }
-            val focusMode = when {
-                liveDashboard.activeShifts.isNotEmpty() -> "active"
-                completelyEmpty -> "empty"
-                else -> "standby"
-            }
-            Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                AlbaAnimatedState(targetState = focusMode, label = "home_focus_mode") { mode ->
-                    when (mode) {
-                        "active" -> {
-                            // Keep the exiting card bound to its last snapshot during the AnimatedContent exit transition.
-                            val displayShifts = liveDashboard.activeShifts.ifEmpty { lastActiveShiftsRef[0] }
-                            val activeShift = displayShifts.find { it.runtimeKey == selectedLiveKey }
-                                ?: displayShifts.firstOrNull()
-                            if (activeShift != null) {
-                                ActiveFocusTimerCard(
-                                    allShifts = displayShifts,
-                                    selectedShift = activeShift,
-                                    selectedTangible = selectedTangible,
-                                    onSelectShift = { selectedLiveKey = it },
-                                    onOpenTangibleManager = { showTangibleManager = true },
-                                    onToggleBreak = {
-                                        if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
-                                            haptics.perform(IrisHaptic.ToggleOn)
-                                            onToggleBreak(activeShift.runtimeKey)
-                                        }
-                                    },
-                                    onClockOut = {
-                                        if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
-                                            haptics.perform(IrisHaptic.Confirm)
-                                            onClockOut(activeShift.runtimeKey)
-                                            onNotify("${activeShift.title} 퇴근 처리했습니다")
-                                        }
-                                    },
-                                    onOpenStopwatch = { showStopwatchSheet = true }
+    val msgClockOutFmt = stringResource(R.string.home_toast_clock_out)
+    val msgShiftStartedFmt = stringResource(R.string.toast_shift_started)
+    val msgWishlistArchivedFmt = stringResource(R.string.home_wishlist_archived_toast)
+    val msgStopwatchStartedFmt = stringResource(R.string.home_toast_stopwatch_started)
+    val msgGoalSavedFmt = stringResource(R.string.home_toast_goal_saved)
+    val msgGoalDeleted = stringResource(R.string.home_toast_goal_deleted)
+    val msgArchiveDeleted = stringResource(R.string.home_toast_archive_deleted)
+
+    val focusCard: @Composable (Modifier) -> Unit = { mod ->
+        val liveDashboard by liveDashboardFlow.collectAsStateWithLifecycle()
+        val lastActiveShiftsRef = remember { arrayOf(liveDashboard.activeShifts) }
+        if (liveDashboard.activeShifts.isNotEmpty()) {
+            lastActiveShiftsRef[0] = liveDashboard.activeShifts
+        }
+        val focusMode = when {
+            liveDashboard.activeShifts.isNotEmpty() -> "active"
+            completelyEmpty -> "empty"
+            else -> "standby"
+        }
+        Box(modifier = mod) {
+            AlbaAnimatedState(targetState = focusMode, label = "home_focus_mode") { mode ->
+                when (mode) {
+                    "active" -> {
+                        val displayShifts = liveDashboard.activeShifts.ifEmpty { lastActiveShiftsRef[0] }
+                        val activeShift = displayShifts.find { it.runtimeKey == selectedLiveKey }
+                            ?: displayShifts.firstOrNull()
+                        if (activeShift != null) {
+                            ActiveFocusTimerCard(
+                                allShifts = displayShifts,
+                                selectedShift = activeShift,
+                                selectedTangible = selectedTangible,
+                                onSelectShift = { selectedLiveKey = it },
+                                onOpenTangibleManager = { showTangibleManager = true },
+                                onToggleBreak = {
+                                    if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
+                                        haptics.perform(IrisHaptic.ToggleOn)
+                                        onToggleBreak(activeShift.runtimeKey)
+                                    }
+                                },
+                                onClockOut = {
+                                    if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
+                                        haptics.perform(IrisHaptic.Confirm)
+                                        onClockOut(activeShift.runtimeKey)
+                                        onNotify(String.format(msgClockOutFmt, activeShift.title))
+                                    }
+                                },
+                                onOpenStopwatch = { showStopwatchSheet = true }
+                            )
+                        }
+                    }
+                    "empty" -> {
+                        EmptyOnboardingFocusCard(
+                            defaultMinWage = state.settings.defaultMinWage,
+                            userPersona = state.settings.userPersona,
+                            onAddRegularJob = onAddRegularJob,
+                            onQuickAddShortTerm = onQuickAddShortTerm,
+                            onOpenStopwatch = { showStopwatchSheet = true }
+                        )
+                    }
+                    else -> {
+                        StandbyFocusCard(
+                            jobs = state.jobs,
+                            templates = state.templates,
+                            onStartJob = { job ->
+                                val wage = PayrollCalculator.effectiveJobWage(job, today)
+                                onStartStopwatch(
+                                    job.name,
+                                    job.emoji,
+                                    job.kind,
+                                    job.payType,
+                                    wage,
+                                    job.id,
+                                    job.colorHex,
+                                    null,
+                                    0,
+                                    BreakPayType.PAID
                                 )
-                            }
-                        }
-                        "empty" -> {
-                            EmptyOnboardingFocusCard(
-                                defaultMinWage = state.settings.defaultMinWage,
-                                userPersona = state.settings.userPersona,
-                                onAddRegularJob = onAddRegularJob,
-                                onQuickAddShortTerm = onQuickAddShortTerm,
-                                onOpenStopwatch = { showStopwatchSheet = true }
-                            )
-                        }
-                        else -> {
-                            StandbyFocusCard(
-                                jobs = state.jobs,
-                                templates = state.templates,
-                                onStartJob = { job ->
-                                    val wage = PayrollCalculator.effectiveJobWage(job, today)
-                                    onStartStopwatch(
-                                        job.name,
-                                        job.emoji,
-                                        job.kind,
-                                        job.payType,
-                                        wage,
-                                        job.id,
-                                        job.colorHex,
-                                        null,
-                                        0,
-                                        BreakPayType.PAID
-                                    )
-                                    onNotify("${job.name} 출근을 시작했습니다")
-                                },
-                                onStartTemplate = { tpl ->
-                                    onStartStopwatch(
-                                        tpl.name,
-                                        tpl.emoji,
-                                        JobKind.SHORT_TERM,
-                                        tpl.payType,
-                                        tpl.unitAmount,
-                                        null,
-                                        tpl.colorHex,
-                                        null,
-                                        tpl.breakMinutes,
-                                        tpl.breakPayType
-                                    )
-                                    onNotify("${tpl.name} 출근을 시작했습니다")
-                                },
-                                onOpenStopwatch = { showStopwatchSheet = true }
-                            )
-                        }
+                                onNotify(String.format(msgShiftStartedFmt, job.name))
+                            },
+                            onStartTemplate = { tpl ->
+                                onStartStopwatch(
+                                    tpl.name,
+                                    tpl.emoji,
+                                    JobKind.SHORT_TERM,
+                                    tpl.payType,
+                                    tpl.unitAmount,
+                                    null,
+                                    tpl.colorHex,
+                                    null,
+                                    tpl.breakMinutes,
+                                    tpl.breakPayType
+                                )
+                                onNotify(String.format(msgShiftStartedFmt, tpl.name))
+                            },
+                            onOpenStopwatch = { showStopwatchSheet = true }
+                        )
                     }
                 }
             }
         }
     }
 
-    val weeklyHolidaySection: LazyListScope.() -> Unit = {
-        if (!completelyEmpty) {
-            item(key = "weekly_holiday_payday") {
-                val whSummary = weeklyHolidayStatus?.second
-                WeeklyHolidayAndPaydayCard(
-                    weekWorkedMinutes = whSummary?.paidRegularMinutes ?: 0,
-                    weeklyHolidayExcluded = whSummary?.excludedByAbsenceOrEarlyLeave == true,
-                    weeklyHolidayJobName = if (state.jobs.count { !it.isArchived && it.kind == JobKind.REGULAR && it.payType == PayType.HOURLY && it.weeklyHoliday.enabled } > 1) {
-                        weeklyHolidayStatus?.first?.name
-                    } else null,
-                    nearestPayday = paydays.firstOrNull(),
-                    unpaidAmount = unpaidPair.first,
-                    unpaidCount = unpaidPair.second.size,
-                    scheduledPendingAmount = scheduledUnpaidPair.first,
-                    scheduledPendingCount = scheduledUnpaidPair.second.size,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    onClickPayday = { paydays.firstOrNull()?.let { onEditRegularJob(it.jobId) } },
-                    onClickUnpaid = onOpenUnpaidRecords
-                )
-            }
-        }
+    val weeklyHolidayCard: @Composable (Modifier) -> Unit = { mod ->
+        val whSummary = weeklyHolidayStatus?.second
+        WeeklyHolidayAndPaydayCard(
+            weekWorkedMinutes = whSummary?.paidRegularMinutes ?: 0,
+            weeklyHolidayExcluded = whSummary?.excludedByAbsenceOrEarlyLeave == true,
+            weeklyHolidayJobName = if (state.jobs.count { !it.isArchived && it.kind == JobKind.REGULAR && it.payType == PayType.HOURLY && it.weeklyHoliday.enabled } > 1) {
+                weeklyHolidayStatus?.first?.name
+            } else null,
+            nearestPayday = paydays.firstOrNull(),
+            unpaidAmount = unpaidPair.first,
+            unpaidCount = unpaidPair.second.size,
+            scheduledPendingAmount = scheduledUnpaidPair.first,
+            scheduledPendingCount = scheduledUnpaidPair.second.size,
+            modifier = mod,
+            onClickPayday = { paydays.firstOrNull()?.let { onEditRegularJob(it.jobId) } },
+            onClickUnpaid = onOpenUnpaidRecords
+        )
     }
 
-    val overviewSection: LazyListScope.() -> Unit = {
-        if (!completelyEmpty) {
-            item(key = "monthly_overview") {
-                val liveEarnedWon by remember(liveDashboardFlow) {
-                    liveDashboardFlow.map { it.totalEarnedWon.toLong() }.distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon.toLong())
-                MonthlyOverviewHeroCard(
-                    currentMonth = currentMonth,
-                    monthSummary = monthSummary,
-                    livePlusMonth = monthSummary.totalNetPay + liveEarnedWon,
-                    selectedTangible = selectedTangible,
-                    onOpenAnalytics = onOpenAnalytics,
-                    onOpenTangibleManager = { showTangibleManager = true },
-                    modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
-                )
-            }
-        }
+    val overviewCard: @Composable (Modifier) -> Unit = { mod ->
+        val liveEarnedWon by remember(liveDashboardFlow) {
+            liveDashboardFlow.map { it.totalEarnedWon.toLong() }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon.toLong())
+        MonthlyOverviewHeroCard(
+            currentMonth = currentMonth,
+            monthSummary = monthSummary,
+            livePlusMonth = monthSummary.totalNetPay + liveEarnedWon,
+            selectedTangible = selectedTangible,
+            onOpenAnalytics = onOpenAnalytics,
+            onOpenTangibleManager = { showTangibleManager = true },
+            modifier = mod
+        )
     }
 
-    val wishlistSection: LazyListScope.() -> Unit = {
-        item(key = "wishlist_block") {
-            Column {
-                IrisSectionHeader(
-                    text = "위시리스트 목표",
-                    topPadding = AlbaIris.spacing.sm,
-                    trailing = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (state.archivedGoals.isNotEmpty()) {
-                                IrisText(
-                                    text = "보관함 (${state.archivedGoals.size})",
-                                    style = IrisTheme.typography.caption.tnum(),
-                                    color = colors.contentSecondary,
-                                    modifier = Modifier
-                                        .albaPressable(
-                                            shape = AlbaIris.shapes.xs,
-                                            pressedScale = 0.95f,
-                                            onClick = { showGoalArchiveSheet = true }
-                                        )
-                                        .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
-                                )
-                            }
+    val wishlistCard: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.home_sec_wishlist),
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                trailing = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (state.archivedGoals.isNotEmpty()) {
                             IrisText(
-                                text = "+ 목표 추가",
-                                style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.accentText,
+                                text = stringResource(R.string.home_wishlist_archive, state.archivedGoals.size),
+                                style = IrisTheme.typography.caption.tnum(),
+                                color = colors.contentSecondary,
                                 modifier = Modifier
                                     .albaPressable(
                                         shape = AlbaIris.shapes.xs,
                                         pressedScale = 0.95f,
-                                        onClick = {
-                                            editingGoal = null
-                                            showGoalSheet = true
-                                        }
+                                        onClick = { showGoalArchiveSheet = true }
                                     )
                                     .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                             )
                         }
-                    }
-                )
-                Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                    if (state.wishlistGoals.isEmpty()) {
-                        AlbaGroupedSurface(dividerStart = 68.dp) {
-                            item {
-                                IrisListItem(
-                                    headline = "모으고 싶은 목표가 있나요?",
-                                    supporting = "누적 수익과 연동해 달성률을 계산합니다",
-                                    leading = { AlbaIconTile("star", semantic.warning, size = 36.dp) },
-                                    showChevron = true,
+                        IrisText(
+                            text = stringResource(R.string.home_wishlist_add),
+                            style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accentText,
+                            modifier = Modifier
+                                .albaPressable(
+                                    shape = AlbaIris.shapes.xs,
+                                    pressedScale = 0.95f,
                                     onClick = {
                                         editingGoal = null
                                         showGoalSheet = true
                                     }
                                 )
-                            }
-                        }
-                    } else {
-                        val liveEarnedWon by remember(liveDashboardFlow) {
-                            liveDashboardFlow.map { it.totalEarnedWon }.distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon)
-                        val liveCumulative = cumulativeEarned + liveEarnedWon
-                        AlbaGroupedSurface(dividerStart = 68.dp) {
-                            state.wishlistGoals.forEach { goal ->
-                                val progress = if (goal.targetAmount > 0L) {
-                                    (liveCumulative / goal.targetAmount.toDouble()).toFloat().coerceIn(0f, 1f)
-                                } else 0f
-                                val achieved = progress >= 1f
-                                item {
-                                    val badgeScale by animateFloatAsState(
-                                        targetValue = if (achieved) 1.04f else 1f,
-                                        animationSpec = AlbaIris.motion.bouncySpring,
-                                        label = "goal_achieved_scale"
-                                    )
-                                    Column {
-                                        IrisListItem(
-                                            headline = goal.title,
-                                            supporting = "${PayrollCalculator.formatWon(liveCumulative.toLong().coerceAtMost(goal.targetAmount))} / ${PayrollCalculator.formatWon(goal.targetAmount)}",
-                                            leading = {
-                                                AlbaIconTile(
-                                                    iconKey = goal.emoji.ifBlank { "star" },
-                                                    accentColor = if (achieved) semantic.success else colors.accent,
-                                                    size = 38.dp
-                                                )
-                                            },
-                                            trailing = {
-                                                if (achieved) {
-                                                    AlbaStatusPill(
-                                                        text = "달성 보관",
-                                                        backgroundColor = semantic.successSoft,
-                                                        contentColor = semantic.onSuccessSoft,
-                                                        modifier = Modifier.graphicsLayer {
-                                                            scaleX = badgeScale
-                                                            scaleY = badgeScale
-                                                        },
-                                                        onClick = {
-                                                            haptics.perform(IrisHaptic.Confirm)
-                                                            onArchiveWishlistGoal(goal.id, liveCumulative.toLong())
-                                                            onNotify("${goal.title} 목표를 달성 보관했습니다")
-                                                        }
-                                                    )
-                                                } else {
-                                                    IrisText(
-                                                        text = "${(progress * 100).toInt()}%",
-                                                        style = IrisTheme.typography.headline.tnum(),
-                                                        color = colors.accentText
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                editingGoal = goal
-                                                showGoalSheet = true
-                                            }
-                                        )
-                                        IrisProgressBar(
-                                            progress = progress,
-                                            color = if (achieved) semantic.success else colors.accent,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 70.dp, end = AlbaIris.spacing.md, bottom = AlbaIris.spacing.sm)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                                .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
+                        )
                     }
                 }
-            }
-        }
-    }
-
-    val paydaysAndJobsSection: LazyListScope.() -> Unit = {
-        if (paydays.size > 1) {
-            item(key = "paydays_group") {
-                Column {
-                    IrisSectionHeader("예정된 월급날", topPadding = AlbaIris.spacing.sm)
-                    Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                        AlbaGroupedSurface(dividerStart = 68.dp) {
-                            paydays.drop(1).forEach { info ->
-                                item {
-                                    IrisListItem(
-                                        headline = info.jobName,
-                                        supporting = "${info.adjustedPayday.monthValue}월 ${info.adjustedPayday.dayOfMonth}일 입금 예정",
-                                        leading = { AlbaIconTile("wallet", Color(info.colorHex), size = 36.dp) },
-                                        trailing = {
-                                            AlbaStatusPill(
-                                                text = if (info.dDay <= 0L) "D-Day" else "D-${info.dDay}",
-                                                backgroundColor = if (info.dDay <= 3L) semantic.warningSoft else semantic.infoSoft,
-                                                contentColor = if (info.dDay <= 3L) semantic.onWarningSoft else colors.accentText
-                                            )
-                                        },
-                                        onClick = { onEditRegularJob(info.jobId) }
-                                    )
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                if (state.wishlistGoals.isEmpty()) {
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
+                        item {
+                            IrisListItem(
+                                headline = stringResource(R.string.home_wishlist_empty_title),
+                                supporting = stringResource(R.string.home_wishlist_empty_desc),
+                                leading = { AlbaIconTile("star", semantic.warning, size = 36.dp) },
+                                showChevron = true,
+                                onClick = {
+                                    editingGoal = null
+                                    showGoalSheet = true
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.jobs.isNotEmpty()) {
-            item(key = "regular_jobs_group") {
-                Column {
-                    IrisSectionHeader(
-                        text = "등록된 고정 근무지 (${state.jobs.size})",
-                        topPadding = AlbaIris.spacing.sm,
-                        trailing = {
-                            IrisText(
-                                text = "+ 추가",
-                                style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.accentText,
-                                modifier = Modifier
-                                    .albaPressable(
-                                        shape = AlbaIris.shapes.xs,
-                                        pressedScale = 0.95f,
-                                        onClick = onAddRegularJob
-                                    )
-                                    .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
                             )
                         }
-                    )
-                    Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
-                        AlbaGroupedSurface(dividerStart = 68.dp) {
-                            state.jobs.forEach { job ->
-                                val todayWage = PayrollCalculator.effectiveJobWage(job, today)
-                                item {
+                    }
+                } else {
+                    val liveEarnedWon by remember(liveDashboardFlow) {
+                        liveDashboardFlow.map { it.totalEarnedWon }.distinctUntilChanged()
+                    }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.totalEarnedWon)
+                    val liveCumulative = cumulativeEarned + liveEarnedWon
+                    AlbaGroupedSurface(dividerStart = 68.dp) {
+                        state.wishlistGoals.forEach { goal ->
+                            val progress = if (goal.targetAmount > 0L) {
+                                (liveCumulative / goal.targetAmount.toDouble()).toFloat().coerceIn(0f, 1f)
+                            } else 0f
+                            val achieved = progress >= 1f
+                            item {
+                                val badgeScale by animateFloatAsState(
+                                    targetValue = if (achieved) 1.04f else 1f,
+                                    animationSpec = AlbaIris.motion.bouncySpring,
+                                    label = "goal_achieved_scale"
+                                )
+                                Column {
                                     IrisListItem(
-                                        headline = job.name,
-                                        supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel} · 매월 ${job.paydayDay}일",
-                                        leading = { AlbaIconTile(job.emoji, Color(job.colorHex), size = 38.dp) },
-                                        showChevron = true,
-                                        onClick = { onEditRegularJob(job.id) }
+                                        headline = goal.title,
+                                        supporting = "${PayrollCalculator.formatWon(liveCumulative.toLong().coerceAtMost(goal.targetAmount))} / ${PayrollCalculator.formatWon(goal.targetAmount)}",
+                                        leading = {
+                                            AlbaIconTile(
+                                                iconKey = goal.emoji.ifBlank { "star" },
+                                                accentColor = if (achieved) semantic.success else colors.accent,
+                                                size = 38.dp
+                                            )
+                                        },
+                                        trailing = {
+                                            if (achieved) {
+                                                AlbaStatusPill(
+                                                    text = stringResource(R.string.home_wishlist_achieve),
+                                                    backgroundColor = semantic.successSoft,
+                                                    contentColor = semantic.onSuccessSoft,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        scaleX = badgeScale
+                                                        scaleY = badgeScale
+                                                    },
+                                                    onClick = {
+                                                        haptics.perform(IrisHaptic.Confirm)
+                                                        onArchiveWishlistGoal(goal.id, liveCumulative.toLong())
+                                                        onNotify(String.format(msgWishlistArchivedFmt, goal.title))
+                                                    }
+                                                )
+                                            } else {
+                                                IrisText(
+                                                    text = "${(progress * 100).toInt()}%",
+                                                    style = IrisTheme.typography.headline.tnum(),
+                                                    color = colors.accentText
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            editingGoal = goal
+                                            showGoalSheet = true
+                                        }
+                                    )
+                                    IrisProgressBar(
+                                        progress = progress,
+                                        color = if (achieved) semantic.success else colors.accent,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 70.dp, end = AlbaIris.spacing.md, bottom = AlbaIris.spacing.sm)
                                     )
                                 }
                             }
@@ -548,33 +474,172 @@ fun HomeScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        flingBehavior = rememberIrisFlingBehavior(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        header?.invoke(this)
-        focusSection()
-        when (state.settings.userPersona) {
-            UserPersona.REGULAR_FOCUSED -> {
-                weeklyHolidaySection()
-                overviewSection()
-                wishlistSection()
-                paydaysAndJobsSection()
+    val paydaysCard: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.home_sec_paydays),
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    paydays.drop(1).forEach { info ->
+                        item {
+                            IrisListItem(
+                                headline = info.jobName,
+                                supporting = stringResource(
+                                    R.string.home_payday_date_format,
+                                    info.adjustedPayday.monthValue,
+                                    info.adjustedPayday.dayOfMonth
+                                ),
+                                leading = { AlbaIconTile("wallet", Color(info.colorHex), size = 36.dp) },
+                                trailing = {
+                                    AlbaStatusPill(
+                                        text = if (info.dDay <= 0L) "D-Day" else "D-${info.dDay}",
+                                        backgroundColor = if (info.dDay <= 3L) semantic.warningSoft else semantic.infoSoft,
+                                        contentColor = if (info.dDay <= 3L) semantic.onWarningSoft else colors.accentText
+                                    )
+                                },
+                                onClick = { onEditRegularJob(info.jobId) }
+                            )
+                        }
+                    }
+                }
             }
-            UserPersona.MULTI_JOB -> {
-                overviewSection()
-                weeklyHolidaySection()
-                wishlistSection()
-                paydaysAndJobsSection()
+        }
+    }
+
+    val jobsCard: @Composable (Boolean) -> Unit = { horizontalPad ->
+        Column {
+            IrisSectionHeader(
+                text = stringResource(R.string.home_sec_regular_jobs, state.jobs.size),
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                trailing = {
+                    IrisText(
+                        text = stringResource(R.string.action_add_short),
+                        style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.accentText,
+                        modifier = Modifier
+                            .albaPressable(
+                                shape = AlbaIris.shapes.xs,
+                                pressedScale = 0.95f,
+                                onClick = onAddRegularJob
+                            )
+                            .padding(horizontal = AlbaIris.spacing.xxs, vertical = AlbaIris.spacing.xxs)
+                    )
+                }
+            )
+            Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
+                AlbaGroupedSurface(dividerStart = 68.dp) {
+                    state.jobs.forEach { job ->
+                        val todayWage = PayrollCalculator.effectiveJobWage(job, today)
+                        item {
+                            IrisListItem(
+                                headline = job.name,
+                                supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel} · ${stringResource(R.string.home_job_monthly_day, job.paydayDay)}",
+                                leading = { AlbaIconTile(job.emoji, Color(job.colorHex), size = 38.dp) },
+                                showChevron = true,
+                                onClick = { onEditRegularJob(job.id) }
+                            )
+                        }
+                    }
+                }
             }
-            UserPersona.SHORT_TERM_FREELANCE -> {
-                overviewSection()
-                wishlistSection()
-                weeklyHolidaySection()
-                paydaysAndJobsSection()
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            flingBehavior = rememberIrisFlingBehavior(),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            header?.invoke(this)
+
+            if (isWideDual && !completelyEmpty) {
+                item(key = "home_dual_row_1") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        focusCard(Modifier.weight(1f))
+                        overviewCard(Modifier.weight(1f))
+                    }
+                }
+                item(key = "home_dual_row_2") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        weeklyHolidayCard(Modifier.weight(1f))
+                        Box(modifier = Modifier.weight(1f)) { wishlistCard(false) }
+                    }
+                }
+                if (paydays.size > 1 && state.jobs.isNotEmpty()) {
+                    item(key = "home_dual_row_3") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AlbaIris.spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) { paydaysCard(false) }
+                            Box(modifier = Modifier.weight(1f)) { jobsCard(false) }
+                        }
+                    }
+                } else {
+                    if (paydays.size > 1) {
+                        item(key = "paydays_group") { paydaysCard(true) }
+                    }
+                    if (state.jobs.isNotEmpty()) {
+                        item(key = "regular_jobs_group") { jobsCard(true) }
+                    }
+                }
+            } else {
+                item(key = "home_focus_hero") {
+                    focusCard(Modifier.padding(horizontal = AlbaIris.spacing.md))
+                }
+                when (state.settings.userPersona) {
+                    UserPersona.REGULAR_FOCUSED -> {
+                        if (!completelyEmpty) {
+                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                        }
+                        item(key = "wishlist_block") { wishlistCard(true) }
+                    }
+                    UserPersona.MULTI_JOB -> {
+                        if (!completelyEmpty) {
+                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                        }
+                        item(key = "wishlist_block") { wishlistCard(true) }
+                    }
+                    UserPersona.SHORT_TERM_FREELANCE -> {
+                        if (!completelyEmpty) {
+                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                        }
+                        item(key = "wishlist_block") { wishlistCard(true) }
+                        if (!completelyEmpty) {
+                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                        }
+                    }
+                }
+                if (paydays.size > 1) {
+                    item(key = "paydays_group") { paydaysCard(true) }
+                }
+                if (state.jobs.isNotEmpty()) {
+                    item(key = "regular_jobs_group") { jobsCard(true) }
+                }
             }
         }
     }
@@ -587,7 +652,7 @@ fun HomeScreen(
         onStart = { title, iconKey, kind, payType, unit, jobId, colorHex, breakMin, breakType ->
             onStartStopwatch(title, iconKey, kind, payType, unit, jobId, colorHex, null, breakMin, breakType)
             showStopwatchSheet = false
-            onNotify("$title 스톱워치를 시작했습니다")
+            onNotify(String.format(msgStopwatchStartedFmt, title))
         }
     )
 
@@ -611,12 +676,12 @@ fun HomeScreen(
         onSave = { goal ->
             onUpsertWishlistGoal(goal)
             showGoalSheet = false
-            onNotify("${goal.title} 목표가 저장되었습니다")
+            onNotify(String.format(msgGoalSavedFmt, goal.title))
         },
         onDelete = { id ->
             onDeleteWishlistGoal(id)
             showGoalSheet = false
-            onNotify("목표가 삭제되었습니다")
+            onNotify(msgGoalDeleted)
         }
     )
 
@@ -626,7 +691,7 @@ fun HomeScreen(
         onDismiss = { showGoalArchiveSheet = false },
         onDelete = { id ->
             onDeleteArchivedGoal(id)
-            onNotify("보관 항목이 삭제되었습니다")
+            onNotify(msgArchiveDeleted)
         }
     )
 }

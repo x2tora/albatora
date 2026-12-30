@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_clock_in"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_clock_in_short"
+        android:shortcutLongLabel="@string/shortcut_clock_in_long">
+        <intent
+            android:action="com.albatora.app.SHORTCUT_CLOCK_IN"
+            android:targetPackage="com.albatora.app"
+            android:targetClass="com.albatora.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_calendar"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_calendar_short"
+        android:shortcutLongLabel="@string/shortcut_calendar_long">
+        <intent
+            android:action="com.albatora.app.SHORTCUT_CALENDAR"
+            android:targetPackage="com.albatora.app"
+            android:targetClass="com.albatora.app.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_records"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_records_short"
+        android:shortcutLongLabel="@string/shortcut_records_long">
+        <intent
+            android:action="com.albatora.app.SHORTCUT_RECORDS"
+            android:targetPackage="com.albatora.app"
+            android:targetClass="com.albatora.app.MainActivity" />
+    </shortcut>
+</shortcuts>

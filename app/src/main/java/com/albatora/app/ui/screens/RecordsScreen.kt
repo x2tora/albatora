@@ -4,13 +4,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,12 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.albatora.app.R
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
@@ -90,6 +98,8 @@ fun RecordsScreen(
     onToggleSelect: (String) -> Unit = {},
     onOpenAnalytics: () -> Unit,
     onOpenDetail: (ResolvedRecordItem) -> Unit,
+    onEditRecord: (ResolvedRecordItem) -> Unit = onOpenDetail,
+    onShowQrDialog: (String, String) -> Unit = { _, _ -> },
     onConfirmVirtual: (WorkRecord) -> Unit,
     onTogglePaymentStatus: (String) -> Unit,
     onNotify: (String) -> Unit = {}
@@ -122,6 +132,14 @@ fun RecordsScreen(
     var filterJobId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var kindFilter by remember { mutableIntStateOf(0) } // 0=전체, 1=정규, 2=단기, 3=미수금, 4=예정
+    var selectedDetailId by remember { mutableStateOf<String?>(null) }
+
+    val labelAll = stringResource(R.string.records_filter_all)
+    val labelRegular = stringResource(R.string.records_filter_regular)
+    val labelShort = stringResource(R.string.records_filter_short)
+    val labelPending = stringResource(R.string.records_filter_unpaid)
+    val labelScheduled = stringResource(R.string.records_filter_scheduled)
+    val msgPaymentToggled = stringResource(R.string.toast_payment_toggled)
 
     LaunchedEffect(externalUnpaidFilterNonce) {
         if (externalUnpaidFilterNonce > 0) {
@@ -205,310 +223,382 @@ fun RecordsScreen(
         if (modeTab == 0) "$jobName (${anchorMonth.year}년 ${anchorMonth.monthValue}월)" else "$jobName (미수금 전체)"
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        flingBehavior = rememberIrisFlingBehavior(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        header?.invoke(this)
-
-        // Mode Switcher
-        item(key = "records_mode_tabs") {
-            IrisSegmentedTabs(
-                options = listOf("정산 기간 명세서", "미수금 (${globalUnpaidPair.second.size})"),
-                selectedIndex = modeTab,
-                onSelectedChange = { modeTab = it },
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
+        val selectedItem = if (isWideDual) {
+            filteredItems.find { it.record.id == selectedDetailId } ?: filteredItems.firstOrNull()
+        } else {
+            null
         }
 
-        // Analytics Entry Card
-        item(key = "records_analytics_entry") {
-            AlbaSurfaceCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AlbaIris.spacing.md),
-                contentPadding = PaddingValues(0.dp)
+        val listPane: @Composable (Modifier) -> Unit = { mod ->
+            LazyColumn(
+                state = listState,
+                modifier = mod,
+                flingBehavior = rememberIrisFlingBehavior(),
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                IrisListItem(
-                    headline = "수입 · 근무 통계 보기",
-                    supporting = "월별 추이 · 근무지 비중 · 목표 달성률",
-                    leading = { IrisIconTile(AlbaIcons.Report, colors.accent, size = 36.dp) },
-                    showChevron = true,
-                    onClick = onOpenAnalytics
-                )
-            }
-        }
+                header?.invoke(this)
 
-        // Period Navigator
-        if (modeTab == 0) {
-            item(key = "records_period_nav") {
-                AlbaSurfaceCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AlbaIris.spacing.md),
-                    contentPadding = PaddingValues(AlbaIris.spacing.xs)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // Mode Switcher
+                item(key = "records_mode_tabs") {
+                    IrisSegmentedTabs(
+                        options = listOf(
+                            stringResource(R.string.records_tab_statement),
+                            stringResource(R.string.records_tab_unpaid, globalUnpaidPair.second.size)
+                        ),
+                        selectedIndex = modeTab,
+                        onSelectedChange = { modeTab = it },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                // Analytics Entry Card
+                item(key = "records_analytics_entry") {
+                    AlbaSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        IrisIconButton(
-                            icon = AlbaIcons.ChevronLeft,
-                            onClick = { anchorMonth = anchorMonth.minusMonths(1) },
-                            contentDescription = "이전 달",
-                            style = IconButtonStyle.Plain,
-                            size = 38.dp
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IrisText(
-                                text = "${anchorMonth.year}년 ${anchorMonth.monthValue}월",
-                                style = IrisTheme.typography.headline.tnum(),
-                                color = colors.content
-                            )
-                            IrisText(
-                                text = "${periodPair.first} ~ ${periodPair.second}",
-                                style = IrisTheme.typography.caption.tnum(),
-                                color = colors.contentTertiary
-                            )
-                        }
-                        IrisIconButton(
-                            icon = IrisIcons.ChevronRight,
-                            onClick = { anchorMonth = anchorMonth.plusMonths(1) },
-                            contentDescription = "다음 달",
-                            style = IconButtonStyle.Plain,
-                            size = 38.dp
+                        IrisListItem(
+                            headline = stringResource(R.string.records_analytics_title),
+                            supporting = stringResource(R.string.records_analytics_desc),
+                            leading = { IrisIconTile(AlbaIcons.Report, colors.accent, size = 36.dp) },
+                            showChevron = true,
+                            onClick = onOpenAnalytics
                         )
                     }
                 }
-            }
-        }
 
-        // Workplace Filter Chips
-        if (state.jobs.isNotEmpty()) {
-            item(key = "records_job_chips") {
-                IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
-                    item {
-                        IrisChip("전체", selected = filterJobId == null, onClick = { filterJobId = null })
-                    }
-                    items(state.jobs, key = { it.id }) { job ->
-                        IrisChip(
-                            text = job.name,
-                            selected = filterJobId == job.id,
-                            onClick = { filterJobId = if (filterJobId == job.id) null else job.id }
-                        )
+                // Period Navigator
+                if (modeTab == 0) {
+                    item(key = "records_period_nav") {
+                        AlbaSurfaceCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AlbaIris.spacing.md),
+                            contentPadding = PaddingValues(AlbaIris.spacing.xs)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IrisIconButton(
+                                    icon = AlbaIcons.ChevronLeft,
+                                    onClick = { anchorMonth = anchorMonth.minusMonths(1) },
+                                    contentDescription = stringResource(R.string.records_prev_month),
+                                    style = IconButtonStyle.Plain,
+                                    size = 38.dp
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    IrisText(
+                                        text = stringResource(R.string.records_month_label, anchorMonth.year, anchorMonth.monthValue),
+                                        style = IrisTheme.typography.headline.tnum(),
+                                        color = colors.content
+                                    )
+                                    IrisText(
+                                        text = "${periodPair.first} ~ ${periodPair.second}",
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.contentTertiary
+                                    )
+                                }
+                                IrisIconButton(
+                                    icon = IrisIcons.ChevronRight,
+                                    onClick = { anchorMonth = anchorMonth.plusMonths(1) },
+                                    contentDescription = stringResource(R.string.records_next_month),
+                                    style = IconButtonStyle.Plain,
+                                    size = 38.dp
+                                )
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        // Statement Summary Card (Tier 1 Hero)
-        item(key = "records_statement") {
-            AlbaAnimatedState(targetState = modeTab, label = "records_summary_mode") { activeMode ->
-                val isUnpaidMode = activeMode == 1
-                val heroAccent = if (isUnpaidMode && summary.unpaidAmount > 0L) semantic.warning else colors.accent
-                AlbaHeroCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AlbaIris.spacing.md),
-                    accentColor = heroAccent,
-                    contentPadding = PaddingValues(AlbaIris.spacing.lg)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IrisText(
-                                text = if (!isUnpaidMode) "예상 실수령액" else "총 미수금 합계",
-                                style = IrisTheme.typography.caption,
-                                color = colors.contentSecondary
-                            )
-                            IrisText(
-                                text = "${summary.shiftCount}건 · ${PayrollCalculator.formatDurationKorean(summary.totalWorkMinutes)}",
-                                style = IrisTheme.typography.caption.tnum(),
-                                color = colors.contentTertiary
-                            )
+                // Workplace Filter Chips
+                if (state.jobs.isNotEmpty()) {
+                    item(key = "records_job_chips") {
+                        IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
+                            item {
+                                IrisChip(labelAll, selected = filterJobId == null, onClick = { filterJobId = null })
+                            }
+                            items(state.jobs, key = { it.id }) { job ->
+                                IrisChip(
+                                    text = job.name,
+                                    selected = filterJobId == job.id,
+                                    onClick = { filterJobId = if (filterJobId == job.id) null else job.id }
+                                )
+                            }
                         }
-                        OdometerText(
-                            text = PayrollCalculator.formatWon(if (!isUnpaidMode) summary.totalNetPay else summary.unpaidAmount),
-                            style = IrisTheme.typography.largeTitle,
-                            color = if (isUnpaidMode && summary.unpaidAmount > 0L) semantic.warning else colors.accentText
-                        )
-                        AlbaMetricTile(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(AlbaIris.spacing.sm)
+                    }
+                }
+
+                // Statement Summary Card (Tier 1 Hero)
+                item(key = "records_statement") {
+                    AlbaAnimatedState(targetState = modeTab, label = "records_summary_mode") { activeMode ->
+                        val isUnpaidMode = activeMode == 1
+                        val heroAccent = if (isUnpaidMode && summary.unpaidAmount > 0L) semantic.warning else colors.accent
+                        AlbaHeroCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AlbaIris.spacing.md),
+                            accentColor = heroAccent,
+                            contentPadding = PaddingValues(AlbaIris.spacing.lg)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
-                                StatementRow("기본 급여", PayrollCalculator.formatWon(summary.totalBasePay))
-                                if (summary.totalWeeklyHolidayPay > 0L) {
-                                    StatementRow("주휴수당", "+${PayrollCalculator.formatWon(summary.totalWeeklyHolidayPay)}", semantic.success)
+                            Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IrisText(
+                                        text = stringResource(
+                                            if (!isUnpaidMode) R.string.records_summary_net else R.string.records_summary_unpaid
+                                        ),
+                                        style = IrisTheme.typography.caption,
+                                        color = colors.contentSecondary
+                                    )
+                                    IrisText(
+                                        text = "${summary.shiftCount}건 · ${PayrollCalculator.formatDurationKorean(summary.totalWorkMinutes)}",
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.contentTertiary
+                                    )
                                 }
-                                if (summary.totalAllowancePay > 0L) {
-                                    StatementRow("가산 수당", "+${PayrollCalculator.formatWon(summary.totalAllowancePay)}", semantic.success)
+                                OdometerText(
+                                    text = PayrollCalculator.formatWon(if (!isUnpaidMode) summary.totalNetPay else summary.unpaidAmount),
+                                    style = IrisTheme.typography.largeTitle,
+                                    color = if (isUnpaidMode && summary.unpaidAmount > 0L) semantic.warning else colors.accentText
+                                )
+                                AlbaMetricTile(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(AlbaIris.spacing.sm)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                                        StatementRow(stringResource(R.string.records_row_base), PayrollCalculator.formatWon(summary.totalBasePay))
+                                        if (summary.totalWeeklyHolidayPay > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_weekly_holiday), "+${PayrollCalculator.formatWon(summary.totalWeeklyHolidayPay)}", semantic.success)
+                                        }
+                                        if (summary.totalAllowancePay > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_allowance), "+${PayrollCalculator.formatWon(summary.totalAllowancePay)}", semantic.success)
+                                        }
+                                        if (summary.totalSiteBonus > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_bonus), "+${PayrollCalculator.formatWon(summary.totalSiteBonus)}", semantic.success)
+                                        }
+                                        val totalDeductions = summary.totalTaxAmount + summary.totalAgencyFee
+                                        if (totalDeductions > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_tax_fee), "-${PayrollCalculator.formatWon(totalDeductions)}", semantic.danger)
+                                        }
+                                        if (summary.totalExpenses > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_expenses), "-${PayrollCalculator.formatWon(summary.totalExpenses)}", colors.contentSecondary)
+                                        }
+                                        if (summary.totalExtraDeduction > 0L) {
+                                            StatementRow(stringResource(R.string.records_row_extra_deduction), "-${PayrollCalculator.formatWon(summary.totalExtraDeduction)}", semantic.danger)
+                                        }
+                                    }
                                 }
-                                if (summary.totalSiteBonus > 0L) {
-                                    StatementRow("현장 보너스/지원금", "+${PayrollCalculator.formatWon(summary.totalSiteBonus)}", semantic.success)
-                                }
-                                val totalDeductions = summary.totalTaxAmount + summary.totalAgencyFee
-                                if (totalDeductions > 0L) {
-                                    StatementRow("세금 · 수수료", "-${PayrollCalculator.formatWon(totalDeductions)}", semantic.danger)
-                                }
-                                if (summary.totalExpenses > 0L) {
-                                    StatementRow("교통 · 식비", "-${PayrollCalculator.formatWon(summary.totalExpenses)}", colors.contentSecondary)
-                                }
-                                if (summary.totalExtraDeduction > 0L) {
-                                    StatementRow("추가 공제 · 가불", "-${PayrollCalculator.formatWon(summary.totalExtraDeduction)}", semantic.danger)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                                ) {
+                                    AlbaStatusPill(
+                                        text = stringResource(R.string.records_btn_copy_payslip),
+                                        backgroundColor = semantic.infoSoft,
+                                        contentColor = colors.accentText,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            val text = PayrollCalculator.buildPayslipText(exportTitle, summary)
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("급여 명세서", text))
+                                            onNotify("급여 명세서를 복사했습니다")
+                                        }
+                                    )
+                                    AlbaStatusPill(
+                                        text = "PNG",
+                                        backgroundColor = colors.surfaceVariant,
+                                        contentColor = colors.content,
+                                        modifier = Modifier.weight(0.7f),
+                                        onClick = {
+                                            ExportManager.renderPayslipPngUri(context, exportTitle, summary)
+                                                .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "급여 명세서 이미지 공유") }
+                                                .onFailure { onNotify("PNG 생성 실패") }
+                                        }
+                                    )
+                                    AlbaStatusPill(
+                                        text = "PDF",
+                                        backgroundColor = colors.surfaceVariant,
+                                        contentColor = colors.content,
+                                        modifier = Modifier.weight(0.7f),
+                                        onClick = {
+                                            ExportManager.renderPayslipPdfUri(context, exportTitle, summary)
+                                                .onSuccess { uri -> ExportManager.shareUri(context, uri, "application/pdf", "급여 명세서 PDF 공유") }
+                                                .onFailure { onNotify("PDF 생성 실패") }
+                                        }
+                                    )
+                                    AlbaStatusPill(
+                                        text = "CSV",
+                                        backgroundColor = colors.surfaceVariant,
+                                        contentColor = colors.content,
+                                        modifier = Modifier.weight(0.7f),
+                                        onClick = {
+                                            runCatching {
+                                                val csv = ExportManager.buildCsvContent(filteredItems, includeBom = true)
+                                                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                                val file = File(dir, "albatora_${System.currentTimeMillis()}.csv")
+                                                file.writeText(csv, Charsets.UTF_8)
+                                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                            }.onSuccess { uri ->
+                                                ExportManager.shareUri(context, uri, "text/csv", "CSV 내보내기")
+                                            }.onFailure { onNotify("CSV 생성 실패") }
+                                        }
+                                    )
                                 }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
-                        ) {
-                            AlbaStatusPill(
-                                text = "명세 복사",
-                                backgroundColor = semantic.infoSoft,
-                                contentColor = colors.accentText,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    val text = PayrollCalculator.buildPayslipText(exportTitle, summary)
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("급여 명세서", text))
-                                    onNotify("급여 명세서를 복사했습니다")
-                                }
-                            )
-                            AlbaStatusPill(
-                                text = "PNG",
-                                backgroundColor = colors.surfaceVariant,
-                                contentColor = colors.content,
-                                modifier = Modifier.weight(0.7f),
-                                onClick = {
-                                    ExportManager.renderPayslipPngUri(context, exportTitle, summary)
-                                        .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "급여 명세서 이미지 공유") }
-                                        .onFailure { onNotify("PNG 생성 실패") }
-                                }
-                            )
-                            AlbaStatusPill(
-                                text = "PDF",
-                                backgroundColor = colors.surfaceVariant,
-                                contentColor = colors.content,
-                                modifier = Modifier.weight(0.7f),
-                                onClick = {
-                                    ExportManager.renderPayslipPdfUri(context, exportTitle, summary)
-                                        .onSuccess { uri -> ExportManager.shareUri(context, uri, "application/pdf", "급여 명세서 PDF 공유") }
-                                        .onFailure { onNotify("PDF 생성 실패") }
-                                }
-                            )
-                            AlbaStatusPill(
-                                text = "CSV",
-                                backgroundColor = colors.surfaceVariant,
-                                contentColor = colors.content,
-                                modifier = Modifier.weight(0.7f),
-                                onClick = {
-                                    runCatching {
-                                        val csv = ExportManager.buildCsvContent(filteredItems, includeBom = true)
-                                        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                        val file = File(dir, "albatora_${System.currentTimeMillis()}.csv")
-                                        file.writeText(csv, Charsets.UTF_8)
-                                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    }.onSuccess { uri ->
-                                        ExportManager.shareUri(context, uri, "text/csv", "CSV 내보내기")
-                                    }.onFailure { onNotify("CSV 생성 실패") }
-                                }
-                            )
-                        }
                     }
                 }
-            }
-        }
 
-        // Search & Filter Row
-        item(key = "records_search") {
-            IrisSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = "근무지, #태그, 메모, 날짜 검색",
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-        item(key = "records_kind_chips") {
-            val filterLabels = listOf("전체", "고정", "단기", "입금 대기", "예정")
-            IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
-                items(filterLabels.size) { idx ->
-                    IrisChip(
-                        text = filterLabels[idx],
-                        selected = kindFilter == idx,
-                        onClick = { kindFilter = idx }
+                // Search & Filter Row
+                item(key = "records_search") {
+                    IrisSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = stringResource(R.string.records_search_hint),
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
-            }
-        }
+                item(key = "records_kind_chips") {
+                    val filterLabels = listOf(labelAll, labelRegular, labelShort, labelPending, labelScheduled)
+                    IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
+                        items(filterLabels.size) { idx ->
+                            IrisChip(
+                                text = filterLabels[idx],
+                                selected = kindFilter == idx,
+                                onClick = { kindFilter = idx }
+                            )
+                        }
+                    }
+                }
 
-        item(key = "records_list_header") {
-            IrisSectionHeader(
-                text = "근무 내역 (${filteredItems.size}건)",
-                topPadding = 6.dp,
-                trailing = if (!selectionMode && filteredItems.isNotEmpty()) {
-                    {
-                        IrisText(
-                            text = "길게 눌러 다중 선택",
-                            style = IrisTheme.typography.caption,
-                            color = colors.contentTertiary
+                item(key = "records_list_header") {
+                    IrisSectionHeader(
+                        text = stringResource(R.string.records_list_header, filteredItems.size),
+                        topPadding = 6.dp,
+                        trailing = if (!selectionMode && filteredItems.isNotEmpty()) {
+                            {
+                                IrisText(
+                                    text = stringResource(R.string.records_long_press_hint),
+                                    style = IrisTheme.typography.caption,
+                                    color = colors.contentTertiary
+                                )
+                            }
+                        } else null
+                    )
+                }
+
+                if (filteredItems.isEmpty()) {
+                    item(key = "records_empty") {
+                        AlbaEmptyState(
+                            icon = AlbaIcons.Wallet,
+                            title = stringResource(R.string.records_empty_title),
+                            subtitle = stringResource(
+                                if (modeTab == 1) R.string.records_empty_unpaid else R.string.records_empty_filtered
+                            ),
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
-                } else null
-            )
+                } else {
+                    itemsIndexed(
+                        items = filteredItems,
+                        key = { _, item -> item.record.id }
+                    ) { idx, item ->
+                        val isSelected = item.record.id in selectedIds
+                        val isHighlighted = isSelected || (isWideDual && !selectionMode && selectedItem?.record?.id == item.record.id)
+                        val isOverdue = !item.isVirtualSchedule &&
+                            PayrollCalculator.isUnpaidRecordDue(state, item.record, today)
+                        RecordDetailCard(
+                            item = item,
+                            selectionMode = selectionMode,
+                            isSelected = isHighlighted,
+                            isOverdue = isOverdue,
+                            modifier = Modifier
+                                .padding(horizontal = AlbaIris.spacing.md)
+                                .albaStaggeredEnter(idx),
+                            onClick = {
+                                if (selectionMode && !item.isVirtualSchedule) {
+                                    onToggleSelect(item.record.id)
+                                } else if (isWideDual) {
+                                    selectedDetailId = item.record.id
+                                } else {
+                                    onOpenDetail(item)
+                                }
+                            },
+                            onLongClick = {
+                                if (!item.isVirtualSchedule) {
+                                    onEnterSelectionMode(item.record.id)
+                                }
+                            },
+                            onConfirmVirtual = { onConfirmVirtual(item.record) },
+                            onTogglePaid = {
+                                onTogglePaymentStatus(item.record.id)
+                                onNotify(msgPaymentToggled)
+                            }
+                        )
+                    }
+                }
+            }
         }
 
-        if (filteredItems.isEmpty()) {
-            item(key = "records_empty") {
-                AlbaEmptyState(
-                    icon = AlbaIcons.Wallet,
-                    title = "표시할 근무 기록이 없습니다",
-                    subtitle = if (modeTab == 1) "모든 미수금이 정산되었습니다." else "기간이나 검색 필터를 조정해 보세요.",
-                    modifier = Modifier.padding(horizontal = 16.dp)
+        if (isWideDual) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                listPane(Modifier.weight(0.42f).fillMaxHeight())
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(colors.divider)
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                ) {
+                    if (selectedItem != null) {
+                        key(selectedItem.record.id) {
+                            WorkDetailScreen(
+                                item = selectedItem,
+                                onBack = { selectedDetailId = null },
+                                onEdit = { onEditRecord(selectedItem) },
+                                onTogglePaid = {
+                                    onTogglePaymentStatus(selectedItem.record.id)
+                                    onNotify(msgPaymentToggled)
+                                },
+                                onConfirmVirtual = { onConfirmVirtual(selectedItem.record) },
+                                onShowQrDialog = onShowQrDialog,
+                                onNotify = onNotify,
+                                embedded = true,
+                                embeddedContentPadding = contentPadding
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(AlbaIris.spacing.xl),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AlbaEmptyState(
+                                icon = AlbaIcons.Wallet,
+                                title = stringResource(R.string.records_detail_placeholder),
+                                subtitle = stringResource(R.string.records_empty_filtered)
+                            )
+                        }
+                    }
+                }
             }
         } else {
-            itemsIndexed(
-                items = filteredItems,
-                key = { _, item -> item.record.id }
-            ) { idx, item ->
-                val isSelected = item.record.id in selectedIds
-                val isOverdue = !item.isVirtualSchedule &&
-                    PayrollCalculator.isUnpaidRecordDue(state, item.record, today)
-                RecordDetailCard(
-                    item = item,
-                    selectionMode = selectionMode,
-                    isSelected = isSelected,
-                    isOverdue = isOverdue,
-                    modifier = Modifier
-                        .padding(horizontal = AlbaIris.spacing.md)
-                        .albaStaggeredEnter(idx),
-                    onClick = {
-                        if (selectionMode && !item.isVirtualSchedule) {
-                            onToggleSelect(item.record.id)
-                        } else {
-                            onOpenDetail(item)
-                        }
-                    },
-                    onLongClick = {
-                        if (!item.isVirtualSchedule) {
-                            onEnterSelectionMode(item.record.id)
-                        }
-                    },
-                    onConfirmVirtual = { onConfirmVirtual(item.record) },
-                    onTogglePaid = {
-                        onTogglePaymentStatus(item.record.id)
-                        onNotify("입금 상태를 변경했습니다")
-                    }
-                )
-            }
+            listPane(Modifier.fillMaxSize())
         }
     }
 }
@@ -616,14 +706,21 @@ private fun RecordDetailCard(
                     color = colors.content
                 )
                 if (item.isVirtualSchedule) {
-                    AlbaStatusPill("근무 확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
+                    AlbaStatusPill(
+                        stringResource(R.string.records_badge_confirm),
+                        semantic.infoSoft,
+                        colors.accentText,
+                        onClick = onConfirmVirtual
+                    )
                 } else {
                     AlbaStatusPill(
-                        text = when {
-                            isPaid -> "입금 완료"
-                            isOverdue -> "미수금"
-                            else -> "입금 대기"
-                        },
+                        text = stringResource(
+                            when {
+                                isPaid -> R.string.records_badge_paid
+                                isOverdue -> R.string.records_badge_overdue
+                                else -> R.string.records_badge_pending
+                            }
+                        ),
                         backgroundColor = when {
                             isPaid -> semantic.successSoft
                             isOverdue -> semantic.dangerSoft

@@ -6,6 +6,7 @@ import com.albatora.app.model.ActiveStopwatchSession
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.AppSettings
 import com.albatora.app.model.ArchivedGoalAchievement
+import com.albatora.app.model.BackupDiffSummary
 import com.albatora.app.model.Job
 import com.albatora.app.model.LocalSnapshotMeta
 import com.albatora.app.model.ScheduledShiftRuntime
@@ -246,6 +247,42 @@ class AlbaToraRepository(context: Context) {
                 wishlistGoals = (current.wishlistGoals + imported.wishlistGoals).distinctBy { it.id },
                 archivedGoals = (current.archivedGoals + imported.archivedGoals).distinctBy { it.id },
                 schemaVersion = 2
+            )
+        }
+
+        fun computeBackupDiff(
+            current: AlbaToraDataState,
+            imported: AlbaToraDataState
+        ): BackupDiffSummary {
+            fun <T> diffCount(
+                curList: List<T>,
+                impList: List<T>,
+                idSelector: (T) -> String
+            ): Triple<Int, Int, Int> {
+                val curMap = curList.associateBy(idSelector)
+                var added = 0
+                var updated = 0
+                var unchanged = 0
+                for (item in impList) {
+                    val existing = curMap[idSelector(item)]
+                    when {
+                        existing == null -> added++
+                        existing == item -> unchanged++
+                        else -> updated++
+                    }
+                }
+                return Triple(added, updated, unchanged)
+            }
+
+            val (jobAdd, jobUpd, jobSame) = diffCount(current.jobs, imported.jobs) { it.id }
+            val (recAdd, recUpd, recSame) = diffCount(current.records, imported.records) { it.id }
+            val (goalAdd, goalUpd, goalSame) = diffCount(current.wishlistGoals, imported.wishlistGoals) { it.id }
+            val detail = "근무지 ${imported.jobs.size} · 기록 ${imported.records.size} · 목표 ${imported.wishlistGoals.size}"
+            return BackupDiffSummary(
+                added = jobAdd + recAdd + goalAdd,
+                updated = jobUpd + recUpd + goalUpd,
+                unchanged = jobSame + recSame + goalSame,
+                detailLabel = detail
             )
         }
 

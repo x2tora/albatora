@@ -24,11 +24,11 @@
 - [x] 검증: `verify-iris-sync.ps1` + 순차 `testDebugUnitTest` 통과 → Checkpoint 2 로컬 커밋
 
 ### Phase 3 — 공통 플랫폼 · 다국어 · SAF 자동 백업 · 태블릿 2열
-- [ ] `locales_config.xml`, `values/strings.xml`, `values-en/strings.xml`, 인앱 언어 선택기(Per-App Language)
-- [ ] SAF 폴더 자동 백업(10초 디바운스 + 일 1회 WorkManager, 5롤링 + `latest.json`, 덮어쓰기/병합 + diff 미리보기 + 사전 스냅샷)
-- [ ] 하이브리드 태블릿 2열 (`wideDualLayoutEnabled` ≥ 600dp: 2열 그리드 + Master-Detail)
-- [ ] `enableOnBackInvokedCallback`, `shortcuts.xml`, Quick Settings `TileService` 3종
-- [ ] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 3 로컬 커밋
+- [x] `locales_config.xml`, `values/strings.xml`, `values-en/strings.xml`, 인앱 언어 선택기(Per-App Language)
+- [x] SAF 폴더 자동 백업(10초 디바운스 + 일 1회 WorkManager, 5롤링 + `latest.json`, 덮어쓰기/병합 + diff 미리보기 + 사전 스냅샷)
+- [x] 하이브리드 태블릿 2열 (`wideDualLayoutEnabled` ≥ 600dp: 2열 그리드 + Master-Detail)
+- [x] `enableOnBackInvokedCallback`, `shortcuts.xml`, Quick Settings `TileService` 3종
+- [x] 검증: 순차 `testDebugUnitTest` 통과 → Checkpoint 3 로컬 커밋
 
 ### Phase 4 — 앱별 핵심 신기능 & UX 확장
 - [ ] 알바토라: 캘린더 `HorizontalPager`, 고정 알바 요일별/고정휴게 편집, `WorkDetail`/`Records`, `WidgetStudio`, 리마인더/라이브 알림, 숨은 기능 개방, `ExportManager` 마감

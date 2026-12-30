@@ -1,8 +1,7 @@
 package com.albatora.app.ui.screens
 
-import android.app.Activity
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,11 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.albatora.app.R
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.model.BreakPayType
@@ -130,7 +129,6 @@ fun MainScaffoldScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var qrDialogState by remember { mutableStateOf<Pair<String, String>?>(null) }
     var lastQrDialogState by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var lastBackPressedAtMs by remember { mutableLongStateOf(0L) }
 
     if (qrDialogState != null) {
         lastQrDialogState = qrDialogState
@@ -162,12 +160,16 @@ fun MainScaffoldScreen(
     val monthNet = currentMonthSummary.totalNetPay
     val unpaidCount = globalUnpaidSummary.second.size
 
-    val navItems = remember {
+    val navHome = stringResource(R.string.nav_home)
+    val navCalendar = stringResource(R.string.nav_calendar)
+    val navRecords = stringResource(R.string.nav_records)
+    val navCalculator = stringResource(R.string.nav_calculator)
+    val navItems = remember(navHome, navCalendar, navRecords, navCalculator) {
         listOf(
-            NavItem("홈", IrisIcons.Home, IrisIcons.HomeFilled),
-            NavItem("달력", AlbaIcons.CalendarLinear, AlbaIcons.Calendar),
-            NavItem("기록", AlbaIcons.WalletLinear, AlbaIcons.Wallet),
-            NavItem("계산기", AlbaIcons.CalculatorLinear, AlbaIcons.Calculator)
+            NavItem(navHome, IrisIcons.Home, IrisIcons.HomeFilled),
+            NavItem(navCalendar, AlbaIcons.CalendarLinear, AlbaIcons.Calendar),
+            NavItem(navRecords, AlbaIcons.WalletLinear, AlbaIcons.Wallet),
+            NavItem(navCalculator, AlbaIcons.CalculatorLinear, AlbaIcons.Calculator)
         )
     }
 
@@ -182,7 +184,11 @@ fun MainScaffoldScreen(
         }
     }
 
-    BackHandler(enabled = !stack.canPop) {
+    // Only intercept back when there is local UI state to unwind so Android 13-16 predictive back works at root Home.
+    val hasInterceptableBackState = !stack.canPop && (
+        showQuickRegisterSheet || qrDialogState != null || selectionMode || selectedTab != 0
+    )
+    BackHandler(enabled = hasInterceptableBackState) {
         when {
             showQuickRegisterSheet -> showQuickRegisterSheet = false
             qrDialogState != null -> qrDialogState = null
@@ -191,15 +197,6 @@ fun MainScaffoldScreen(
                 selectedIds = emptySet()
             }
             selectedTab != 0 -> selectedTab = 0
-            else -> {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBackPressedAtMs <= 2_000L) {
-                    (context as? Activity)?.finish()
-                } else {
-                    lastBackPressedAtMs = now
-                    notify("한 번 더 누르면 종료됩니다")
-                }
-            }
         }
     }
 
@@ -238,19 +235,28 @@ fun MainScaffoldScreen(
             isScheduledOverride = true
         )
         viewModel.upsertRecord(realized)
-        notify("${rec.title} 근무가 확정되었습니다")
+        notify(context.getString(R.string.toast_shift_confirmed, rec.title))
     }
 
-    val tabTitles = listOf("알바토라", "달력", "기록 · 정산", "급여 계산기")
+    val tabTitles = listOf(
+        stringResource(R.string.app_name),
+        stringResource(R.string.nav_calendar),
+        stringResource(R.string.title_records),
+        stringResource(R.string.title_calculator)
+    )
     val tabSubtitle = when (selectedTab) {
         0 -> if (activeShiftCount > 0) {
-            "실시간 근무 중 · ${activeShiftCount}건"
+            stringResource(R.string.subtitle_home_active, activeShiftCount)
         } else {
-            "${currentMonth.monthValue}월 누적 ${PayrollCalculator.formatWon(monthNet)}"
+            stringResource(R.string.subtitle_home_month, currentMonth.monthValue, PayrollCalculator.formatWon(monthNet))
         }
-        1 -> "오늘 ${today.monthValue}월 ${today.dayOfMonth}일"
-        2 -> if (unpaidCount > 0) "미수금 ${unpaidCount}건 확인 필요" else "모든 근무 정산 완료"
-        else -> "시급 · 주휴 · 퇴직금 · 세금"
+        1 -> stringResource(R.string.subtitle_calendar_today, today.monthValue, today.dayOfMonth)
+        2 -> if (unpaidCount > 0) {
+            stringResource(R.string.subtitle_records_unpaid, unpaidCount)
+        } else {
+            stringResource(R.string.subtitle_records_settled)
+        }
+        else -> stringResource(R.string.subtitle_calculator)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -268,7 +274,7 @@ fun MainScaffoldScreen(
                         verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
                     ) {
                         IrisText(
-                            text = "데이터를 불러오지 못했습니다",
+                            text = stringResource(R.string.load_error_title),
                             style = IrisTheme.typography.title,
                             color = IrisTheme.colors.content
                         )
@@ -317,7 +323,7 @@ fun MainScaffoldScreen(
                     initialDefaultMinWage = state.settings.defaultMinWage,
                     onComplete = { persona, minWage, loadSamples ->
                         viewModel.completeOnboarding(persona, minWage, loadSamples)
-                        notify("${persona.label} 스타일로 시작합니다")
+                        notify(context.getString(R.string.toast_onboarding_started, persona.label))
                     }
                 )
             } else {
@@ -326,7 +332,7 @@ fun MainScaffoldScreen(
                         is ToraRoute.Main -> {
                             val showSelectionBar = selectionMode && selectedTab == 2
                             IrisLargeTitleScaffold(
-                                title = tabTitles.getOrElse(selectedTab) { "알바토라" },
+                                title = tabTitles.getOrElse(selectedTab) { stringResource(R.string.app_name) },
                                 subtitle = tabSubtitle,
                                 scrollOffset = activeListState.titleScrollOffset(),
                                 dockedBottomBar = !showSelectionBar,
@@ -335,13 +341,13 @@ fun MainScaffoldScreen(
                                         IrisIconButton(
                                             icon = AlbaIcons.Report,
                                             onClick = { stack.push(ToraRoute.Analytics) },
-                                            contentDescription = "통계"
+                                            contentDescription = stringResource(R.string.action_analytics)
                                         )
                                     }
                                     IrisIconButton(
                                         icon = AlbaIcons.Settings,
                                         onClick = { stack.push(ToraRoute.Settings) },
-                                        contentDescription = "설정"
+                                        contentDescription = stringResource(R.string.action_settings)
                                     )
                                 },
                                 bottomBar = {
@@ -353,34 +359,34 @@ fun MainScaffoldScreen(
                                             IrisFloatingToolbar(
                                                 actions = listOf(
                                                     ToolbarAction(
-                                                        label = "입금 완료",
+                                                        label = stringResource(R.string.action_mark_paid),
                                                         icon = AlbaIcons.CheckCircle,
                                                         tint = AlbaTheme.semantic.success,
                                                         onClick = {
                                                             viewModel.markRecordsPaymentStatusBatch(selectedIds, PaymentStatus.PAID)
-                                                            notify("${selectedIds.size}건 입금 완료 처리됨")
+                                                            notify(context.getString(R.string.toast_batch_paid, selectedIds.size))
                                                             selectionMode = false
                                                             selectedIds = emptySet()
                                                         }
                                                     ),
                                                     ToolbarAction(
-                                                        label = "고정",
+                                                        label = stringResource(R.string.action_pin),
                                                         icon = AlbaIcons.Pin,
                                                         onClick = {
                                                             viewModel.batchSetRecordsPinned(selectedIds, true)
-                                                            notify("${selectedIds.size}건 상단 고정됨")
+                                                            notify(context.getString(R.string.toast_batch_pinned, selectedIds.size))
                                                             selectionMode = false
                                                             selectedIds = emptySet()
                                                         }
                                                     ),
                                                     ToolbarAction(
-                                                        label = "삭제",
+                                                        label = stringResource(R.string.action_delete),
                                                         icon = IrisIcons.Trash,
                                                         destructive = true,
                                                         onClick = { showBatchDeleteConfirm = true }
                                                     ),
                                                     ToolbarAction(
-                                                        label = "닫기",
+                                                        label = stringResource(R.string.action_close),
                                                         icon = IrisIcons.Close,
                                                         onClick = {
                                                             selectionMode = false
@@ -397,7 +403,7 @@ fun MainScaffoldScreen(
                                             selectedIndex = selectedTab,
                                             centerAction = NavCenterAction(
                                                 onClick = { showQuickRegisterSheet = true },
-                                                contentDescription = "빠른 등록"
+                                                contentDescription = stringResource(R.string.nav_quick_register)
                                             ),
                                             onSelectedChange = { next ->
                                                 if (selectionMode && next != 2) {
@@ -507,6 +513,19 @@ fun MainScaffoldScreen(
                                             },
                                             onOpenAnalytics = { stack.push(ToraRoute.Analytics) },
                                             onOpenDetail = { item -> stack.push(ToraRoute.WorkDetail(item.record.id, item.record.date)) },
+                                            onEditRecord = { resolved ->
+                                                if (resolved.isVirtualSchedule) {
+                                                    val realized = resolved.record.copy(
+                                                        id = "rec_${UUID.randomUUID()}",
+                                                        isScheduledOverride = true
+                                                    )
+                                                    viewModel.upsertRecord(realized)
+                                                    stack.push(ToraRoute.QuickAddShortTerm(realized.id, realized.date))
+                                                } else {
+                                                    stack.push(ToraRoute.QuickAddShortTerm(resolved.record.id, resolved.record.date))
+                                                }
+                                            },
+                                            onShowQrDialog = { t, p -> qrDialogState = t to p },
                                             onConfirmVirtual = ::confirmVirtual,
                                             onTogglePaymentStatus = viewModel::togglePaymentStatus,
                                             onNotify = notify
@@ -548,7 +567,7 @@ fun MainScaffoldScreen(
                                     },
                                     onTogglePaid = {
                                         viewModel.togglePaymentStatus(resolved.record.id)
-                                        notify("입금 상태를 변경했습니다")
+                                        notify(context.getString(R.string.toast_payment_toggled))
                                     },
                                     onConfirmVirtual = {
                                         confirmVirtual(resolved.record)
@@ -577,6 +596,7 @@ fun MainScaffoldScreen(
                                 updateUiState = updateUiState,
                                 onBack = { stack.pop() },
                                 onUpdateTheme = viewModel::updateTheme,
+                                onUpdateAppLanguage = viewModel::updateAppLanguage,
                                 onUpdateAmoledBlack = viewModel::updateAmoledBlack,
                                 onUpdateWideDualLayout = viewModel::updateWideDualLayout,
                                 onUpdateOngoingNotification = viewModel::updateOngoingNotification,
@@ -595,19 +615,21 @@ fun MainScaffoldScreen(
                                 onListLocalSnapshots = viewModel::listLocalSnapshots,
                                 onCreateLocalSnapshot = {
                                     viewModel.createLocalSnapshot("수동 스냅샷")
-                                    notify("현재 상태를 로컬 스냅샷으로 저장했습니다")
+                                    notify(context.getString(R.string.toast_snapshot_created))
                                 },
                                 onRestoreLocalSnapshot = { snapId ->
                                     viewModel.restoreLocalSnapshot(snapId)
-                                        .onSuccess { notify("선택한 시점으로 복원했습니다") }
-                                        .onFailure { notify("스냅샷 복원 실패") }
+                                        .onSuccess { notify(context.getString(R.string.toast_snapshot_restored)) }
+                                        .onFailure { notify(context.getString(R.string.toast_snapshot_restore_failed)) }
                                 },
                                 onExportJson = viewModel::exportBackupJson,
                                 onPreviewBackupJson = viewModel::previewBackupJson,
+                                onComputeBackupDiff = viewModel::computeBackupDiff,
                                 onImportJson = viewModel::importBackupJson,
                                 onMergeJson = viewModel::mergeBackupJson,
                                 onUpdateAutoBackupTreeUri = viewModel::updateAutoBackupTreeUri,
                                 onRunAutoBackupNow = viewModel::runAutoBackupNow,
+                                onReadLatestAutoBackup = viewModel::readLatestAutoBackup,
                                 onResetAllData = viewModel::resetAllData,
                                 onCheckForUpdate = { viewModel.checkForUpdate(manual = true, onFeedback = notify) },
                                 onNotify = notify
@@ -632,12 +654,12 @@ fun MainScaffoldScreen(
                                 onBack = { stack.pop() },
                                 onSave = { job ->
                                     viewModel.upsertJob(job)
-                                    notify("${job.name} 저장됨")
+                                    notify(context.getString(R.string.toast_item_saved, job.name))
                                     stack.pop()
                                 },
                                 onDelete = { id ->
                                     viewModel.deleteJob(id, deleteRecords = false)
-                                    notify("근무지가 삭제되었습니다")
+                                    notify(context.getString(R.string.toast_job_deleted))
                                     stack.pop()
                                 },
                                 onNotify = notify
@@ -656,12 +678,12 @@ fun MainScaffoldScreen(
                                 onSave = { rec, optionalTemplate ->
                                     viewModel.upsertRecord(rec)
                                     if (optionalTemplate != null) viewModel.upsertTemplate(optionalTemplate)
-                                    notify("${rec.title} 저장됨")
+                                    notify(context.getString(R.string.toast_item_saved, rec.title))
                                     stack.pop()
                                 },
                                 onDelete = { id ->
                                     viewModel.deleteRecord(id)
-                                    notify("기록이 삭제되었습니다")
+                                    notify(context.getString(R.string.toast_record_deleted))
                                     stack.pop()
                                 },
                                 onNotify = notify
@@ -693,7 +715,7 @@ fun MainScaffoldScreen(
                     breakPayType = BreakPayType.PAID
                 )
                 selectedTab = 0
-                notify("$title 출근을 시작했습니다")
+                notify(context.getString(R.string.toast_shift_started, title))
             },
             onOpenAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
             onOpenFullShortTerm = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
@@ -713,14 +735,14 @@ fun MainScaffoldScreen(
         IrisDialog(
             visible = showBatchDeleteConfirm,
             onDismissRequest = { showBatchDeleteConfirm = false },
-            title = "선택 기록 삭제",
-            message = "선택한 ${selectedIds.size}건의 근무 기록을 삭제할까요?",
-            confirmText = "삭제",
-            dismissText = "취소",
+            title = stringResource(R.string.dialog_batch_delete_title),
+            message = stringResource(R.string.dialog_batch_delete_msg, selectedIds.size),
+            confirmText = stringResource(R.string.action_delete),
+            dismissText = stringResource(R.string.action_cancel),
             destructive = true,
             onConfirm = {
                 viewModel.deleteRecordsBatch(selectedIds)
-                notify("${selectedIds.size}건 삭제되었습니다")
+                notify(context.getString(R.string.toast_batch_deleted, selectedIds.size))
                 selectedIds = emptySet()
                 selectionMode = false
                 showBatchDeleteConfirm = false

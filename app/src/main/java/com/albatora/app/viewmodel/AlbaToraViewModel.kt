@@ -399,6 +399,7 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun deleteArchivedGoal(archiveId: String) = stateHolder.deleteArchivedGoal(archiveId)
 
     fun updateTheme(option: ThemeOption) = stateHolder.updateSettings { it.copy(themeOption = option) }
+    fun updateAppLanguage(languageTag: String) = stateHolder.updateSettings { it.copy(appLanguage = languageTag) }
     fun updateAmoledBlack(enabled: Boolean) = stateHolder.updateSettings { it.copy(amoledBlackEnabled = enabled) }
     fun updateWideDualLayout(enabled: Boolean) = stateHolder.updateSettings { it.copy(wideDualLayoutEnabled = enabled) }
     fun toggleRecordPinned(recordId: String) = stateHolder.toggleRecordPinned(recordId)
@@ -438,12 +439,14 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
 
     fun exportBackupJson(): String = stateHolder.exportBackupJson()
     fun previewBackupJson(raw: String): Result<AlbaToraDataState> = stateHolder.previewBackupJson(raw)
+    fun computeBackupDiff(imported: AlbaToraDataState): BackupDiffSummary = stateHolder.computeBackupDiff(imported)
     fun importBackupJson(raw: String): Result<Unit> = stateHolder.importBackupJson(raw)
     fun mergeBackupJson(raw: String): Result<Unit> = stateHolder.mergeBackupJson(raw)
-    fun updateAutoBackupTreeUri(uriString: String?) = stateHolder.updateSettings {
+    fun updateAutoBackupTreeUri(uriString: String?) = stateHolder.updateSettings(triggerAutoBackup = false) {
         it.copy(autoBackupTreeUri = uriString)
     }
     fun runAutoBackupNow(): Result<String> = stateHolder.runAutoBackupNow()
+    fun readLatestAutoBackup(): Result<String> = stateHolder.readLatestAutoBackup()
     fun resetAllData() = stateHolder.resetAllData()
 
     companion object {

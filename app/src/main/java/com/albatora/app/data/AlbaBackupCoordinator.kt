@@ -2,7 +2,7 @@ package com.albatora.app.data
 
 import android.content.Context
 import com.albatora.app.model.AlbaToraDataState
-import com.albatora.app.model.AppSettings
+import com.albatora.app.model.BackupDiffSummary
 import com.albatora.app.model.LocalSnapshotMeta
 
 internal class AlbaBackupCoordinator(
@@ -19,13 +19,16 @@ internal class AlbaBackupCoordinator(
         preSnapshotReason: String,
         transform: (AlbaToraDataState) -> AlbaToraDataState
     ) -> Unit,
-    private val updateSettings: ((AppSettings) -> AppSettings) -> Unit
+    private val updateLastAutoBackupMillis: (Long) -> Unit
 ) {
 
     fun exportBackupJson(): String = repository.exportToJson(getState())
 
     fun previewBackupJson(rawJson: String): Result<AlbaToraDataState> =
         repository.importFromJson(rawJson)
+
+    fun computeBackupDiff(imported: AlbaToraDataState): BackupDiffSummary =
+        AlbaToraRepository.computeBackupDiff(getState(), imported)
 
     fun importBackupJson(rawJson: String): Result<Unit> {
         val result = repository.importFromJson(rawJson)
@@ -64,8 +67,14 @@ internal class AlbaBackupCoordinator(
             ?: return Result.failure(IllegalStateException("자동 백업 폴더가 설정되지 않았습니다."))
         val rawJson = exportBackupJson()
         return AutoBackupManager.writeBackupToTree(appContext, treeUri, rawJson).onSuccess {
-            updateSettings { it.copy(lastAutoBackupMillis = System.currentTimeMillis()) }
+            updateLastAutoBackupMillis(System.currentTimeMillis())
         }
+    }
+
+    fun readLatestAutoBackup(): Result<String> {
+        val treeUri = getState().settings.autoBackupTreeUri
+            ?: return Result.failure(IllegalStateException("자동 백업 폴더가 설정되지 않았습니다."))
+        return AutoBackupManager.readLatestBackupFromTree(appContext, treeUri)
     }
 
     fun resetAllData() {

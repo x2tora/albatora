@@ -327,13 +327,21 @@ data class LocalSnapshotMeta(
     val recordCount: Int
 )
 
+data class BackupDiffSummary(
+    val added: Int,
+    val updated: Int,
+    val unchanged: Int,
+    val detailLabel: String
+)
+
 @Serializable
 data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val userPersona: UserPersona = UserPersona.MULTI_JOB,
     val themeOption: ThemeOption = ThemeOption.SYSTEM,
+    val appLanguage: String = "system",
     val amoledBlackEnabled: Boolean = false,
-    val wideDualLayoutEnabled: Boolean = false,
+    val wideDualLayoutEnabled: Boolean = true,
     val ongoingNotificationEnabled: Boolean = true,
     val autoDndEnabled: Boolean = false,
     val preShiftReminderEnabled: Boolean = false,

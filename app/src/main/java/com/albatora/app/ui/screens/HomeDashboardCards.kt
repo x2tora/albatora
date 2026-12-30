@@ -13,9 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.albatora.app.R
 import com.albatora.app.domain.LiveShiftSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
@@ -98,9 +100,15 @@ internal fun ActiveFocusTimerCard(
                     )
                     IrisText(
                         text = if (selectedShift.isPaused) {
-                            "휴게 중 · ${selectedShift.pauseReason ?: "일시정지"}"
+                            stringResource(
+                                R.string.home_active_paused,
+                                selectedShift.pauseReason ?: stringResource(R.string.home_active_default_pause)
+                            )
                         } else {
-                            "실시간 근무 중 · ${PayrollCalculator.formatWon(selectedShift.unitAmount)}"
+                            stringResource(
+                                R.string.home_active_working,
+                                PayrollCalculator.formatWon(selectedShift.unitAmount)
+                            )
                         },
                         style = IrisTheme.typography.caption.tnum(),
                         color = if (selectedShift.isPaused) semantic.warning else colors.contentSecondary
@@ -127,12 +135,18 @@ internal fun ActiveFocusTimerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisText(
-                    text = "경과 ${PayrollCalculator.formatDurationKorean((selectedShift.elapsedWorkMillis / 60_000L).toInt())}",
+                    text = stringResource(
+                        R.string.home_active_elapsed,
+                        PayrollCalculator.formatDurationKorean((selectedShift.elapsedWorkMillis / 60_000L).toInt())
+                    ),
                     style = IrisTheme.typography.caption.tnum(),
                     color = colors.contentSecondary
                 )
                 IrisText(
-                    text = "분당 +${String.format(Locale.US, "%,.0f", selectedShift.perMinuteRateWon)}원",
+                    text = stringResource(
+                        R.string.home_active_rate_per_min,
+                        String.format(Locale.US, "%,.0f", selectedShift.perMinuteRateWon)
+                    ),
                     style = IrisTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold).tnum(),
                     color = colors.accentText
                 )
@@ -175,7 +189,7 @@ internal fun ActiveFocusTimerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisSecondaryButton(
-                    text = if (selectedShift.isPaused) "근무 재개" else "휴게",
+                    text = stringResource(if (selectedShift.isPaused) R.string.home_active_btn_resume else R.string.home_active_btn_pause),
                     leadingIcon = if (selectedShift.isPaused) AlbaIcons.Play else AlbaIcons.Pause,
                     containerColor = if (selectedShift.isPaused) semantic.successSoft else colors.surfaceVariant,
                     contentColor = if (selectedShift.isPaused) semantic.onSuccessSoft else colors.content,
@@ -183,7 +197,7 @@ internal fun ActiveFocusTimerCard(
                     modifier = Modifier.weight(1f)
                 )
                 IrisPrimaryButton(
-                    text = "퇴근",
+                    text = stringResource(R.string.home_active_btn_clock_out),
                     leadingIcon = AlbaIcons.Stop,
                     color = colors.destructive,
                     onClick = onClockOut,
@@ -192,7 +206,7 @@ internal fun ActiveFocusTimerCard(
                 IrisIconButton(
                     icon = IrisIcons.Plus,
                     onClick = onOpenStopwatch,
-                    contentDescription = "추가 스톱워치",
+                    contentDescription = stringResource(R.string.home_active_add_stopwatch),
                     style = IconButtonStyle.Glass,
                     size = 44.dp
                 )
@@ -223,23 +237,23 @@ internal fun EmptyOnboardingFocusCard(
                 contentColor = colors.accentText
             )
             IrisText(
-                text = "첫 근무지를 등록하고\n실시간 급여 계산을 시작하세요",
+                text = stringResource(R.string.home_empty_hero_title),
                 style = IrisTheme.typography.title,
                 color = colors.content
             )
             IrisText(
-                text = "기본 최저시급 ${PayrollCalculator.formatWon(defaultMinWage)} 기준 · 주휴수당·세금 자동 계산",
+                text = stringResource(R.string.home_empty_hero_desc, PayrollCalculator.formatWon(defaultMinWage)),
                 style = IrisTheme.typography.caption.tnum(),
                 color = colors.contentSecondary
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IrisPrimaryButton(
-                    text = "고정 근무 등록",
+                    text = stringResource(R.string.home_empty_cta_regular),
                     onClick = onAddRegularJob,
                     modifier = Modifier.weight(1f)
                 )
                 IrisSecondaryButton(
-                    text = "단기 근무 등록",
+                    text = stringResource(R.string.home_empty_cta_short),
                     containerColor = semantic.successSoft,
                     contentColor = semantic.onSuccessSoft,
                     onClick = onQuickAddShortTerm,
@@ -248,7 +262,7 @@ internal fun EmptyOnboardingFocusCard(
             }
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 IrisTextButton(
-                    text = "스톱워치 바로 시작",
+                    text = stringResource(R.string.home_empty_cta_stopwatch),
                     onClick = onOpenStopwatch,
                     color = colors.accentText
                 )
@@ -279,12 +293,12 @@ internal fun StandbyFocusCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                     IrisText(
-                        text = "진행 중인 근무가 없어요",
+                        text = stringResource(R.string.home_standby_title),
                         style = IrisTheme.typography.title,
                         color = colors.content
                     )
                     IrisText(
-                        text = "근무지를 눌러 실시간 시급 카운트를 시작하세요",
+                        text = stringResource(R.string.home_standby_desc),
                         style = IrisTheme.typography.bodySmall,
                         color = colors.contentSecondary
                     )
@@ -310,7 +324,7 @@ internal fun StandbyFocusCard(
                 }
             }
             IrisPrimaryButton(
-                text = "직접 입력해 출근 시작",
+                text = stringResource(R.string.home_standby_cta),
                 leadingIcon = AlbaIcons.Play,
                 color = AlbaTheme.semantic.successButton,
                 onClick = onOpenStopwatch,
@@ -345,12 +359,12 @@ internal fun MonthlyOverviewHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisText(
-                    text = "${currentMonth.monthValue}월 누적 실수령 (실시간 포함)",
+                    text = stringResource(R.string.home_monthly_title, currentMonth.monthValue),
                     style = IrisTheme.typography.caption,
                     color = colors.contentSecondary
                 )
                 AlbaStatusPill(
-                    text = "통계 보기 ›",
+                    text = stringResource(R.string.home_monthly_analytics_pill),
                     backgroundColor = semantic.infoSoft,
                     contentColor = colors.accentText
                 )
@@ -366,12 +380,12 @@ internal fun MonthlyOverviewHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisText(
-                    text = "근무 ${monthSummary.shiftCount}회",
+                    text = stringResource(R.string.home_monthly_shift_count, monthSummary.shiftCount),
                     style = IrisTheme.typography.caption.tnum(),
                     color = colors.contentSecondary
                 )
                 IrisText(
-                    text = "총 ${PayrollCalculator.formatDurationKorean(monthSummary.totalWorkMinutes)}",
+                    text = stringResource(R.string.home_monthly_duration, PayrollCalculator.formatDurationKorean(monthSummary.totalWorkMinutes)),
                     style = IrisTheme.typography.caption.tnum(),
                     color = colors.contentSecondary
                 )
@@ -404,7 +418,7 @@ internal fun MonthlyOverviewHeroCard(
                 }
             } else if (selectedTangible == null) {
                 AlbaStatusPill(
-                    text = "+ 체감 항목 추가",
+                    text = stringResource(R.string.home_monthly_tangible_add),
                     backgroundColor = colors.surfaceVariant,
                     contentColor = colors.contentSecondary,
                     onClick = onOpenTangibleManager
@@ -445,7 +459,11 @@ internal fun WeeklyHolidayAndPaydayCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisText(
-                    text = if (weeklyHolidayJobName != null) "이번 주 주휴수당 조건 · $weeklyHolidayJobName" else "이번 주 주휴수당 조건",
+                    text = if (weeklyHolidayJobName != null) {
+                        stringResource(R.string.home_wh_title_job, weeklyHolidayJobName)
+                    } else {
+                        stringResource(R.string.home_wh_title)
+                    },
                     style = IrisTheme.typography.sectionHeader,
                     color = colors.contentSecondary,
                     maxLines = 1,
@@ -454,9 +472,12 @@ internal fun WeeklyHolidayAndPaydayCard(
                 )
                 AlbaStatusPill(
                     text = when {
-                        weeklyHolidayExcluded -> "결근/조퇴로 제외"
-                        eligible -> "달성 완료"
-                        else -> "${PayrollCalculator.formatDurationKorean((targetMinutes - weekWorkedMinutes).coerceAtLeast(0))} 남음"
+                        weeklyHolidayExcluded -> stringResource(R.string.home_wh_excluded)
+                        eligible -> stringResource(R.string.home_wh_eligible)
+                        else -> stringResource(
+                            R.string.home_wh_remaining,
+                            PayrollCalculator.formatDurationKorean((targetMinutes - weekWorkedMinutes).coerceAtLeast(0))
+                        )
                     },
                     backgroundColor = when {
                         weeklyHolidayExcluded -> semantic.warningSoft
@@ -500,7 +521,7 @@ internal fun WeeklyHolidayAndPaydayCard(
                     onClick = if (nearestPayday != null) onClickPayday else null
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
-                        IrisText("가장 가까운 월급날", style = IrisTheme.typography.caption, color = colors.contentTertiary)
+                        IrisText(stringResource(R.string.home_nearest_payday), style = IrisTheme.typography.caption, color = colors.contentTertiary)
                         if (nearestPayday != null) {
                             IrisText(
                                 text = "${nearestPayday.jobName} · ${if (nearestPayday.dDay <= 0) "D-Day" else "D-${nearestPayday.dDay}"}",
@@ -510,7 +531,7 @@ internal fun WeeklyHolidayAndPaydayCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         } else {
-                            IrisText("등록된 고정 근무 없음", style = IrisTheme.typography.caption, color = colors.contentTertiary)
+                            IrisText(stringResource(R.string.home_no_regular_job), style = IrisTheme.typography.caption, color = colors.contentTertiary)
                         }
                     }
                 }
@@ -522,7 +543,11 @@ internal fun WeeklyHolidayAndPaydayCard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
                         IrisText(
-                            text = if (unpaidCount > 0) "미수금 ${unpaidCount}건" else "입금 예정 ${scheduledPendingCount}건",
+                            text = if (unpaidCount > 0) {
+                                stringResource(R.string.home_unpaid_count, unpaidCount)
+                            } else {
+                                stringResource(R.string.home_scheduled_pending_count, scheduledPendingCount)
+                            },
                             style = IrisTheme.typography.caption.tnum(),
                             color = if (unpaidCount > 0) semantic.onWarningSoft else colors.contentTertiary
                         )
