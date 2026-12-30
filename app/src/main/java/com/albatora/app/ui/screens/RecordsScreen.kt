@@ -90,6 +90,7 @@ fun RecordsScreen(
     val context = LocalContext.current
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
+    val today = remember { LocalDate.now() }
 
     var modeTab by remember { mutableIntStateOf(0) } // 0 = 정산 기간 명세서, 1 = 미수금 모아보기
     var anchorMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -387,7 +388,7 @@ fun RecordsScreen(
             )
         }
         item(key = "records_kind_chips") {
-            val filterLabels = listOf("전체", "정규", "단기", "미수금", "예정")
+            val filterLabels = listOf("전체", "고정", "단기", "입금 대기", "예정")
             IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(filterLabels.size) { idx ->
                     IrisChip(
@@ -430,10 +431,13 @@ fun RecordsScreen(
                 key = { _, item -> item.record.id }
             ) { idx, item ->
                 val isSelected = item.record.id in selectedIds
+                val isOverdue = !item.isVirtualSchedule &&
+                    PayrollCalculator.isUnpaidRecordDue(state, item.record, today)
                 RecordDetailCard(
                     item = item,
                     selectionMode = selectionMode,
                     isSelected = isSelected,
+                    isOverdue = isOverdue,
                     modifier = Modifier
                         .padding(horizontal = AlbaIris.spacing.md)
                         .albaStaggeredEnter(idx),
@@ -482,6 +486,7 @@ private fun RecordDetailCard(
     item: ResolvedRecordItem,
     selectionMode: Boolean,
     isSelected: Boolean,
+    isOverdue: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onConfirmVirtual: () -> Unit,
@@ -562,12 +567,24 @@ private fun RecordDetailCard(
                     color = colors.content
                 )
                 if (item.isVirtualSchedule) {
-                    AlbaStatusPill("확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
+                    AlbaStatusPill("근무 확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
                 } else {
                     AlbaStatusPill(
-                        text = if (isPaid) "입금 완료" else "미수금",
-                        backgroundColor = if (isPaid) semantic.successSoft else semantic.warningSoft,
-                        contentColor = if (isPaid) semantic.onSuccessSoft else semantic.onWarningSoft,
+                        text = when {
+                            isPaid -> "입금 완료"
+                            isOverdue -> "미수금"
+                            else -> "입금 대기"
+                        },
+                        backgroundColor = when {
+                            isPaid -> semantic.successSoft
+                            isOverdue -> semantic.dangerSoft
+                            else -> semantic.warningSoft
+                        },
+                        contentColor = when {
+                            isPaid -> semantic.onSuccessSoft
+                            isOverdue -> semantic.onDangerSoft
+                            else -> semantic.onWarningSoft
+                        },
                         onClick = onTogglePaid
                     )
                 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,11 +62,12 @@ fun IrisDialog(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     message: String? = null,
-    dismissText: String? = "Cancel",
+    dismissText: String? = "취소",
     destructive: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null,
     /** Greys the confirm button out (for example while a text field is still empty). */
     confirmEnabled: Boolean = true,
+    confirmColor: Color? = null,
 ) {
     val colors = IrisTheme.colors
     IrisDialogContainer(visible, onDismissRequest, modifier) {
@@ -103,7 +105,7 @@ fun IrisDialog(
                 }
                 DialogButton(
                     confirmText,
-                    if (destructive) colors.destructive else colors.content,
+                    confirmColor ?: if (destructive) colors.destructive else colors.content,
                     Modifier.weight(1f),
                     enabled = confirmEnabled,
                 ) {
@@ -165,7 +167,7 @@ fun IrisDialogContainer(
                     .background(colors.scrim)
                     .pointerInput(Unit) { detectTapGestures { onDismissRequest() } },
             )
-            Column(
+            Box(
                 modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(
@@ -182,11 +184,23 @@ fun IrisDialogContainer(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     .fillMaxWidth()
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .glass(IrisTheme.shapes.dialog, GlassDefaults.dialog())
-                    .clip(IrisTheme.shapes.dialog),
-                content = content,
-            )
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                DialogGlassBackground(IrisTheme.shapes.dialog, Modifier.matchParentSize())
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {}
+                        .clip(IrisTheme.shapes.dialog),
+                    content = content,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun DialogGlassBackground(shape: Shape, modifier: Modifier = Modifier) {
+    // Separate sibling layer so typing inside dialog text fields does not invalidate the dialog blur.
+    Box(modifier.graphicsLayer {}.glass(shape, GlassDefaults.dialog()))
 }

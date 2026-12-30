@@ -42,14 +42,14 @@ data class WidgetConfig(
 
 @Serializable
 enum class JobKind(val label: String) {
-    REGULAR("정규/고정"),
-    SHORT_TERM("단기/일용직")
+    REGULAR("고정 근무"),
+    SHORT_TERM("단기 근무")
 }
 
 @Serializable
 enum class PayType(val label: String) {
     HOURLY("시급"),
-    DAILY("일급(일당)"),
+    DAILY("일당"),
     PER_TASK("건당")
 }
 

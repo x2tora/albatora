@@ -32,13 +32,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
@@ -103,10 +115,9 @@ fun WorkDetailScreen(
     }
     val isOverdue = !item.isVirtualSchedule &&
         rec.paymentStatus == PaymentStatus.UNPAID &&
-        expectedPayday != null &&
-        !today.isBefore(expectedPayday)
+        (if (expectedPayday != null) today.isAfter(expectedPayday) else !PayrollCalculator.parseDate(rec.date, today).isAfter(today))
 
-    val stages = listOf("예정", "근무", "확정", "정산 대기", "입금 완료")
+    val stages = listOf("예정", "근무", "근무 확정", "정산 대기", "입금 완료")
     val activeStageIndex = when {
         item.isVirtualSchedule && rec.date > todayIso -> 0
         item.isVirtualSchedule -> 1
@@ -116,18 +127,20 @@ fun WorkDetailScreen(
     }
     var inspectedStage by remember { mutableIntStateOf(activeStageIndex) }
     var showStageTooltip by remember { mutableStateOf(false) }
+    var topSectionHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
 
     val stageDescriptions = listOf(
         "근무 예정: ${rec.date} ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
         "근무 시간: 총 ${PayrollCalculator.formatDurationKorean(br.rawDurationMinutes)} 중 인정 ${PayrollCalculator.formatDurationKorean(br.paidWorkMinutes)}",
         if (item.isVirtualSchedule) "자동 스케줄 상태로 아직 확정되지 않았습니다." else "근무 기록 확정 완료 · ${rec.status.label}",
         expectedPayday?.let { "예상 지급일: ${PayrollCalculator.formatDate(it)} (공휴일 보정 반영)" } ?: "단기/직접 등록 건으로 입금 확인이 필요합니다.",
-        if (rec.paymentStatus == PaymentStatus.PAID) "입금 완료${rec.paidAtDate?.let { " ($it)" }.orEmpty()}" else "입금 완료 처리 전입니다."
+        if (rec.paymentStatus == PaymentStatus.PAID) "입금 완료${rec.paidAtDate?.let { " ($it)" }.orEmpty()}" else "입금 확인 대기 중입니다."
     )
 
     val missingLegalBreak = br.rawDurationMinutes >= 240 && rec.breakMinutes == 0 && rec.status != ShiftStatus.ABSENT
 
-    val timeline = remember(item, expectedPayday, colors, semantic) {
+    val timeline = remember(item, expectedPayday, isOverdue, colors, semantic) {
         buildList {
             add(
                 TimelineEntry(
@@ -200,10 +213,18 @@ fun WorkDetailScreen(
             add(
                 TimelineEntry(
                     leftLabel = expectedPayday?.let { "${it.monthValue}/${it.dayOfMonth}" } ?: "정산",
-                    title = if (rec.paymentStatus == PaymentStatus.PAID) "입금 완료" else "입금 대기",
+                    title = when {
+                        rec.paymentStatus == PaymentStatus.PAID -> "입금 완료"
+                        isOverdue -> "미수금"
+                        else -> "입금 대기"
+                    },
                     subtitle = "최종 실수령 예정액",
                     amountText = PayrollCalculator.formatWon(br.netPay),
-                    dotColor = if (rec.paymentStatus == PaymentStatus.PAID) semantic.success else semantic.warning
+                    dotColor = when {
+                        rec.paymentStatus == PaymentStatus.PAID -> semantic.success
+                        isOverdue -> semantic.danger
+                        else -> semantic.warning
+                    }
                 )
             )
         }
@@ -247,7 +268,12 @@ fun WorkDetailScreen(
                     }
                 )
                 IrisPrimaryButton(
-                    text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "대기 전환",
+                    text = if (item.isVirtualSchedule) "근무 확정" else if (rec.paymentStatus == PaymentStatus.UNPAID) "입금 완료" else "입금 대기 전환",
+                    color = when {
+                        item.isVirtualSchedule -> colors.accent
+                        rec.paymentStatus == PaymentStatus.UNPAID -> semantic.successButton
+                        else -> semantic.warningButton
+                    },
                     modifier = Modifier.weight(1.3f),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     onClick = {
@@ -268,16 +294,27 @@ fun WorkDetailScreen(
 
             // 1. Boarding-Pass Hero Card (Tier 1)
             item(key = "wd_hero") {
+                val notchY = if (topSectionHeightPx > 0) {
+                    topSectionHeightPx + with(density) { 10.dp.toPx() }
+                } else {
+                    -1f
+                }
                 AlbaHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = AlbaIris.spacing.md),
                     accentColor = Color(rec.colorHex),
+                    shape = TicketCardShape(
+                        cornerRadius = 24.dp,
+                        notchRadius = 10.dp,
+                        notchCenterYPx = notchY
+                    ),
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onSizeChanged { topSectionHeightPx = it.height }
                             .padding(AlbaIris.spacing.lg)
                     ) {
                         Row(
@@ -320,51 +357,41 @@ fun WorkDetailScreen(
                                 }
                             }
                             AlbaStatusPill(
-                                text = if (item.isVirtualSchedule) "예정" else rec.paymentStatus.label,
+                                text = when {
+                                    item.isVirtualSchedule -> "예정"
+                                    rec.paymentStatus == PaymentStatus.PAID -> "입금 완료"
+                                    isOverdue -> "미수금"
+                                    else -> "입금 대기"
+                                },
                                 backgroundColor = when {
                                     item.isVirtualSchedule -> semantic.infoSoft
                                     rec.paymentStatus == PaymentStatus.PAID -> semantic.successSoft
+                                    isOverdue -> semantic.dangerSoft
                                     else -> semantic.warningSoft
                                 },
                                 contentColor = when {
                                     item.isVirtualSchedule -> colors.accentText
                                     rec.paymentStatus == PaymentStatus.PAID -> semantic.onSuccessSoft
+                                    isOverdue -> semantic.onDangerSoft
                                     else -> semantic.onWarningSoft
                                 }
                             )
                         }
                     }
 
-                    // Perforation divider with ticket notches
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    // Perforation divider aligned with the card's semicircular edge cutouts
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .padding(horizontal = 14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(AlbaIris.shapes.pill)
-                                .background(AlbaIris.colors.canvas)
-                        )
-                        Canvas(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(2.dp)
-                                .padding(horizontal = AlbaIris.spacing.xxs)
-                        ) {
-                            drawLine(
-                                color = colors.divider,
-                                start = Offset(0f, size.height / 2f),
-                                end = Offset(size.width, size.height / 2f),
-                                strokeWidth = 2f,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(AlbaIris.shapes.pill)
-                                .background(AlbaIris.colors.canvas)
+                        drawLine(
+                            color = colors.divider,
+                            start = Offset(0f, size.height / 2f),
+                            end = Offset(size.width, size.height / 2f),
+                            strokeWidth = 2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                         )
                     }
 
@@ -389,9 +416,9 @@ fun WorkDetailScreen(
                                 backgroundColor = colors.surfaceVariant,
                                 contentColor = colors.contentSecondary
                             )
-                            if (rec.tags.isNotEmpty()) {
+                            rec.tags.firstOrNull()?.let { tag ->
                                 AlbaStatusPill(
-                                    text = "#${rec.tags.first()}",
+                                    text = "#$tag",
                                     backgroundColor = semantic.infoSoft,
                                     contentColor = colors.accentText
                                 )
@@ -411,7 +438,7 @@ fun WorkDetailScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisText(
-                            text = "진행 단계 (노드를 탭해 상세 보기)",
+                            text = "정산 진행 단계",
                             style = IrisTheme.typography.sectionHeader,
                             color = colors.contentSecondary
                         )
@@ -422,20 +449,25 @@ fun WorkDetailScreen(
                             stages.forEachIndexed { idx, label ->
                                 val reached = idx <= activeStageIndex
                                 val selected = idx == inspectedStage && showStageTooltip
+                                val stageAccent = when {
+                                    idx == 4 && activeStageIndex == 4 -> semantic.success
+                                    idx == 3 && isOverdue -> semantic.warning
+                                    else -> colors.accent
+                                }
                                 val dotSize by animateDpAsState(
                                     targetValue = if (selected) 20.dp else 16.dp,
                                     animationSpec = AlbaIris.motion.snappyDp(),
                                     label = "stage_dot_$idx"
                                 )
                                 val dotFill by animateColorAsState(
-                                    targetValue = if (reached) colors.accent else colors.surfaceVariant,
+                                    targetValue = if (reached) stageAccent else colors.surfaceVariant,
                                     animationSpec = AlbaIris.motion.snappyColor(),
                                     label = "stage_fill_$idx"
                                 )
                                 val dotBorder by animateColorAsState(
                                     targetValue = when {
-                                        selected -> colors.accentText
-                                        reached -> colors.accent
+                                        selected -> if (stageAccent == colors.accent) colors.accentText else stageAccent
+                                        reached -> stageAccent
                                         else -> AlbaIris.colors.borderSubtle
                                     },
                                     animationSpec = AlbaIris.motion.snappyColor(),
@@ -514,7 +546,7 @@ fun WorkDetailScreen(
                         item.isVirtualSchedule && rec.date <= todayIso -> Quadruple(
                             "미확정 자동 스케줄",
                             "실제 근무 여부를 확인하고 기록으로 확정하세요.",
-                            "정상 확정",
+                            "근무 확정",
                             onConfirmVirtual
                         )
                         isOverdue -> Quadruple(
@@ -569,7 +601,7 @@ fun WorkDetailScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         IrisText(
-                            text = "정산 스캔 타임라인",
+                            text = "급여 정산 타임라인",
                             style = IrisTheme.typography.sectionHeader,
                             color = colors.contentSecondary,
                             modifier = Modifier.padding(bottom = AlbaIris.spacing.xs)
@@ -637,3 +669,37 @@ fun WorkDetailScreen(
 }
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+private data class TicketCardShape(
+    val cornerRadius: Dp = 24.dp,
+    val notchRadius: Dp = 10.dp,
+    val notchCenterYPx: Float = -1f
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width
+        val h = size.height
+        val r = with(density) { cornerRadius.toPx() }.coerceAtMost(minOf(w, h) / 2f)
+        val nr = with(density) { notchRadius.toPx() }.coerceAtMost(minOf(w, h) / 4f)
+        val ny = notchCenterYPx
+        if (ny <= r + nr || ny >= h - r - nr) {
+            return Outline.Rounded(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
+        }
+        val path = Path().apply {
+            moveTo(r, 0f)
+            lineTo(w - r, 0f)
+            arcTo(Rect(w - 2f * r, 0f, w, 2f * r), -90f, 90f, false)
+            lineTo(w, ny - nr)
+            arcTo(Rect(w - nr, ny - nr, w + nr, ny + nr), -90f, -180f, false)
+            lineTo(w, h - r)
+            arcTo(Rect(w - 2f * r, h - 2f * r, w, h), 0f, 90f, false)
+            lineTo(r, h)
+            arcTo(Rect(0f, h - 2f * r, 2f * r, h), 90f, 90f, false)
+            lineTo(0f, ny + nr)
+            arcTo(Rect(-nr, ny - nr, nr, ny + nr), 90f, -180f, false)
+            lineTo(0f, r)
+            arcTo(Rect(0f, 0f, 2f * r, 2f * r), 180f, 90f, false)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}

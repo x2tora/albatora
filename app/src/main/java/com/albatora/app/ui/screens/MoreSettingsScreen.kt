@@ -149,8 +149,8 @@ fun MoreSettingsScreen(
             AutoBackupManager.persistTreePermission(context, treeUri)
             onUpdateAutoBackupTreeUri(treeUri.toString())
             onRunAutoBackupNow()
-                .onSuccess { onNotify("SAF 자동 백업 폴더 연결 완료: $it") }
-                .onFailure { onNotify("SAF 자동 백업 폴더 연결됨") }
+                .onSuccess { onNotify("자동 백업 폴더 연결 완료: $it") }
+                .onFailure { onNotify("자동 백업 폴더 연결됨") }
         }
     }
 
@@ -325,8 +325,8 @@ fun MoreSettingsScreen(
                         }
                         item {
                             IrisListItem(
-                                headline = "백그라운드 실행 예외",
-                                supporting = if (hasBatteryExemption) "허용됨" else "배터리 최적화 제외 권장",
+                                headline = "배터리 최적화 제외",
+                                supporting = if (hasBatteryExemption) "허용됨" else "안정적인 알림과 기록을 위해 제외 권장",
                                 leading = { IrisIconTile(AlbaIcons.AlertTriangle, if (hasBatteryExemption) semantic.success else semantic.warning, size = 36.dp) },
                                 showChevron = true,
                                 onClick = { BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(context) }
@@ -355,7 +355,7 @@ fun MoreSettingsScreen(
                         }
                         item {
                             IrisListItem(
-                                headline = "근무 스타일 (페르소나)",
+                                headline = "근무 스타일",
                                 value = state.settings.userPersona.label,
                                 leading = { IrisIconTile(AlbaIcons.Store, colors.accent, size = 36.dp) },
                                 showChevron = true,
@@ -364,7 +364,7 @@ fun MoreSettingsScreen(
                         }
                         item {
                             IrisListItem(
-                                headline = "초기 온보딩 다시 보기",
+                                headline = "시작 설정 다시 보기",
                                 supporting = "근무 스타일 설정 마법사 열기",
                                 leading = { IrisIconTile(AlbaIcons.Play, AlbaIris.colors.categorySlate, size = 36.dp) },
                                 showChevron = true,
@@ -377,13 +377,13 @@ fun MoreSettingsScreen(
 
             // Data & Snapshots
             item(key = "sec_data") {
-                IrisSectionHeader("데이터 · SQLite 로컬 스냅샷")
+                IrisSectionHeader("데이터 백업 · 복원")
                 Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
                     AlbaGroupedSurface(dividerStart = 68.dp) {
                         item {
                             IrisListItem(
                                 headline = "자동 로컬 스냅샷 (최근 7개)",
-                                supporting = "SQLite 트랜잭션 기반 시점 복원 · 수동 저장",
+                                supporting = "기기 내 시점 복원 · 수동 저장",
                                 leading = { IrisIconTile(AlbaIcons.Backup, colors.accent, size = 36.dp) },
                                 showChevron = true,
                                 onClick = {
@@ -417,7 +417,7 @@ fun MoreSettingsScreen(
                         }
                         item {
                             IrisListItem(
-                                headline = "SAF 자동 백업 폴더",
+                                headline = "자동 백업 폴더",
                                 supporting = if (state.settings.autoBackupTreeUri != null) "연결됨 (최대 7개 회전 보관)" else "폴더 선택하여 안전 보관",
                                 leading = { IrisIconTile(AlbaIcons.Archive, AlbaIris.colors.categoryPurple, size = 36.dp) },
                                 showChevron = true,
@@ -427,7 +427,7 @@ fun MoreSettingsScreen(
                         if (state.settings.autoBackupTreeUri != null) {
                             item {
                                 IrisListItem(
-                                    headline = "지금 SAF 백업 실행",
+                                    headline = "지금 자동 백업 실행",
                                     supporting = "연결된 폴더에 즉시 저장",
                                     leading = { IrisIconTile(AlbaIcons.CheckCircle, semantic.success, size = 36.dp) },
                                     showChevron = true,
@@ -560,7 +560,7 @@ fun MoreSettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     IrisText(snap.reason, style = IrisTheme.typography.headline, color = colors.content)
                                     IrisText(
-                                        text = "${fmt.format(Date(snap.createdAtMillis))} · 알바 ${snap.jobCount} / 기록 ${snap.recordCount}",
+                                        text = "${fmt.format(Date(snap.createdAtMillis))} · 근무지 ${snap.jobCount} / 기록 ${snap.recordCount}",
                                         style = IrisTheme.typography.caption.tnum(),
                                         color = colors.contentSecondary
                                     )
@@ -607,7 +607,7 @@ fun MoreSettingsScreen(
             visible = pendingImportBackup != null,
             onDismissRequest = { pendingImportBackup = null },
             title = "백업 복원 방식 선택",
-            message = "알바 ${preview.jobs.size}개 · 기록 ${preview.records.size}건 · 프리셋 ${preview.templates.size}개",
+            message = "고정 근무 ${preview.jobs.size}개 · 기록 ${preview.records.size}건 · 단기 템플릿 ${preview.templates.size}개",
             confirmText = "취소",
             dismissText = null,
             onConfirm = { pendingImportBackup = null },
@@ -620,6 +620,7 @@ fun MoreSettingsScreen(
                 ) {
                     IrisPrimaryButton(
                         text = "현재 데이터와 병합 (권장)",
+                        color = semantic.successButton,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
@@ -630,7 +631,8 @@ fun MoreSettingsScreen(
                     )
                     IrisSecondaryButton(
                         text = "덮어쓰고 전체 복원",
-                        contentColor = semantic.danger,
+                        containerColor = semantic.dangerSoft,
+                        contentColor = semantic.onDangerSoft,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
@@ -649,7 +651,7 @@ fun MoreSettingsScreen(
         visible = showResetConfirm,
         onDismissRequest = { showResetConfirm = false },
         title = "전체 데이터 초기화",
-        message = "모든 알바·근무 기록·프리셋·목표가 삭제됩니다. 초기화 직전 상태는 로컬 스냅샷에 자동 백업됩니다.",
+        message = "모든 근무지·근무 기록·단기 템플릿·목표가 삭제됩니다. 초기화 직전 상태는 로컬 스냅샷에 자동 백업됩니다.",
         confirmText = "초기화",
         dismissText = "취소",
         destructive = true,

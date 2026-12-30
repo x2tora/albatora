@@ -54,7 +54,10 @@ import kotlin.math.ceil
  * glass surfaces next to it (as siblings that are drawn later), never inside it.
  */
 @Stable
-class Backdrop internal constructor(internal val layer: GraphicsLayer) {
+class Backdrop internal constructor(
+    internal val layer: GraphicsLayer,
+    internal val isModal: Boolean = false,
+) {
     internal var sourcePosition: Offset by mutableStateOf(Offset.Zero)
 
     /** Bumped whenever the source was drawn, so glass nodes that live in their own layer redraw. */
@@ -84,9 +87,9 @@ private var backdropRecordingDepth = 0
  * `IrisApp` and the scaffolds do this for you.
  */
 @Composable
-fun rememberBackdrop(): Backdrop {
+fun rememberBackdrop(isModal: Boolean = false): Backdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { Backdrop(layer) }
+    return remember(layer, isModal) { Backdrop(layer, isModal) }
 }
 
 /** Backdrop that glass surfaces use when none is passed explicitly. Scaffolds provide it. */
@@ -109,6 +112,10 @@ private data class BackdropSourceElement(val backdrop: Backdrop) : ModifierNodeE
 private class BackdropSourceNode(var backdrop: Backdrop) :
     Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
+    private var lastCaptureW = 0
+    private var lastCaptureH = 0
+    private var hadReaders = false
+
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         backdrop.sourcePosition = coordinates.positionInRoot()
     }
@@ -118,10 +125,18 @@ private class BackdropSourceNode(var backdrop: Backdrop) :
         // least one glass reader is attached and we are not already inside an outer backdrop capture.
         drawContent()
         val readers = backdrop.readerCount
-        if (readers <= 0 || backdropRecordingDepth > 0) return
+        if (readers <= 0) {
+            hadReaders = false
+            return
+        }
+        if (backdropRecordingDepth > 0) return
         val w = size.width.toInt()
         val h = size.height.toInt()
         if (w <= 0 || h <= 0) return
+        if (backdrop.isModal) {
+            val forceCapture = !hadReaders || backdrop.version == 0 || w != lastCaptureW || h != lastCaptureH
+            if (!forceCapture) return
+        }
         val captureScale = 0.5f
         val bw = ceil(size.width * captureScale).toInt().coerceAtLeast(1)
         val bh = ceil(size.height * captureScale).toInt().coerceAtLeast(1)
@@ -138,6 +153,9 @@ private class BackdropSourceNode(var backdrop: Backdrop) :
         } finally {
             backdropRecordingDepth--
         }
+        lastCaptureW = w
+        lastCaptureH = h
+        hadReaders = true
         backdrop.markDirty()
     }
 }
@@ -613,9 +631,15 @@ private class GlassNode(
             val effective = material ?: GlassMaterial(st.blur, emptyList())
             val blurPx = effective.blur.toPx()
             val targetScale = when {
+                blurPx >= 48f -> 0.25f
                 blurPx >= 24f -> 0.35f
                 blurPx >= 6f -> 0.5f
                 else -> 1f
+            }
+            layer.compositingStrategy = if (effective.sampleOutside) {
+                LayerCompositingStrategy.Offscreen
+            } else {
+                LayerCompositingStrategy.Auto
             }
             val bScale = b.scale.coerceAtLeast(0.1f)
             val relScale = targetScale / bScale

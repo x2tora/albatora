@@ -179,7 +179,8 @@ fun QuickAddShortTermScreen(
         },
         bottomBar = {
             IrisPrimaryButton(
-                text = if (isEditing) "수정 저장" else "근무 저장",
+                text = if (isEditing) "수정 저장" else "단기 근무 저장",
+                color = if (isEditing) colors.accent else semantic.successButton,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val tpl = if (saveAsTemplate && !isEditing) {
@@ -354,7 +355,7 @@ fun QuickAddShortTermScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisSegmentedTabs(
-                            options = listOf("시급", "일급", "건당"),
+                            options = listOf("시급", "일당", "건당"),
                             selectedIndex = payType.ordinal,
                             onSelectedChange = { payType = PayType.entries[it] }
                         )
@@ -440,12 +441,12 @@ fun QuickAddShortTermScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IrisText("홈 상단에 고정", style = IrisTheme.typography.body, color = colors.content)
+                            IrisText("기록 목록 상단에 고정", style = IrisTheme.typography.body, color = colors.content)
                             IrisSwitch(isPinned, { isPinned = it })
                         }
                         if (!isEditing) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                IrisText("프리셋 템플릿으로도 저장", style = IrisTheme.typography.body, color = colors.content)
+                                IrisText("단기 템플릿으로 저장", style = IrisTheme.typography.body, color = colors.content)
                                 IrisSwitch(saveAsTemplate, { saveAsTemplate = it })
                             }
                         }

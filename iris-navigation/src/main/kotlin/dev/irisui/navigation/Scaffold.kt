@@ -80,7 +80,7 @@ fun IrisScaffold(
     val topBarHeight = if (topBar != null) IrisTopBarDefaults.Height else 0.dp
     val hasBottom = bottomBar != null || floatingActionButton != null
     val fabAbove = fabAbovePill && floatingActionButton != null && bottomBar != null
-    val bottomArea = if (hasBottom) 56.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp) else 0.dp
+    val bottomArea = if (hasBottom) 66.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp) else 0.dp
     val contentBottom = maxOf(
         navBottom + bottomArea,
         imeBottom + if (imeAwareBottomBar && hasBottom) bottomArea else 0.dp,

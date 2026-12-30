@@ -32,6 +32,7 @@ import com.albatora.app.model.PaymentStatus
 import com.albatora.app.model.TaxMode
 import com.albatora.app.model.WorkRecord
 import com.albatora.app.ui.theme.AlbaIcons
+import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
@@ -61,6 +62,7 @@ fun QuickRegisterBottomSheet(
     onNotify: (String) -> Unit
 ) {
     val colors = IrisTheme.colors
+    val semantic = AlbaTheme.semantic
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
@@ -116,7 +118,7 @@ fun QuickRegisterBottomSheet(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IrisChip(
-                        text = "정규 알바",
+                        text = "고정 근무",
                         selected = false,
                         onClick = {
                             onDismiss()
@@ -235,7 +237,7 @@ fun QuickRegisterBottomSheet(
 
             // Pay type & amount
             IrisSegmentedTabs(
-                options = listOf("시급", "일급", "건당"),
+                options = listOf("시급", "일당", "건당"),
                 selectedIndex = when (payType) {
                     PayType.HOURLY -> 0
                     PayType.DAILY -> 1
@@ -287,6 +289,8 @@ fun QuickRegisterBottomSheet(
                 IrisSecondaryButton(
                     text = "즉시 출근",
                     leadingIcon = AlbaIcons.Play,
+                    containerColor = semantic.successSoft,
+                    contentColor = semantic.onSuccessSoft,
                     modifier = Modifier.weight(0.95f),
                     onClick = {
                         val safeTitle = title.trim().ifBlank { "실시간 근무" }

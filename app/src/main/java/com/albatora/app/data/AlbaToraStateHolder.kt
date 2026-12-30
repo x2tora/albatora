@@ -293,7 +293,11 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val dur = PayrollCalculator.rawDurationMinutes(baseRecord.startMinute, baseRecord.endMinute)
         val newDur = dur + 60
         val newEndMinute = (baseRecord.startMinute + newDur) % 1440
-        val nextId = if (baseRecord.id.startsWith("cal_") || baseRecord.id.startsWith("virtual_")) {
+        val nextId = if (
+            baseRecord.id.startsWith("cal_") ||
+            baseRecord.id.startsWith("virtual_") ||
+            baseRecord.id.startsWith("virt_")
+        ) {
             UUID.randomUUID().toString()
         } else {
             baseRecord.id
@@ -310,8 +314,17 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun applyEarlyLeave(baseRecord: WorkRecord, earlyMinutes: Int = 60) {
         val dur = PayrollCalculator.rawDurationMinutes(baseRecord.startMinute, baseRecord.endMinute)
         val reducedDur = max(30, dur - earlyMinutes)
-        val newEndMinute = (baseRecord.startMinute + reducedDur) % 1440
-        val nextId = if (baseRecord.id.startsWith("cal_") || baseRecord.id.startsWith("virtual_")) {
+        val newEndMinute = ((baseRecord.startMinute + reducedDur) % 1440 + 1440) % 1440
+        val clampedBreak = if (baseRecord.breakMinutes >= reducedDur) {
+            (reducedDur - 15).coerceAtLeast(0)
+        } else {
+            baseRecord.breakMinutes
+        }
+        val nextId = if (
+            baseRecord.id.startsWith("cal_") ||
+            baseRecord.id.startsWith("virtual_") ||
+            baseRecord.id.startsWith("virt_")
+        ) {
             UUID.randomUUID().toString()
         } else {
             baseRecord.id
@@ -319,6 +332,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val updated = baseRecord.copy(
             id = nextId,
             endMinute = newEndMinute,
+            breakMinutes = clampedBreak,
             status = ShiftStatus.EARLY_LEAVE,
             isScheduledOverride = true
         )
@@ -326,7 +340,11 @@ class AlbaToraStateHolder private constructor(context: Context) {
     }
 
     fun applyAbsent(baseRecord: WorkRecord) {
-        val nextId = if (baseRecord.id.startsWith("cal_") || baseRecord.id.startsWith("virtual_")) {
+        val nextId = if (
+            baseRecord.id.startsWith("cal_") ||
+            baseRecord.id.startsWith("virtual_") ||
+            baseRecord.id.startsWith("virt_")
+        ) {
             UUID.randomUUID().toString()
         } else {
             baseRecord.id

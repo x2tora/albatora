@@ -106,7 +106,7 @@ fun AddEditRegularJobScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     IrisLargeTitleScaffold(
-        title = if (isEditing) "정규 알바 수정" else "정규 알바 등록",
+        title = if (isEditing) "고정 근무 수정" else "고정 근무 등록",
         scrollOffset = listState.titleScrollOffset(),
         navigationIcon = { IrisBackButton(onBack) },
         imeAwareBottomBar = true,
@@ -225,7 +225,7 @@ fun AddEditRegularJobScreen(
                             }
                         }
                         IrisSegmentedTabs(
-                            options = listOf("시급", "일급", "건당"),
+                            options = listOf("시급", "일당", "건당"),
                             selectedIndex = payType.ordinal,
                             onSelectedChange = { payType = PayType.entries[it] }
                         )
@@ -402,7 +402,7 @@ fun AddEditRegularJobScreen(
     IrisDialog(
         visible = showDeleteConfirm,
         onDismissRequest = { showDeleteConfirm = false },
-        title = "정규 알바 삭제",
+        title = "고정 근무 삭제",
         message = "${existingJob?.name.orEmpty()} 근무지를 삭제할까요? 기존 근무 기록은 유지됩니다.",
         confirmText = "삭제",
         dismissText = "취소",

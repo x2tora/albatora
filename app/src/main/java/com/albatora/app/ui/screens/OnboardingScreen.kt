@@ -115,7 +115,7 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AlbaStatusPill(
-                        text = if (step == 0) "STEP 1 / 2" else "STEP 2 / 2",
+                        text = if (step == 0) "1 / 2" else "2 / 2",
                         backgroundColor = semantic.infoSoft,
                         contentColor = colors.accentText
                     )
@@ -294,15 +294,17 @@ fun OnboardingScreen(
                                                 color = colors.content
                                             )
                                             IrisText(
-                                                text = "상태바 Live Updates 및 출퇴근 리마인더",
+                                                text = "상태바 실시간 알림 및 출퇴근 알림",
                                                 style = IrisTheme.typography.bodySmall,
                                                 color = colors.contentSecondary
                                             )
                                         }
                                     }
                                     if (!notificationGranted) {
-                                        IrisPrimaryButton(
+                                        IrisSecondaryButton(
                                             text = "허용",
+                                            containerColor = semantic.infoSoft,
+                                            contentColor = colors.accentText,
                                             onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                                         )
                                     } else {

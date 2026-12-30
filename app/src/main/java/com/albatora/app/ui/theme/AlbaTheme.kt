@@ -69,9 +69,11 @@ fun TextStyle.tnum(): TextStyle = copy(fontFeatureSettings = "tnum")
 @Immutable
 data class AlbaSemanticColors(
     val success: Color,
+    val successButton: Color,
     val successSoft: Color,
     val onSuccessSoft: Color,
     val warning: Color,
+    val warningButton: Color,
     val warningSoft: Color,
     val onWarningSoft: Color,
     val info: Color,
@@ -84,9 +86,11 @@ data class AlbaSemanticColors(
 
 private val LightSemanticColors = AlbaSemanticColors(
     success = Color(0xFF16A34A),
+    successButton = Color(0xFF169646),
     successSoft = Color(0x1A16A34A),
     onSuccessSoft = Color(0xFF15803D),
     warning = Color(0xFFD97706),
+    warningButton = Color(0xFFD97706),
     warningSoft = Color(0x1FD97706),
     onWarningSoft = Color(0xFFB45309),
     info = Color(0xFF0080FF),
@@ -99,9 +103,11 @@ private val LightSemanticColors = AlbaSemanticColors(
 
 private val DarkSemanticColors = AlbaSemanticColors(
     success = Color(0xFF34C759),
+    successButton = Color(0xFF1F9D55),
     successSoft = Color(0x2E34C759),
     onSuccessSoft = Color(0xFF6FE28B),
     warning = Color(0xFFFF9500),
+    warningButton = Color(0xFFD47B00),
     warningSoft = Color(0x2EFF9500),
     onWarningSoft = Color(0xFFFFBE66),
     info = Color(0xFF1A8CFF),

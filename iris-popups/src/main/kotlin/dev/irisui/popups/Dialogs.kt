@@ -44,7 +44,7 @@ fun IrisSingleChoiceDialog(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    dismissText: String? = "Cancel",
+    dismissText: String? = "취소",
 ) {
     val colors = IrisTheme.colors
     IrisDialogContainer(visible, onDismissRequest, modifier) {
@@ -130,8 +130,8 @@ fun IrisInputDialog(
     modifier: Modifier = Modifier,
     message: String? = null,
     placeholder: String? = null,
-    confirmText: String = "OK",
-    dismissText: String? = "Cancel",
+    confirmText: String = "확인",
+    dismissText: String? = "취소",
     maxLength: Int? = null,
     allowEmpty: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,

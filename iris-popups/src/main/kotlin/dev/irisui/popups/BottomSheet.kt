@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -74,7 +75,7 @@ fun IrisBottomSheet(
     val haptics = LocalColorOSHaptics.current
     val scope = rememberCoroutineScope()
     val dragOffset = remember { Animatable(0f) }
-    var sheetHeight by remember { mutableFloatStateOf(0f) }
+    val sheetHeight = remember { FloatRef(0f) }
     var rawDrag by remember { mutableFloatStateOf(0f) }
     val overscrollLimit = with(LocalDensity.current) { 72.dp.toPx() }
     val overscrollOverhang = 88.dp
@@ -93,13 +94,14 @@ fun IrisBottomSheet(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val dragFraction = if (sheetHeight > 0f) (dragOffset.value / sheetHeight).coerceIn(0f, 1f) else 0f
+                        val h = sheetHeight.value
+                        val dragFraction = if (h > 0f) (dragOffset.value / h).coerceIn(0f, 1f) else 0f
                         alpha = (transition.progress.value * (1f - dragFraction)).coerceIn(0f, 1f)
                     }
                     .background(colors.scrim)
                     .pointerInput(Unit) { detectTapGestures { onDismissRequest() } },
             )
-            Column(
+            Box(
                 modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -121,18 +123,15 @@ fun IrisBottomSheet(
                             constraints.copy(minHeight = expandedMin, maxHeight = expandedMax),
                         )
                         val visibleHeight = (placeable.height - extraPx).coerceAtLeast(0)
-                        sheetHeight = visibleHeight.toFloat()
+                        sheetHeight.value = visibleHeight.toFloat()
                         layout(placeable.width, visibleHeight) {
                             placeable.place(0, 0)
                         }
                     }
                     .graphicsLayer {
-                        val h = if (sheetHeight > 0f) sheetHeight else 2400f
+                        val h = if (sheetHeight.value > 0f) sheetHeight.value else 2400f
                         translationY = (1f - transition.progress.value) * h + dragOffset.value
                     }
-                    // The real sheet is glass: the page behind it blurred with the strongest radius of the system.
-                    .glass(IrisTheme.shapes.sheet, GlassDefaults.bottomSheet())
-                    .clip(IrisTheme.shapes.sheet)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -152,7 +151,7 @@ fun IrisBottomSheet(
                                 }
                                 val velocity = tracker.calculateVelocity().y
                                 // Real sheets only dismiss by position: 39 % of the height springs back, 60 % goes, and not even an 11 px/ms fling does
-                                val shouldDismiss = dragOffset.value > sheetHeight * 0.5f
+                                val shouldDismiss = dragOffset.value > sheetHeight.value * 0.5f
                                 scope.launch {
                                     if (shouldDismiss) {
                                         haptics.perform(IrisHaptic.Tick)
@@ -170,25 +169,42 @@ fun IrisBottomSheet(
                         }
                     },
             ) {
-                if (showHandle) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(top = 10.dp, bottom = 6.dp)
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(IrisTheme.shapes.pill)
-                            .background(colors.content.copy(alpha = 0.22f)),
-                    )
-                }
+                SheetGlassBackground(IrisTheme.shapes.sheet, Modifier.matchParentSize())
                 Column(
                     Modifier
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(bottom = overscrollOverhang),
-                    content = content,
-                )
+                        .fillMaxWidth()
+                        .then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
+                        .graphicsLayer {}
+                        .clip(IrisTheme.shapes.sheet),
+                ) {
+                    if (showHandle) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(top = 10.dp, bottom = 6.dp)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(IrisTheme.shapes.pill)
+                                .background(colors.content.copy(alpha = 0.22f)),
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(bottom = overscrollOverhang),
+                        content = content,
+                    )
+                }
             }
         }
     }
+}
+
+private class FloatRef(var value: Float = 0f)
+
+@Composable
+private fun SheetGlassBackground(shape: Shape, modifier: Modifier = Modifier) {
+    // Kept as a separate sibling layer so text input and cursor blinks never invalidate the sheet blur.
+    Box(modifier.graphicsLayer {}.glass(shape, GlassDefaults.bottomSheet()))
 }

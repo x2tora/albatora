@@ -377,14 +377,15 @@ fun CalendarScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val activeStamp = activeStampTemplate
                             IrisText(
-                                text = if (activeStampTemplate != null) {
-                                    "날짜를 탭하면 '${activeStampTemplate!!.name}' 바로 등록"
+                                text = if (activeStamp != null) {
+                                    "날짜를 탭하면 '${activeStamp.name}' 바로 등록"
                                 } else {
-                                    "단기 템플릿 원탭 스탬프"
+                                    "단기 템플릿 빠른 등록"
                                 },
                                 style = IrisTheme.typography.sectionHeader,
-                                color = if (activeStampTemplate != null) colors.accentText else colors.contentSecondary,
+                                color = if (activeStamp != null) colors.accentText else colors.contentSecondary,
                                 modifier = Modifier.weight(1f)
                             )
                             val undoId = lastStampedRecordId
@@ -396,7 +397,7 @@ fun CalendarScreen(
                                     onClick = {
                                         onUndoStampRecord(undoId)
                                         lastStampedRecordId = null
-                                        onNotify("방금 등록한 스탬프를 취소했습니다")
+                                        onNotify("방금 등록한 근무를 취소했습니다")
                                     }
                                 )
                             }
@@ -454,7 +455,7 @@ fun CalendarScreen(
                         AlbaEmptyState(
                             icon = AlbaIcons.Calendar,
                             title = "등록된 근무가 없습니다",
-                            subtitle = "이 날짜에 단기 알바나 대타 근무를 추가해 보세요.",
+                            subtitle = "이 날짜에 단기 근무나 대타 근무를 추가해 보세요.",
                             actionLabel = "이 날짜에 추가",
                             onAction = { onAddShortTermOnDate(PayrollCalculator.formatDate(date)) },
                             modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
@@ -463,9 +464,11 @@ fun CalendarScreen(
                         dayItems.forEachIndexed { idx, item ->
                             val targetRec = toWorkRecord(item, date)
                             val isVirtual = item.record == null
+                            val isOverdue = item.record?.let { PayrollCalculator.isUnpaidRecordDue(state, it, today) } ?: false
                             CalendarDayShiftCard(
                                 item = item,
                                 isVirtual = isVirtual,
+                                isOverdue = isOverdue,
                                 modifier = Modifier
                                     .padding(horizontal = AlbaIris.spacing.md)
                                     .albaStaggeredEnter(idx),
@@ -479,7 +482,7 @@ fun CalendarScreen(
                                 onConfirmVirtual = { onConfirmVirtual(targetRec) },
                                 onExtend = {
                                     onExtendOneHour(targetRec)
-                                    onNotify("${targetRec.title} +1시간 연장 반영")
+                                    onNotify("${targetRec.title} 1시간 연장을 반영했습니다")
                                 },
                                 onEarlyLeave = { confirmEarlyLeaveRec = targetRec },
                                 onAbsent = { confirmAbsentRec = targetRec },
@@ -527,14 +530,15 @@ fun CalendarScreen(
         onDismissRequest = { confirmEarlyLeaveRec = null },
         title = "조퇴 처리",
         message = "${earlyRec?.title.orEmpty()} 근무를 조퇴(1시간 차감)로 기록할까요?",
-        confirmText = "조퇴 반영",
+        confirmText = "조퇴 처리",
         dismissText = "취소",
+        confirmColor = semantic.warning,
         onConfirm = {
+            confirmEarlyLeaveRec = null
             if (earlyRec != null) {
                 onMarkEarlyLeave(earlyRec)
-                onNotify("${earlyRec.title} 조퇴 반영됨")
+                onNotify("${earlyRec.title} 조퇴 처리했습니다")
             }
-            confirmEarlyLeaveRec = null
         }
     )
 
@@ -548,11 +552,11 @@ fun CalendarScreen(
         dismissText = "취소",
         destructive = true,
         onConfirm = {
+            confirmAbsentRec = null
             if (absentRec != null) {
                 onMarkAbsent(absentRec)
-                onNotify("${absentRec.title} 결근 처리됨")
+                onNotify("${absentRec.title} 결근 처리했습니다")
             }
-            confirmAbsentRec = null
         }
     )
 }
@@ -561,6 +565,7 @@ fun CalendarScreen(
 private fun CalendarDayShiftCard(
     item: CalendarDayScheduleItem,
     isVirtual: Boolean,
+    isOverdue: Boolean,
     onClick: () -> Unit,
     onConfirmVirtual: () -> Unit,
     onExtend: () -> Unit,
@@ -623,9 +628,21 @@ private fun CalendarDayShiftCard(
                     )
                     if (!isVirtual && !isAbsent) {
                         AlbaStatusPill(
-                            text = if (isPaid) "입금 완료" else "미수금",
-                            backgroundColor = if (isPaid) semantic.successSoft else semantic.warningSoft,
-                            contentColor = if (isPaid) semantic.onSuccessSoft else semantic.onWarningSoft,
+                            text = when {
+                                isPaid -> "입금 완료"
+                                isOverdue -> "미수금"
+                                else -> "입금 대기"
+                            },
+                            backgroundColor = when {
+                                isPaid -> semantic.successSoft
+                                isOverdue -> semantic.dangerSoft
+                                else -> semantic.warningSoft
+                            },
+                            contentColor = when {
+                                isPaid -> semantic.onSuccessSoft
+                                isOverdue -> semantic.onDangerSoft
+                                else -> semantic.onWarningSoft
+                            },
                             onClick = onTogglePayment
                         )
                     }
@@ -638,8 +655,8 @@ private fun CalendarDayShiftCard(
                             AlbaStatusPill("근무 확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
                         }
                     }
-                    item { AlbaStatusPill("+1h 연장", colors.surfaceVariant, colors.content, onClick = onExtend) }
-                    item { AlbaStatusPill("조퇴", colors.surfaceVariant, colors.content, onClick = onEarlyLeave) }
+                    item { AlbaStatusPill("+1시간 연장", semantic.successSoft, semantic.onSuccessSoft, onClick = onExtend) }
+                    item { AlbaStatusPill("조퇴", semantic.warningSoft, semantic.onWarningSoft, onClick = onEarlyLeave) }
                     item { AlbaStatusPill("결근", semantic.dangerSoft, semantic.onDangerSoft, onClick = onAbsent) }
                 }
             }

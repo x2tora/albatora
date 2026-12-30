@@ -256,6 +256,7 @@ fun IrisSearchBar(
     onSearch: ((String) -> Unit)? = null,
     glass: Boolean = false,
     showCancel: Boolean = true,
+    cancelText: String = "취소",
 ) {
     val colors = IrisTheme.colors
     val shape = IrisTheme.shapes.pill
@@ -340,7 +341,7 @@ fun IrisSearchBar(
                         .padding(horizontal = 15.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    IrisText("Cancel", style = IrisTheme.typography.menuItem, color = colors.content, maxLines = 1)
+                    IrisText(cancelText, style = IrisTheme.typography.menuItem, color = colors.content, maxLines = 1)
                 }
             }
         }

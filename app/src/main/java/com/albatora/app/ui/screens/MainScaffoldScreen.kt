@@ -31,6 +31,7 @@ import com.albatora.app.ui.components.AppUpdateDialog
 import com.albatora.app.ui.theme.AlbaGlassToastHost
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaQrShareDialog
+import com.albatora.app.ui.theme.AlbaTheme
 import com.albatora.app.ui.theme.iris.AlbaAnimatedState
 import com.albatora.app.ui.theme.rememberAlbaToastState
 import com.albatora.app.viewmodel.AlbaToraViewModel
@@ -39,14 +40,12 @@ import dev.irisui.core.IrisIcons
 import dev.irisui.navigation.IrisBottomNavPill
 import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.IrisPageHost
+import dev.irisui.navigation.NavCenterAction
 import dev.irisui.navigation.NavItem
 import dev.irisui.navigation.rememberPageStack
 import dev.irisui.navigation.titleScrollOffset
 import dev.irisui.popups.IrisDialog
 import dev.irisui.popups.IrisFloatingToolbar
-import dev.irisui.popups.IrisMenuDivider
-import dev.irisui.popups.IrisMenuItem
-import dev.irisui.popups.IrisPopupMenuBox
 import dev.irisui.popups.ToolbarAction
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -102,7 +101,6 @@ fun MainScaffoldScreen(
 
     val stack = rememberPageStack<ToraRoute>(ToraRoute.Main)
     var selectedTab by remember { mutableIntStateOf(0) } // 0=홈, 1=달력, 2=기록, 3=계산기
-    var showHomeAddMenu by remember { mutableStateOf(false) }
     var showQuickRegisterSheet by remember { mutableStateOf(false) }
     var stopwatchTrigger by remember { mutableIntStateOf(0) }
     var unpaidFilterNonce by remember { mutableIntStateOf(0) }
@@ -164,7 +162,6 @@ fun MainScaffoldScreen(
 
     BackHandler(enabled = !stack.canPop) {
         when {
-            showHomeAddMenu -> showHomeAddMenu = false
             showQuickRegisterSheet -> showQuickRegisterSheet = false
             qrDialogState != null -> qrDialogState = null
             selectionMode -> {
@@ -248,66 +245,12 @@ fun MainScaffoldScreen(
                                 subtitle = tabSubtitle,
                                 scrollOffset = activeListState.titleScrollOffset(),
                                 actions = {
-                                    when (selectedTab) {
-                                        0 -> {
-                                            IrisPopupMenuBox(
-                                                expanded = showHomeAddMenu,
-                                                onDismissRequest = { showHomeAddMenu = false },
-                                                menu = {
-                                                    IrisMenuItem(
-                                                        text = "고정 근무(매장) 추가",
-                                                        icon = AlbaIcons.Store,
-                                                        onClick = { stack.push(ToraRoute.AddEditRegularJob(null, null)) }
-                                                    )
-                                                    IrisMenuItem(
-                                                        text = "단기 알바 · 일당 추가",
-                                                        icon = AlbaIcons.Calendar,
-                                                        onClick = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) }
-                                                    )
-                                                    IrisMenuDivider()
-                                                    IrisMenuItem(
-                                                        text = "즉석 스톱워치 출근",
-                                                        icon = AlbaIcons.Play,
-                                                        onClick = {
-                                                            selectedTab = 0
-                                                            stopwatchTrigger++
-                                                        }
-                                                    )
-                                                    IrisMenuItem(
-                                                        text = "빠른 문자 등록",
-                                                        icon = AlbaIcons.Paste,
-                                                        onClick = { showQuickRegisterSheet = true }
-                                                    )
-                                                }
-                                            ) {
-                                                IrisIconButton(
-                                                    icon = IrisIcons.Plus,
-                                                    onClick = { showHomeAddMenu = true },
-                                                    contentDescription = "추가"
-                                                )
-                                            }
-                                        }
-                                        1 -> {
-                                            IrisIconButton(
-                                                icon = IrisIcons.Plus,
-                                                onClick = {
-                                                    stack.push(
-                                                        ToraRoute.QuickAddShortTerm(
-                                                            null,
-                                                            PayrollCalculator.formatDate(calendarSelectedDate)
-                                                        )
-                                                    )
-                                                },
-                                                contentDescription = "근무 추가"
-                                            )
-                                        }
-                                        2 -> {
-                                            IrisIconButton(
-                                                icon = AlbaIcons.Report,
-                                                onClick = { stack.push(ToraRoute.Analytics) },
-                                                contentDescription = "통계"
-                                            )
-                                        }
+                                    if (selectedTab == 2) {
+                                        IrisIconButton(
+                                            icon = AlbaIcons.Report,
+                                            onClick = { stack.push(ToraRoute.Analytics) },
+                                            contentDescription = "통계"
+                                        )
                                     }
                                     IrisIconButton(
                                         icon = AlbaIcons.Settings,
@@ -324,8 +267,9 @@ fun MainScaffoldScreen(
                                             IrisFloatingToolbar(
                                                 actions = listOf(
                                                     ToolbarAction(
-                                                        label = "완료",
+                                                        label = "입금 완료",
                                                         icon = AlbaIcons.CheckCircle,
+                                                        tint = AlbaTheme.semantic.success,
                                                         onClick = {
                                                             viewModel.markRecordsPaymentStatusBatch(selectedIds, PaymentStatus.PAID)
                                                             notify("${selectedIds.size}건 입금 완료 처리됨")
@@ -365,9 +309,12 @@ fun MainScaffoldScreen(
                                         IrisBottomNavPill(
                                             items = navItems,
                                             selectedIndex = selectedTab,
-                                            modifier = Modifier.widthIn(max = 296.dp),
+                                            modifier = Modifier.widthIn(max = 344.dp),
+                                            centerAction = NavCenterAction(
+                                                onClick = { showQuickRegisterSheet = true },
+                                                contentDescription = "빠른 등록"
+                                            ),
                                             onSelectedChange = { next ->
-                                                showHomeAddMenu = false
                                                 if (selectionMode && next != 2) {
                                                     selectionMode = false
                                                     selectedIds = emptySet()

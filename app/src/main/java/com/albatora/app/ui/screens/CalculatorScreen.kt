@@ -221,7 +221,7 @@ private fun CalculatorBody(
                                         }
                                     }
                                     IrisPrimaryButton(
-                                        text = "이 시급으로 정규 알바 등록",
+                                        text = "이 시급으로 고정 근무 등록",
                                         onClick = { onCreateJobWithWage(wage.coerceAtLeast(1L)) },
                                         modifier = Modifier
                                             .fillMaxWidth()

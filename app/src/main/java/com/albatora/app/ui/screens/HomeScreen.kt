@@ -205,6 +205,10 @@ fun HomeScreen(
     val focusSection: LazyListScope.() -> Unit = {
         item(key = "home_focus_hero") {
             val liveDashboard by liveDashboardFlow.collectAsStateWithLifecycle()
+            val lastActiveShiftsRef = remember { arrayOf(liveDashboard.activeShifts) }
+            if (liveDashboard.activeShifts.isNotEmpty()) {
+                lastActiveShiftsRef[0] = liveDashboard.activeShifts
+            }
             val focusMode = when {
                 liveDashboard.activeShifts.isNotEmpty() -> "active"
                 completelyEmpty -> "empty"
@@ -214,25 +218,33 @@ fun HomeScreen(
                 AlbaAnimatedState(targetState = focusMode, label = "home_focus_mode") { mode ->
                     when (mode) {
                         "active" -> {
-                            val activeShift = liveDashboard.activeShifts.find { it.runtimeKey == selectedLiveKey }
-                                ?: liveDashboard.activeShifts.first()
-                            ActiveFocusTimerCard(
-                                allShifts = liveDashboard.activeShifts,
-                                selectedShift = activeShift,
-                                selectedTangible = selectedTangible,
-                                onSelectShift = { selectedLiveKey = it },
-                                onOpenTangibleManager = { showTangibleManager = true },
-                                onToggleBreak = {
-                                    haptics.perform(IrisHaptic.ToggleOn)
-                                    onToggleBreak(activeShift.runtimeKey)
-                                },
-                                onClockOut = {
-                                    haptics.perform(IrisHaptic.Confirm)
-                                    onClockOut(activeShift.runtimeKey)
-                                    onNotify("${activeShift.title} 퇴근 처리했습니다")
-                                },
-                                onOpenStopwatch = { showStopwatchSheet = true }
-                            )
+                            // Keep the exiting card bound to its last snapshot during the AnimatedContent exit transition.
+                            val displayShifts = liveDashboard.activeShifts.ifEmpty { lastActiveShiftsRef[0] }
+                            val activeShift = displayShifts.find { it.runtimeKey == selectedLiveKey }
+                                ?: displayShifts.firstOrNull()
+                            if (activeShift != null) {
+                                ActiveFocusTimerCard(
+                                    allShifts = displayShifts,
+                                    selectedShift = activeShift,
+                                    selectedTangible = selectedTangible,
+                                    onSelectShift = { selectedLiveKey = it },
+                                    onOpenTangibleManager = { showTangibleManager = true },
+                                    onToggleBreak = {
+                                        if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
+                                            haptics.perform(IrisHaptic.ToggleOn)
+                                            onToggleBreak(activeShift.runtimeKey)
+                                        }
+                                    },
+                                    onClockOut = {
+                                        if (liveDashboard.activeShifts.any { it.runtimeKey == activeShift.runtimeKey }) {
+                                            haptics.perform(IrisHaptic.Confirm)
+                                            onClockOut(activeShift.runtimeKey)
+                                            onNotify("${activeShift.title} 퇴근 처리했습니다")
+                                        }
+                                    },
+                                    onOpenStopwatch = { showStopwatchSheet = true }
+                                )
+                            }
                         }
                         "empty" -> {
                             EmptyOnboardingFocusCard(
@@ -815,8 +827,10 @@ private fun ActiveFocusTimerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisSecondaryButton(
-                    text = if (selectedShift.isPaused) "재개" else "휴게",
+                    text = if (selectedShift.isPaused) "근무 재개" else "휴게",
                     leadingIcon = if (selectedShift.isPaused) AlbaIcons.Play else AlbaIcons.Pause,
+                    containerColor = if (selectedShift.isPaused) semantic.successSoft else colors.surfaceVariant,
+                    contentColor = if (selectedShift.isPaused) semantic.onSuccessSoft else colors.content,
                     onClick = onToggleBreak,
                     modifier = Modifier.weight(1f)
                 )
@@ -877,7 +891,9 @@ private fun EmptyOnboardingFocusCard(
                     modifier = Modifier.weight(1f)
                 )
                 IrisSecondaryButton(
-                    text = "단기 알바 등록",
+                    text = "단기 근무 등록",
+                    containerColor = semantic.successSoft,
+                    contentColor = semantic.onSuccessSoft,
                     onClick = onQuickAddShortTerm,
                     modifier = Modifier.weight(1f)
                 )
@@ -946,8 +962,9 @@ private fun StandbyFocusCard(
                 }
             }
             IrisPrimaryButton(
-                text = "새 근무 직접 스톱워치 시작",
+                text = "직접 입력해 출근 시작",
                 leadingIcon = AlbaIcons.Play,
+                color = AlbaTheme.semantic.successButton,
                 onClick = onOpenStopwatch,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1097,7 +1114,7 @@ private fun ManualStopwatchBottomSheet(
                 .padding(top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IrisText("즉석 스톱워치 시작", style = IrisTheme.typography.title, color = colors.content)
+            IrisText("실시간 근무 시작", style = IrisTheme.typography.title, color = colors.content)
             if (jobs.isNotEmpty()) {
                 IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                     items(jobs, key = { it.id }) { job ->
@@ -1140,6 +1157,7 @@ private fun ManualStopwatchBottomSheet(
             IrisPrimaryButton(
                 text = "지금 바로 출근",
                 leadingIcon = AlbaIcons.Play,
+                color = AlbaTheme.semantic.successButton,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val unit = amountText.toLongOrNull()?.coerceAtLeast(1L) ?: defaultMinWage
