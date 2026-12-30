@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ShiftTextParser
 import com.albatora.app.model.AlbaToraDataState
@@ -66,10 +71,35 @@ fun QuickRegisterBottomSheet(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
-    val today = remember { LocalDate.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
     var pasteText by remember(show) { mutableStateOf("") }
     var title by remember(show) { mutableStateOf("") }
     var date by remember(show) { mutableStateOf(today) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val freshToday = LocalDate.now()
+                if (freshToday != today) {
+                    val prevToday = today
+                    today = freshToday
+                    if (date == prevToday) {
+                        date = freshToday
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(show) {
+        if (show) {
+            val freshToday = LocalDate.now()
+            today = freshToday
+            date = freshToday
+        }
+    }
     var startMin by remember(show) { mutableIntStateOf(9 * 60) }
     var endMin by remember(show) { mutableIntStateOf(18 * 60) }
     var payType by remember(show) { mutableStateOf(PayType.HOURLY) }

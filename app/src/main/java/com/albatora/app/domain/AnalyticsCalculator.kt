@@ -33,7 +33,8 @@ data class PayBreakdownSummary(
     val siteBonus: Long,
     val taxAndFeeDeductions: Long,
     val expenses: Long,
-    val netPay: Long
+    val netPay: Long,
+    val extraDeductions: Long = 0L
 )
 
 data class GoalAndThresholdInsight(
@@ -76,9 +77,11 @@ object AnalyticsCalculator {
         var totalBonus = 0L
         var totalDeductions = 0L
         var totalExpenses = 0L
+        var totalExtraDeductions = 0L
         var totalNet = 0L
         var totalMinutes = 0
 
+        val jobsById = state.jobs.associateBy { it.id }
         val workplaceAcc = linkedMapOf<String, MutableWorkplaceAcc>()
 
         for (ym in monthRange) {
@@ -105,6 +108,7 @@ object AnalyticsCalculator {
             totalBonus += summary.totalSiteBonus
             totalDeductions += (summary.totalTaxAmount + summary.totalAgencyFee)
             totalExpenses += summary.totalExpenses
+            totalExtraDeductions += summary.totalExtraDeduction
             totalNet += summary.totalNetPay
             totalMinutes += summary.totalWorkMinutes
 
@@ -122,9 +126,34 @@ object AnalyticsCalculator {
                 acc.netPay += item.breakdown.netPay
                 acc.workMinutes += item.breakdown.paidWorkMinutes
             }
+
+            // Include weekly holiday pay (after tax) in workplace shares for jobs in window
+            for (wh in summary.weeklyHolidayBreakdown) {
+                if (wh.weeklyHolidayPay <= 0L) continue
+                val jobId = wh.jobId ?: continue
+                val job = jobsById[jobId] ?: continue
+                val acc = workplaceAcc.getOrPut(jobId) {
+                    MutableWorkplaceAcc(
+                        key = jobId,
+                        title = job.name,
+                        colorHex = job.colorHex
+                    )
+                }
+                val whTax = if (job.taxMode == TaxMode.DAILY_WORKER) {
+                    val rate = if (job.dailyWorkerIncludeLocalTax) 0.0297 else 0.027
+                    (wh.weeklyHolidayPay * rate).roundToLong()
+                } else {
+                    PayrollCalculator.computeTaxAmount(
+                        taxableGross = wh.weeklyHolidayPay,
+                        taxMode = job.taxMode,
+                        customTaxRatePercent = job.customTaxRatePercent,
+                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
+                    )
+                }
+                acc.netPay += (wh.weeklyHolidayPay - whTax)
+            }
         }
 
-        // Include weekly holiday pay in workplace shares for jobs in window
         val totalWorkplaceNet = workplaceAcc.values.sumOf { it.netPay.coerceAtLeast(0L) }
         val shares = workplaceAcc.values
             .sortedByDescending { it.netPay }
@@ -191,7 +220,8 @@ object AnalyticsCalculator {
                 siteBonus = totalBonus,
                 taxAndFeeDeductions = totalDeductions,
                 expenses = totalExpenses,
-                netPay = totalNet
+                netPay = totalNet,
+                extraDeductions = totalExtraDeductions
             ),
             goalInsight = GoalAndThresholdInsight(
                 monthTargetWon = monthGoal,

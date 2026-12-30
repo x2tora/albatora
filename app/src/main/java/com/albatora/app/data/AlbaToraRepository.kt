@@ -1,6 +1,7 @@
 package com.albatora.app.data
 
 import android.content.Context
+import android.util.Log
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.LocalSnapshotMeta
 import kotlinx.serialization.encodeToString
@@ -22,9 +23,33 @@ class AlbaToraRepository(context: Context) {
 
     fun load(): AlbaToraDataState {
         // 1. Primary ACID SQLite storage
-        runCatching { dbHelper.loadState() }.getOrNull()?.let { return it }
+        val loadResult = runCatching { dbHelper.loadState() }
+        val loadedState = loadResult.getOrNull()
+        if (loadedState != null) return loadedState
 
-        // 2. Lossless automatic migration from legacy flat JSON file
+        // Guard against ever wiping SQLite with an empty state when loadState() threw or rows exist.
+        val dbHasRows = if (loadResult.isFailure) {
+            true
+        } else {
+            runCatching { dbHelper.hasStoredState() || dbHelper.hasAnyDataRows() }.getOrDefault(true)
+        }
+        if (loadResult.isFailure || dbHasRows) {
+            val cause = loadResult.exceptionOrNull()
+            Log.e(TAG, "Primary SQLite load failed or returned null while rows exist; attempting snapshot recovery", cause)
+            val recovered = listLocalSnapshots().firstNotNullOfOrNull { meta ->
+                loadLocalSnapshot(meta.id)
+            }
+            if (recovered != null) {
+                Log.w(TAG, "Recovered state from latest valid local snapshot without overwriting DB with empty state")
+                return recovered.copy(schemaVersion = 2)
+            }
+            throw IllegalStateException(
+                "데이터베이스를 불러오지 못했습니다. 기존 데이터 보호를 위해 초기화를 중단합니다.",
+                cause
+            )
+        }
+
+        // 2. Lossless automatic migration from legacy flat JSON file (DB is genuinely empty)
         if (legacyJsonFile.exists()) {
             val migrated = runCatching {
                 val raw = legacyJsonFile.readText(Charsets.UTF_8)
@@ -41,7 +66,7 @@ class AlbaToraRepository(context: Context) {
             }
         }
 
-        // 3. Fresh install empty state
+        // 3. Fresh install empty state (only when DB is confirmed empty and no legacy JSON exists)
         return AlbaToraDataState.initialEmptyState().copy(schemaVersion = 2).also { initial ->
             runCatching { dbHelper.saveStateTransaction(initial) }
         }
@@ -72,6 +97,8 @@ class AlbaToraRepository(context: Context) {
     }
 
     companion object {
+        private const val TAG = "AlbaToraRepository"
+
         /**
          * Upgrades legacy JSON snapshots that predate onboardingCompleted so existing
          * users with saved data skip first-run onboarding automatically.

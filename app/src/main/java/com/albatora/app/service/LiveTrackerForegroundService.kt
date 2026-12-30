@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.albatora.app.MainActivity
 import com.albatora.app.R
 import com.albatora.app.data.AlbaToraStateHolder
@@ -34,9 +35,10 @@ class LiveTrackerForegroundService : Service() {
         val snapshot = PayrollCalculator.evaluateLiveDashboard(currentState, System.currentTimeMillis())
         AutoDndController.sync(applicationContext, currentState.settings, snapshot)
 
-        if ((!currentState.settings.ongoingNotificationEnabled && !currentState.settings.autoDndEnabled) ||
-            snapshot.activeShifts.isEmpty()
-        ) {
+        if (!currentState.settings.ongoingNotificationEnabled || snapshot.activeShifts.isEmpty()) {
+            // Satisfy Android 8-16 startForegroundService contract immediately before stopping.
+            startForeground(NOTIFICATION_ID, buildMinimalSilentNotification())
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -55,10 +57,9 @@ class LiveTrackerForegroundService : Service() {
                 val st = stateHolder.state.value
                 val live = PayrollCalculator.evaluateLiveDashboard(st, System.currentTimeMillis())
                 AutoDndController.sync(applicationContext, st.settings, live)
-                if ((!st.settings.ongoingNotificationEnabled && !st.settings.autoDndEnabled) ||
-                    live.activeShifts.isEmpty()
-                ) {
+                if (!st.settings.ongoingNotificationEnabled || live.activeShifts.isEmpty()) {
                     AlbaToraWidgetUpdater.updateAll(applicationContext)
+                    ServiceCompat.stopForeground(this@LiveTrackerForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     break
                 }
@@ -114,6 +115,17 @@ class LiveTrackerForegroundService : Service() {
         )
     }
 
+    private fun buildMinimalSilentNotification(): Notification {
+        ensureChannel()
+        return NotificationCompat.Builder(this, SILENT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_albatora)
+            .setContentTitle("알바토라")
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+    }
+
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -134,6 +146,20 @@ class LiveTrackerForegroundService : Service() {
                 }
                 nm.createNotificationChannel(channel)
             }
+            if (nm.getNotificationChannel(SILENT_CHANNEL_ID) == null) {
+                val silentChannel = NotificationChannel(
+                    SILENT_CHANNEL_ID,
+                    "알바토라 서비스 동기화",
+                    NotificationManager.IMPORTANCE_MIN
+                ).apply {
+                    description = "실시간 추적 종료 시 일시적으로 사용됩니다."
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(silentChannel)
+            }
         }
     }
 
@@ -151,6 +177,7 @@ class LiveTrackerForegroundService : Service() {
 
     companion object {
         private const val LEGACY_CHANNEL_ID = "albatora_live_tracker"
+        private const val SILENT_CHANNEL_ID = "albatora_live_tracker_silent"
         const val CHANNEL_ID = "albatora_live_tracker_v2"
         const val NOTIFICATION_ID = 20261
 

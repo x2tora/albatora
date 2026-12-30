@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +34,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +46,7 @@ import com.albatora.app.domain.LiveDashboardSnapshot
 import com.albatora.app.domain.LiveShiftSnapshot
 import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.WeeklyHolidaySummary
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.ArchivedGoalAchievement
 import com.albatora.app.model.BreakPayType
@@ -151,7 +156,22 @@ fun HomeScreen(
         }
     }
 
-    val currentMonth = remember { YearMonth.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val freshToday = LocalDate.now()
+                if (freshToday != today) {
+                    today = freshToday
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val currentMonth = remember(today) { YearMonth.from(today) }
     val monthSummary = remember(state, currentMonth) {
         PayrollCalculator.calculateSettlementSummary(
             state = state,
@@ -159,36 +179,38 @@ fun HomeScreen(
             toDate = currentMonth.atEndOfMonth()
         )
     }
-    val paydays = remember(state) { PayrollCalculator.calculateNextPaydays(state) }
-    val unpaidPair = remember(state) { PayrollCalculator.calculateGlobalUnpaidSummary(state) }
-    val scheduledUnpaidPair = remember(state) { PayrollCalculator.calculateScheduledPendingUnpaidSummary(state) }
-    val cumulativeEarned = remember(state) {
+    val paydays = remember(state, today) { PayrollCalculator.calculateNextPaydays(state, today) }
+    val unpaidPair = remember(state, today) { PayrollCalculator.calculateGlobalUnpaidSummary(state, today) }
+    val scheduledUnpaidPair = remember(state, today) { PayrollCalculator.calculateScheduledPendingUnpaidSummary(state, today) }
+    val cumulativeEarned = remember(state, today) {
         PayrollCalculator.calculateSettlementSummary(
             state = state,
             fromDate = LocalDate.of(2020, 1, 1),
-            toDate = LocalDate.now().plusDays(1)
+            toDate = today.plusDays(1)
         ).totalNetPay
     }
 
-    val currentWeekWorkMinutes = remember(state) {
-        val today = LocalDate.now()
+    val weeklyHolidayStatus = remember(state, today) {
         val nowDt = LocalDateTime.now()
         val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        (0..6).sumOf { offset ->
-            PayrollCalculator.resolveCalendarDayItems(state, weekStart.plusDays(offset.toLong()), nowDt)
-                .filter { it.status != ShiftStatus.ABSENT }
-                .sumOf { item ->
-                    val rec = item.record
-                    if (rec != null) {
-                        val raw = PayrollCalculator.rawDurationMinutes(rec.startMinute, rec.endMinute)
-                        if (rec.breakPayType == BreakPayType.UNPAID) (raw - rec.breakMinutes).coerceAtLeast(0) else raw
-                    } else {
-                        val slot = item.scheduleSlot
-                        val raw = PayrollCalculator.rawDurationMinutes(item.startMinute, item.endMinute)
-                        if (slot != null && slot.breakPayType == BreakPayType.UNPAID) (raw - slot.breakMinutes).coerceAtLeast(0) else raw
-                    }
-                }
+        val recordsByJob = (0..6)
+            .flatMap { offset -> PayrollCalculator.resolveCalendarDayItems(state, weekStart.plusDays(offset.toLong()), nowDt) }
+            .mapNotNull { it.record }
+            .filter { it.jobId != null }
+            .groupBy { it.jobId!! }
+
+        val enabledHourlyJobs = state.jobs.filter {
+            !it.isArchived && it.kind == JobKind.REGULAR && it.payType == PayType.HOURLY && it.weeklyHoliday.enabled
         }
+        enabledHourlyJobs.mapNotNull { job ->
+            PayrollCalculator.calculateWeeklyHolidaySummaries(job, recordsByJob[job.id].orEmpty())
+                .firstOrNull()
+                ?.let { job to it }
+        }.maxWithOrNull(
+            compareBy<Pair<Job, WeeklyHolidaySummary>> { it.second.eligible }
+                .thenBy { !it.second.excludedByAbsenceOrEarlyLeave }
+                .thenBy { it.second.paidRegularMinutes }
+        )
     }
 
     val selectedTangible = state.tangibleItems.find { it.id == state.settings.selectedTangibleItemId }
@@ -260,7 +282,7 @@ fun HomeScreen(
                                 jobs = state.jobs,
                                 templates = state.templates,
                                 onStartJob = { job ->
-                                    val wage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                                    val wage = PayrollCalculator.effectiveJobWage(job, today)
                                     onStartStopwatch(
                                         job.name,
                                         job.emoji,
@@ -302,8 +324,13 @@ fun HomeScreen(
     val weeklyHolidaySection: LazyListScope.() -> Unit = {
         if (!completelyEmpty) {
             item(key = "weekly_holiday_payday") {
+                val whSummary = weeklyHolidayStatus?.second
                 WeeklyHolidayAndPaydayCard(
-                    weekWorkedMinutes = currentWeekWorkMinutes,
+                    weekWorkedMinutes = whSummary?.paidRegularMinutes ?: 0,
+                    weeklyHolidayExcluded = whSummary?.excludedByAbsenceOrEarlyLeave == true,
+                    weeklyHolidayJobName = if (state.jobs.count { !it.isArchived && it.kind == JobKind.REGULAR && it.payType == PayType.HOURLY && it.weeklyHoliday.enabled } > 1) {
+                        weeklyHolidayStatus?.first?.name
+                    } else null,
                     nearestPayday = paydays.firstOrNull(),
                     unpaidAmount = unpaidPair.first,
                     unpaidCount = unpaidPair.second.size,
@@ -597,7 +624,7 @@ fun HomeScreen(
                     Box(modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)) {
                         AlbaGroupedSurface(dividerStart = 68.dp) {
                             state.jobs.forEach { job ->
-                                val todayWage = PayrollCalculator.effectiveJobWage(job, LocalDate.now())
+                                val todayWage = PayrollCalculator.effectiveJobWage(job, today)
                                 item {
                                     IrisListItem(
                                         headline = job.name,
@@ -975,6 +1002,8 @@ private fun StandbyFocusCard(
 @Composable
 private fun WeeklyHolidayAndPaydayCard(
     weekWorkedMinutes: Int,
+    weeklyHolidayExcluded: Boolean = false,
+    weeklyHolidayJobName: String? = null,
     nearestPayday: PaydayCountdownInfo?,
     unpaidAmount: Long,
     unpaidCount: Int,
@@ -988,7 +1017,7 @@ private fun WeeklyHolidayAndPaydayCard(
     val semantic = AlbaTheme.semantic
     val targetMinutes = 15 * 60
     val progress = (weekWorkedMinutes.toFloat() / targetMinutes.toFloat()).coerceIn(0f, 1f)
-    val eligible = weekWorkedMinutes >= targetMinutes
+    val eligible = !weeklyHolidayExcluded && weekWorkedMinutes >= targetMinutes
 
     AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -1001,14 +1030,29 @@ private fun WeeklyHolidayAndPaydayCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IrisText(
-                    text = "이번 주 주휴수당 조건",
+                    text = if (weeklyHolidayJobName != null) "이번 주 주휴수당 조건 · $weeklyHolidayJobName" else "이번 주 주휴수당 조건",
                     style = IrisTheme.typography.sectionHeader,
-                    color = colors.contentSecondary
+                    color = colors.contentSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 AlbaStatusPill(
-                    text = if (eligible) "달성 완료" else "${PayrollCalculator.formatDurationKorean(targetMinutes - weekWorkedMinutes)} 남음",
-                    backgroundColor = if (eligible) semantic.successSoft else semantic.infoSoft,
-                    contentColor = if (eligible) semantic.onSuccessSoft else colors.accentText
+                    text = when {
+                        weeklyHolidayExcluded -> "결근/조퇴로 제외"
+                        eligible -> "달성 완료"
+                        else -> "${PayrollCalculator.formatDurationKorean((targetMinutes - weekWorkedMinutes).coerceAtLeast(0))} 남음"
+                    },
+                    backgroundColor = when {
+                        weeklyHolidayExcluded -> semantic.warningSoft
+                        eligible -> semantic.successSoft
+                        else -> semantic.infoSoft
+                    },
+                    contentColor = when {
+                        weeklyHolidayExcluded -> semantic.onWarningSoft
+                        eligible -> semantic.onSuccessSoft
+                        else -> colors.accentText
+                    }
                 )
             }
             Row(

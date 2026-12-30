@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,6 +32,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
@@ -90,10 +94,28 @@ fun RecordsScreen(
     val context = LocalContext.current
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
-    val today = remember { LocalDate.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
 
     var modeTab by remember { mutableIntStateOf(0) } // 0 = 정산 기간 명세서, 1 = 미수금 모아보기
-    var anchorMonth by remember { mutableStateOf(YearMonth.now()) }
+    var anchorMonth by remember { mutableStateOf(YearMonth.from(today)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val freshToday = LocalDate.now()
+                if (freshToday != today) {
+                    val prevToday = today
+                    today = freshToday
+                    if (anchorMonth == YearMonth.from(prevToday)) {
+                        anchorMonth = YearMonth.from(freshToday)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var filterJobId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var kindFilter by remember { mutableIntStateOf(0) } // 0=전체, 1=정규, 2=단기, 3=미수금, 4=예정
@@ -104,7 +126,7 @@ fun RecordsScreen(
         }
     }
 
-    val globalUnpaidPair = remember(state) { PayrollCalculator.calculateGlobalUnpaidSummary(state) }
+    val globalUnpaidPair = remember(state, today) { PayrollCalculator.calculateGlobalUnpaidSummary(state, today) }
 
     val periodPair = remember(state, filterJobId, anchorMonth) {
         val job = filterJobId?.let { id -> state.jobs.find { it.id == id } }
@@ -115,7 +137,7 @@ fun RecordsScreen(
         }
     }
 
-    val summary = remember(state, modeTab, periodPair, filterJobId) {
+    val summary = remember(state, modeTab, periodPair, filterJobId, today) {
         if (modeTab == 0) {
             PayrollCalculator.calculateSettlementSummary(
                 state = state,
@@ -128,7 +150,7 @@ fun RecordsScreen(
             PayrollCalculator.calculateSettlementSummary(
                 state = state,
                 fromDate = LocalDate.of(2020, 1, 1),
-                toDate = LocalDate.now().plusYears(1),
+                toDate = today.plusYears(1),
                 filterJobId = filterJobId,
                 onlyUnpaid = true
             )
@@ -314,6 +336,9 @@ fun RecordsScreen(
                                 }
                                 if (summary.totalExpenses > 0L) {
                                     StatementRow("교통 · 식비", "-${PayrollCalculator.formatWon(summary.totalExpenses)}", colors.contentSecondary)
+                                }
+                                if (summary.totalExtraDeduction > 0L) {
+                                    StatementRow("추가 공제 · 가불", "-${PayrollCalculator.formatWon(summary.totalExtraDeduction)}", semantic.danger)
                                 }
                             }
                         }

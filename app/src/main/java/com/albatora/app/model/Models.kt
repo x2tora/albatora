@@ -57,7 +57,7 @@ enum class PayType(val label: String) {
 enum class TaxMode(val label: String, val shortLabel: String) {
     NONE("무공제 (0%)", "무공제"),
     FREELANCE_3_3("사업소득 3.3%", "3.3%"),
-    INSURANCE_4("4대보험 (9.4%)", "4대보험"),
+    INSURANCE_4("4대보험 (9.72%)", "4대보험"),
     DAILY_WORKER("일용근로소득 원천징수 (일 15만 비과세 후 2.97%)", "일용직 원천징수"),
     CUSTOM("직접 입력 (%)", "직접입력")
 }
@@ -248,6 +248,12 @@ data class WishlistGoal(
 )
 
 @Serializable
+data class PauseInterval(
+    val startEpochMillis: Long,
+    val endEpochMillis: Long
+)
+
+@Serializable
 data class ActiveStopwatchSession(
     val id: String,
     val jobId: String? = null,
@@ -262,6 +268,7 @@ data class ActiveStopwatchSession(
     val isPaused: Boolean = false,
     val pausedAtEpochMillis: Long? = null,
     val accumulatedManualPauseMillis: Long = 0L,
+    val pauseIntervals: List<PauseInterval> = emptyList(),
     val unpaidBreakMinutes: Int = 0,
     val breakPayType: BreakPayType = BreakPayType.UNPAID,
     val fixedBreakStartMinute: Int? = null,
@@ -285,6 +292,7 @@ data class ScheduledShiftRuntime(
     val isManualPaused: Boolean = false,
     val manualPausedAtEpochMillis: Long? = null,
     val accumulatedManualPauseMillis: Long = 0L,
+    val pauseIntervals: List<PauseInterval> = emptyList(),
     val clockedOutAtEpochMillis: Long? = null
 )
 

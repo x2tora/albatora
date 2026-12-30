@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.util.Log
 import com.albatora.app.model.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -114,6 +115,18 @@ class AlbaToraDatabaseHelper(
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS corrupt_rows (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                table_name TEXT NOT NULL,
+                row_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                error_message TEXT NOT NULL,
+                captured_at_ms INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -128,9 +141,84 @@ class AlbaToraDatabaseHelper(
         return false
     }
 
+    fun hasAnyDataRows(): Boolean {
+        val db = readableDatabase
+        return hasAnyDataRowsLocked(db)
+    }
+
+    private fun hasAnyDataRowsLocked(db: SQLiteDatabase): Boolean {
+        val tables = listOf(
+            "app_settings", "jobs", "work_records", "templates",
+            "tangible_items", "wishlist_goals", "archived_goals",
+            "active_stopwatches", "scheduled_runtimes"
+        )
+        for (table in tables) {
+            db.rawQuery("SELECT EXISTS(SELECT 1 FROM $table LIMIT 1)", null).use { cursor ->
+                if (cursor.moveToFirst() && cursor.getInt(0) == 1) return true
+            }
+        }
+        return false
+    }
+
+    private data class CorruptRowBackup(
+        val tableName: String,
+        val rowId: String,
+        val payloadJson: String,
+        val errorMessage: String
+    )
+
+    private fun <T> decodeOrQuarantine(
+        tableName: String,
+        rowId: String,
+        rawJson: String,
+        quarantined: MutableList<CorruptRowBackup>,
+        decoder: (String) -> T
+    ): T? {
+        return try {
+            decoder(rawJson)
+        } catch (t: Throwable) {
+            val msg = t.message ?: t::class.java.simpleName
+            Log.e(TAG, "Corrupt row quarantined in $tableName (id=$rowId): $msg", t)
+            quarantined += CorruptRowBackup(tableName, rowId, rawJson, msg)
+            null
+        }
+    }
+
+    private fun persistQuarantinedRows(entries: List<CorruptRowBackup>) {
+        if (entries.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            for (entry in entries) {
+                var alreadySaved = false
+                db.rawQuery(
+                    "SELECT 1 FROM corrupt_rows WHERE table_name = ? AND row_id = ? AND payload_json = ? LIMIT 1",
+                    arrayOf(entry.tableName, entry.rowId, entry.payloadJson)
+                ).use { c ->
+                    alreadySaved = c.moveToFirst()
+                }
+                if (!alreadySaved) {
+                    val cv = ContentValues().apply {
+                        put("table_name", entry.tableName)
+                        put("row_id", entry.rowId)
+                        put("payload_json", entry.payloadJson)
+                        put("error_message", entry.errorMessage)
+                        put("captured_at_ms", now)
+                    }
+                    db.insert("corrupt_rows", null, cv)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun loadState(): AlbaToraDataState? {
         val db = readableDatabase
         var settings: AppSettings? = null
+        var hasOtherData = false
         val jobs = mutableListOf<Job>()
         val records = mutableListOf<WorkRecord>()
         val templates = mutableListOf<ShortTermTemplate>()
@@ -139,61 +227,91 @@ class AlbaToraDatabaseHelper(
         val archivedGoals = mutableListOf<ArchivedGoalAchievement>()
         val activeStopwatches = mutableListOf<ActiveStopwatchSession>()
         val scheduledRuntimes = mutableListOf<ScheduledShiftRuntime>()
+        val quarantined = mutableListOf<CorruptRowBackup>()
 
         db.beginTransaction()
         try {
-            db.rawQuery("SELECT payload_json FROM app_settings WHERE id = 1", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM app_settings WHERE id = 1", null).use { c ->
                 if (c.moveToFirst()) {
-                    settings = runCatching { json.decodeFromString<AppSettings>(c.getString(0)) }.getOrNull()
+                    hasOtherData = true
+                    settings = decodeOrQuarantine("app_settings", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<AppSettings>(it)
+                    }
                 }
             }
             if (settings == null) {
-                db.setTransactionSuccessful()
-                return null
+                hasOtherData = hasOtherData || hasAnyDataRowsLocked(db)
+                if (!hasOtherData) {
+                    db.setTransactionSuccessful()
+                    return null
+                }
+                // Preserve intact tables even if app_settings row is missing or corrupt.
+                settings = AppSettings()
             }
-            db.rawQuery("SELECT payload_json FROM jobs ORDER BY sort_order ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM jobs ORDER BY sort_order ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<Job>(c.getString(0)) }.getOrNull()?.let(jobs::add)
+                    decodeOrQuarantine("jobs", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<Job>(it)
+                    }?.let(jobs::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM work_records ORDER BY date_iso DESC, id ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM work_records ORDER BY date_iso DESC, id ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<WorkRecord>(c.getString(0)) }.getOrNull()?.let(records::add)
+                    decodeOrQuarantine("work_records", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<WorkRecord>(it)
+                    }?.let(records::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM templates ORDER BY sort_order ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM templates ORDER BY sort_order ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<ShortTermTemplate>(c.getString(0)) }.getOrNull()?.let(templates::add)
+                    decodeOrQuarantine("templates", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<ShortTermTemplate>(it)
+                    }?.let(templates::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM tangible_items ORDER BY sort_order ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM tangible_items ORDER BY sort_order ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<TangibleItem>(c.getString(0)) }.getOrNull()?.let(tangibleItems::add)
+                    decodeOrQuarantine("tangible_items", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<TangibleItem>(it)
+                    }?.let(tangibleItems::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM wishlist_goals ORDER BY sort_order ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM wishlist_goals ORDER BY sort_order ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<WishlistGoal>(c.getString(0)) }.getOrNull()?.let(wishlistGoals::add)
+                    decodeOrQuarantine("wishlist_goals", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<WishlistGoal>(it)
+                    }?.let(wishlistGoals::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM archived_goals ORDER BY sort_order ASC", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM archived_goals ORDER BY sort_order ASC", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<ArchivedGoalAchievement>(c.getString(0)) }.getOrNull()?.let(archivedGoals::add)
+                    decodeOrQuarantine("archived_goals", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<ArchivedGoalAchievement>(it)
+                    }?.let(archivedGoals::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM active_stopwatches", null).use { c ->
+            db.rawQuery("SELECT id, payload_json FROM active_stopwatches", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<ActiveStopwatchSession>(c.getString(0)) }.getOrNull()?.let(activeStopwatches::add)
+                    decodeOrQuarantine("active_stopwatches", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<ActiveStopwatchSession>(it)
+                    }?.let(activeStopwatches::add)
                 }
             }
-            db.rawQuery("SELECT payload_json FROM scheduled_runtimes", null).use { c ->
+            db.rawQuery("SELECT key_id, payload_json FROM scheduled_runtimes", null).use { c ->
                 while (c.moveToNext()) {
-                    runCatching { json.decodeFromString<ScheduledShiftRuntime>(c.getString(0)) }.getOrNull()?.let(scheduledRuntimes::add)
+                    decodeOrQuarantine("scheduled_runtimes", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<ScheduledShiftRuntime>(it)
+                    }?.let(scheduledRuntimes::add)
                 }
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+
+        if (quarantined.isNotEmpty()) {
+            runCatching { persistQuarantinedRows(quarantined) }
+                .onFailure { Log.e(TAG, "Failed to persist quarantined corrupt rows", it) }
         }
 
         return AlbaToraDataState(
@@ -205,7 +323,7 @@ class AlbaToraDatabaseHelper(
             archivedGoals = archivedGoals,
             activeStopwatches = activeStopwatches,
             scheduledRuntimes = scheduledRuntimes,
-            settings = settings,
+            settings = settings ?: AppSettings(),
             schemaVersion = 2
         )
     }
@@ -386,8 +504,9 @@ class AlbaToraDatabaseHelper(
     }
 
     companion object {
+        private const val TAG = "AlbaToraDB"
         const val DATABASE_NAME = "albatora_local.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
         const val MAX_LOCAL_SNAPSHOTS = 7
     }
 }

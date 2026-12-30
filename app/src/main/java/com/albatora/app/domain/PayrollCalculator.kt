@@ -4,6 +4,7 @@ import com.albatora.app.model.*
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.max
@@ -34,7 +35,8 @@ data class WeeklyHolidaySummary(
     val paidRegularMinutes: Int,
     val eligible: Boolean,
     val excludedByAbsenceOrEarlyLeave: Boolean,
-    val weeklyHolidayPay: Long
+    val weeklyHolidayPay: Long,
+    val jobId: String? = null
 )
 
 data class LiveShiftSnapshot(
@@ -102,7 +104,8 @@ data class CalendarDayScheduleItem(
     val startMinute: Int,
     val endMinute: Int,
     val estimatedNetPay: Long,
-    val paymentStatus: PaymentStatus?
+    val paymentStatus: PaymentStatus?,
+    val isVirtualSchedule: Boolean = false
 )
 
 data class SettlementSummary(
@@ -122,7 +125,8 @@ data class SettlementSummary(
     val unpaidAmount: Long,
     val unpaidCount: Int,
     val items: List<ResolvedRecordItem>,
-    val weeklyHolidayBreakdown: List<WeeklyHolidaySummary>
+    val weeklyHolidayBreakdown: List<WeeklyHolidaySummary>,
+    val totalExtraDeduction: Long = 0L
 )
 
 data class PaydayCountdownInfo(
@@ -154,7 +158,27 @@ object PayrollCalculator {
 
     fun rawDurationMinutes(startMinute: Int, endMinute: Int): Int {
         val diff = endMinute - startMinute
-        return if (diff > 0) diff else (1440 - startMinute) + endMinute
+        return when {
+            diff > 0 -> diff
+            diff == 0 -> 0
+            else -> (1440 - startMinute) + endMinute
+        }
+    }
+
+    fun resolveScheduleStartGate(
+        job: Job,
+        records: List<WorkRecord>,
+        fallbackToday: LocalDate = LocalDate.now()
+    ): LocalDate {
+        if (job.scheduleStartDate.isNotBlank()) {
+            return parseDate(job.scheduleStartDate, fallbackToday)
+        }
+        val earliestRecordDate = records
+            .asSequence()
+            .filter { it.jobId == job.id && it.date.isNotBlank() }
+            .mapNotNull { runCatching { LocalDate.parse(it.date, DATE_FMT) }.getOrNull() }
+            .minOrNull()
+        return earliestRecordDate ?: fallbackToday
     }
 
     fun recommendedBreakMinutes(totalMinutes: Int): Int {
@@ -202,7 +226,7 @@ object PayrollCalculator {
             (m == 3 && d == 1) ||
             (m == 5 && d == 5) ||
             (m == 6 && d == 6) ||
-            (m == 7 && d == 17) ||
+            (m == 7 && d == 17 && date.year >= 2026) ||
             (m == 8 && d == 15) ||
             (m == 10 && d == 3) ||
             (m == 10 && d == 9) ||
@@ -266,7 +290,7 @@ object PayrollCalculator {
         return when (taxMode) {
             TaxMode.NONE -> 0L
             TaxMode.FREELANCE_3_3 -> (taxableGross * 0.033).roundToLong()
-            TaxMode.INSURANCE_4 -> (taxableGross * 0.094).roundToLong()
+            TaxMode.INSURANCE_4 -> (taxableGross * 0.0972).roundToLong()
             TaxMode.DAILY_WORKER -> {
                 val excess = (taxableGross - 150_000L).coerceAtLeast(0L)
                 val rate = if (dailyWorkerIncludeLocalTax) 0.0297 else 0.027
@@ -457,9 +481,10 @@ object PayrollCalculator {
                 it.status == ShiftStatus.ABSENT || it.status == ShiftStatus.EARLY_LEAVE
             }
             val totalPaidMinutes = weekRecords.sumOf { rec ->
-                if (rec.status == ShiftStatus.ABSENT) 0
-                else if (rec.breakPayType == BreakPayType.UNPAID) (rawDurationMinutes(rec.startMinute, rec.endMinute) - rec.breakMinutes).coerceAtLeast(0)
-                else rawDurationMinutes(rec.startMinute, rec.endMinute)
+                when (rec.status) {
+                    ShiftStatus.ABSENT, ShiftStatus.OVERTIME -> 0
+                    else -> calculateShiftFinancials(rec).paidWorkMinutes
+                }
             }
             val excludedByRule = job.weeklyHoliday.excludeOnAbsenceOrEarlyLeave && hasAbsOrEarly
             val meetsHours = totalPaidMinutes >= 15 * 60 || (job.weeklyHoliday.forceIncludeUnder15h && totalPaidMinutes > 0)
@@ -477,7 +502,8 @@ object PayrollCalculator {
                 paidRegularMinutes = totalPaidMinutes,
                 eligible = eligible,
                 excludedByAbsenceOrEarlyLeave = excludedByRule,
-                weeklyHolidayPay = weeklyHolidayPay
+                weeklyHolidayPay = weeklyHolidayPay,
+                jobId = job.id
             )
         }
     }
@@ -583,14 +609,14 @@ object PayrollCalculator {
         val effectiveEnd = if (toDate.isAfter(today)) today else toDate
         if (!effectiveEnd.isBefore(fromDate)) {
             state.jobs.filter { !it.isArchived && it.kind == JobKind.REGULAR && it.schedules.isNotEmpty() }.forEach { job ->
-                val startGate = if (job.scheduleStartDate.isNotBlank()) parseDate(job.scheduleStartDate, today) else today
+                val startGate = resolveScheduleStartGate(job, state.records, today)
                 val loopStart = if (fromDate.isAfter(startGate)) fromDate else startGate
                 var cursor = loopStart
                 while (!cursor.isAfter(effectiveEnd)) {
                     val dateStr = formatDate(cursor)
                     if ("${job.id}|$dateStr" !in explicitKeys) {
                         val matchingSlots = job.schedules.filter { it.dayOfWeek == cursor.dayOfWeek.value }
-                        matchingSlots.forEachIndexed { idx, slot ->
+                        matchingSlots.forEach { slot ->
                             val shiftStartDt = LocalDateTime.of(cursor, LocalTime.of(slot.startMinute / 60, slot.startMinute % 60))
                             val dur = rawDurationMinutes(slot.startMinute, slot.endMinute)
                             val shiftEndDt = shiftStartDt.plusMinutes(dur.toLong())
@@ -599,7 +625,7 @@ object PayrollCalculator {
                                 val breakMins = if (slot.autoRecommendBreak) recommendedBreakMinutes(dur) else slot.breakMinutes
                                 val wage = effectiveJobWage(job, cursor)
                                 val virtualRec = WorkRecord(
-                                    id = "virtual_${job.id}_${dateStr}_$idx",
+                                    id = "virtual_${job.id}_${dateStr}_${slot.startMinute}",
                                     jobId = job.id,
                                     title = job.name,
                                     emoji = job.emoji,
@@ -656,30 +682,40 @@ object PayrollCalculator {
 
         val jobsById = state.jobs.associateBy { it.id }
         val weeklySummaries = mutableListOf<WeeklyHolidaySummary>()
-        val byJob = resolved.filter { it.record.jobId != null }.groupBy { it.record.jobId!! }
-        byJob.forEach { (jobId, jobItems) ->
-            val job = jobsById[jobId] ?: return@forEach
-            if (!onlyUnpaid) {
-                weeklySummaries += calculateWeeklyHolidaySummaries(job, jobItems.map { it.record })
+        var taxOnWeeklyHoliday = 0L
+        if (!onlyUnpaid) {
+            val expandedFrom = fromDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val expandedTo = toDate.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+            val weekContextResolved = if (expandedFrom != fromDate || expandedTo != toDate) {
+                var ctx = resolveEarnedRecords(state, expandedFrom, expandedTo, now)
+                if (filterJobId != null) ctx = ctx.filter { it.record.jobId == filterJobId }
+                ctx
+            } else {
+                resolved
+            }
+            val weekContextByJob = weekContextResolved.filter { it.record.jobId != null }.groupBy { it.record.jobId!! }
+            weekContextByJob.forEach { (jobId, jobItems) ->
+                val job = jobsById[jobId] ?: return@forEach
+                val jobWeeklies = calculateWeeklyHolidaySummaries(job, jobItems.map { it.record })
+                    .filter { !it.weekEndDate.isBefore(fromDate) && !it.weekEndDate.isAfter(toDate) }
+                weeklySummaries += jobWeeklies
+                val jobWh = jobWeeklies.sumOf { it.weeklyHolidayPay }
+                if (jobWh > 0L) {
+                    taxOnWeeklyHoliday += if (job.taxMode == TaxMode.DAILY_WORKER) {
+                        val rate = if (job.dailyWorkerIncludeLocalTax) 0.0297 else 0.027
+                        (jobWh * rate).roundToLong()
+                    } else {
+                        computeTaxAmount(
+                            taxableGross = jobWh,
+                            taxMode = job.taxMode,
+                            customTaxRatePercent = job.customTaxRatePercent,
+                            dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
+                        )
+                    }
+                }
             }
         }
         val weeklyHolidayTotal = weeklySummaries.sumOf { it.weeklyHolidayPay }
-        val taxOnWeeklyHoliday = if (weeklyHolidayTotal > 0L) {
-            // Apply each job's tax rate to its weekly holiday pay
-            byJob.entries.sumOf { (jobId, _) ->
-                val job = jobsById[jobId] ?: return@sumOf 0L
-                val jobWh = calculateWeeklyHolidaySummaries(
-                    job,
-                    byJob[jobId].orEmpty().map { it.record }
-                ).sumOf { it.weeklyHolidayPay }
-                computeTaxAmount(
-                    taxableGross = jobWh,
-                    taxMode = job.taxMode,
-                    customTaxRatePercent = job.customTaxRatePercent,
-                    dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
-                )
-            }
-        } else 0L
 
         val baseSum = resolved.sumOf { it.breakdown.basePay }
         val allowanceSum = resolved.sumOf { it.breakdown.allowancePay }
@@ -688,6 +724,7 @@ object PayrollCalculator {
         val agencySum = resolved.sumOf { it.breakdown.agencyFee }
         val taxSum = resolved.sumOf { it.breakdown.taxAmount } + taxOnWeeklyHoliday
         val expenseSum = resolved.sumOf { it.breakdown.transportExpense + it.breakdown.mealExpense }
+        val extraDeductionSum = resolved.sumOf { it.breakdown.extraDeduction }
         val netSum = resolved.sumOf { it.breakdown.netPay } + weeklyHolidayTotal - taxOnWeeklyHoliday
         val workMinutesSum = resolved.sumOf { it.breakdown.paidWorkMinutes }
         val unpaidItems = resolved.filter { isUnpaidRecordDue(state, it.record, today) }
@@ -709,7 +746,8 @@ object PayrollCalculator {
             unpaidAmount = unpaidItems.sumOf { it.breakdown.netPay },
             unpaidCount = unpaidItems.size,
             items = resolved,
-            weeklyHolidayBreakdown = weeklySummaries
+            weeklyHolidayBreakdown = weeklySummaries,
+            totalExtraDeduction = extraDeductionSum
         )
     }
 
@@ -803,14 +841,15 @@ object PayrollCalculator {
                 startMinute = rec.startMinute,
                 endMinute = rec.endMinute,
                 estimatedNetPay = br.netPay,
-                paymentStatus = rec.paymentStatus
+                paymentStatus = rec.paymentStatus,
+                isVirtualSchedule = false
             )
         }
 
         val today = now.toLocalDate()
         state.jobs.filter { !it.isArchived && it.kind == JobKind.REGULAR }.forEach { job ->
             if (job.id in explicitJobIds) return@forEach
-            val startGate = if (job.scheduleStartDate.isNotBlank()) parseDate(job.scheduleStartDate, today) else today
+            val startGate = resolveScheduleStartGate(job, state.records, today)
             if (date.isBefore(startGate)) return@forEach
 
             job.schedules.filter { it.dayOfWeek == date.dayOfWeek.value }.forEach { slot ->
@@ -818,7 +857,7 @@ object PayrollCalculator {
                 val breakMins = if (slot.autoRecommendBreak) recommendedBreakMinutes(dur) else slot.breakMinutes
                 val wage = effectiveJobWage(job, date)
                 val virtualRec = WorkRecord(
-                    id = "cal_${job.id}_$dateStr",
+                    id = "cal_${job.id}_${dateStr}_${slot.startMinute}",
                     jobId = job.id,
                     title = job.name,
                     emoji = job.emoji,
@@ -856,7 +895,8 @@ object PayrollCalculator {
                     startMinute = slot.startMinute,
                     endMinute = slot.endMinute,
                     estimatedNetPay = br.netPay,
-                    paymentStatus = null
+                    paymentStatus = null,
+                    isVirtualSchedule = true
                 )
             }
         }
@@ -882,7 +922,7 @@ object PayrollCalculator {
         // 1. Auto-scheduled shifts from REGULAR jobs (check yesterday for overnight shifts + today)
         val candidateDates = listOf(today.minusDays(1), today)
         state.jobs.filter { !it.isArchived && it.kind == JobKind.REGULAR }.forEach { job ->
-            val startGate = if (job.scheduleStartDate.isNotBlank()) parseDate(job.scheduleStartDate, today) else today
+            val startGate = resolveScheduleStartGate(job, state.records, today)
             candidateDates.forEach { shiftDate ->
                 if (shiftDate.isBefore(startGate)) return@forEach
                 val dateIso = formatDate(shiftDate)
@@ -921,6 +961,7 @@ object PayrollCalculator {
                             isManualPaused = runtime?.isManualPaused == true,
                             manualPausedAtEpochMillis = runtime?.manualPausedAtEpochMillis,
                             accumulatedManualPauseMillis = runtime?.accumulatedManualPauseMillis ?: 0L,
+                            pauseIntervals = runtime?.pauseIntervals.orEmpty(),
                             unpaidBreakMinutes = if (slot.breakPayType == BreakPayType.UNPAID) breakMins else 0,
                             breakPayType = slot.breakPayType,
                             fixedBreakStartMinute = slot.fixedBreakStartMinute,
@@ -951,6 +992,7 @@ object PayrollCalculator {
                 isManualPaused = session.isPaused,
                 manualPausedAtEpochMillis = session.pausedAtEpochMillis,
                 accumulatedManualPauseMillis = session.accumulatedManualPauseMillis,
+                pauseIntervals = session.pauseIntervals,
                 unpaidBreakMinutes = if (session.breakPayType == BreakPayType.UNPAID) session.unpaidBreakMinutes else 0,
                 breakPayType = session.breakPayType,
                 fixedBreakStartMinute = session.fixedBreakStartMinute,
@@ -992,7 +1034,7 @@ object PayrollCalculator {
         val candidates = mutableListOf<RecoverableShiftCandidate>()
         val candidateDates = listOf(today.minusDays(1), today)
         state.jobs.filter { !it.isArchived && it.kind == JobKind.REGULAR }.forEach { job ->
-            val startGate = if (job.scheduleStartDate.isNotBlank()) parseDate(job.scheduleStartDate, today) else today
+            val startGate = resolveScheduleStartGate(job, state.records, today)
             candidateDates.forEach { shiftDate ->
                 if (shiftDate.isBefore(startGate)) return@forEach
                 val dateIso = formatDate(shiftDate)
@@ -1042,6 +1084,7 @@ object PayrollCalculator {
         isManualPaused: Boolean,
         manualPausedAtEpochMillis: Long?,
         accumulatedManualPauseMillis: Long,
+        pauseIntervals: List<PauseInterval> = emptyList(),
         unpaidBreakMinutes: Int,
         breakPayType: BreakPayType,
         fixedBreakStartMinute: Int?,
@@ -1054,12 +1097,21 @@ object PayrollCalculator {
             nowEpochMillis
         }
 
-        val rawElapsedSinceStart = (currentEffectiveNow - startEpochMillis).coerceAtLeast(0L)
         val hasFixedBreak = breakPayType == BreakPayType.UNPAID &&
             fixedBreakStartMinute != null && fixedBreakEndMinute != null &&
             fixedBreakStartMinute != fixedBreakEndMinute
 
-        // Proration factor for proportional unpaid break when no fixed break or manual pause is active
+        // Build exact working wall-clock intervals by subtracting completed manual pauses from [start, effectiveNow].
+        val workIntervals = buildWorkIntervals(startEpochMillis, currentEffectiveNow, pauseIntervals)
+        val totalIntervalMs = workIntervals.sumOf { (s, e) -> (e - s).coerceAtLeast(0L) }
+        val recordedPauseMs = (currentEffectiveNow - startEpochMillis).coerceAtLeast(0L) - totalIntervalMs
+        val legacyUnrecordedPauseMs = (accumulatedManualPauseMillis - recordedPauseMs).coerceAtLeast(0L)
+        val legacyPauseFactor = if (totalIntervalMs > 0L && legacyUnrecordedPauseMs > 0L) {
+            (totalIntervalMs - legacyUnrecordedPauseMs).coerceAtLeast(0L).toDouble() / totalIntervalMs.toDouble()
+        } else {
+            1.0
+        }
+
         val plannedTotalMs = if (plannedEndEpochMillis != null && plannedEndEpochMillis > startEpochMillis) {
             plannedEndEpochMillis - startEpochMillis
         } else null
@@ -1070,15 +1122,16 @@ object PayrollCalculator {
         } else {
             1.0
         }
+        val flatUnpaidBreakMs = if (!hasFixedBreak && breakPayType == BreakPayType.UNPAID && unpaidBreakMinutes > 0 && plannedTotalMs == null) {
+            unpaidBreakMinutes * 60_000L
+        } else {
+            0L
+        }
 
-        // Integrate minute by minute up to currentEffectiveNow minus manual pauses
-        val effectiveElapsedNonManualMs = (rawElapsedSinceStart - accumulatedManualPauseMillis).coerceAtLeast(0L)
         val nowLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(currentEffectiveNow), KOR_ZONE)
         val currentMinuteOfDay = nowLocal.hour * 60 + nowLocal.minute
         val inFixedBreakNow = hasFixedBreak && isInsideFixedBreak(currentMinuteOfDay, fixedBreakStartMinute, fixedBreakEndMinute)
 
-        // Step across 60s chunks (and final fractional seconds chunk) when break/allowances require integration;
-        // otherwise compute the exact total in O(1) with zero per-minute object allocations.
         var earnedWon = 0.0
         var activeWorkMsAccumulated = 0L
 
@@ -1087,7 +1140,8 @@ object PayrollCalculator {
             !allowance.overtimeAllowanceEnabled &&
             !allowance.holidayAllowanceEnabled
         ) {
-            activeWorkMsAccumulated = (effectiveElapsedNonManualMs * proportionalUnpaidFactor).roundToLong()
+            val rawActiveMs = (totalIntervalMs * legacyPauseFactor * proportionalUnpaidFactor).roundToLong()
+            activeWorkMsAccumulated = (rawActiveMs - flatUnpaidBreakMs).coerceAtLeast(0L)
             earnedWon = when (payType) {
                 PayType.HOURLY -> (unitAmount / 3_600_000.0) * activeWorkMsAccumulated
                 PayType.DAILY, PayType.PER_TASK -> {
@@ -1096,43 +1150,57 @@ object PayrollCalculator {
                 }
             }
         } else {
-            val zoneOffsetSec = KOR_ZONE.rules.getOffset(Instant.ofEpochMilli(startEpochMillis)).totalSeconds.toLong()
             val stepMs = 60_000L
-            var cursorMs = 0L
             var lastEpochDay = Long.MIN_VALUE
             var lastHoliday = false
-            while (cursorMs < effectiveElapsedNonManualMs) {
-                val chunkEnd = min(cursorMs + stepMs, effectiveElapsedNonManualMs)
-                val chunkDurationMs = chunkEnd - cursorMs
-                val localSec = Math.floorDiv(startEpochMillis + cursorMs, 1000L) + zoneOffsetSec
-                val epochDay = Math.floorDiv(localSec, 86_400L)
-                val wallMin = Math.floorMod(localSec, 86_400L).toInt() / 60
-                if (epochDay != lastEpochDay) {
-                    lastEpochDay = epochDay
-                    lastHoliday = isHolidayMinute(LocalDate.ofEpochDay(epochDay), allowance, forceHolidayPay = false)
-                }
-                val isChunkFixedBreak = hasFixedBreak && isInsideFixedBreak(wallMin, fixedBreakStartMinute, fixedBreakEndMinute)
-                if (!isChunkFixedBreak) {
-                    val weightedMs = (chunkDurationMs * proportionalUnpaidFactor).roundToLong()
-                    activeWorkMsAccumulated += weightedMs
-                    val night = isNightMinute(wallMin, allowance)
-                    val overtime = allowance.overtimeAllowanceEnabled && activeWorkMsAccumulated > 8L * 3_600_000L
-                    val holiday = lastHoliday
-                    var mult = 1.0
-                    if (night) mult += 0.5
-                    if (overtime) mult += 0.5
-                    if (holiday) mult += 0.5
-
-                    val chunkEarned = when (payType) {
-                        PayType.HOURLY -> (unitAmount / 3_600_000.0) * weightedMs * mult
-                        PayType.DAILY, PayType.PER_TASK -> {
-                            val denomMs = if (plannedTotalMs != null) (plannedTotalMs * proportionalUnpaidFactor).coerceAtLeast(1.0) else (8.0 * 3_600_000.0)
-                            (unitAmount / denomMs) * weightedMs
-                        }
+            val combinedFactor = legacyPauseFactor * proportionalUnpaidFactor
+            for ((segStart, segEnd) in workIntervals) {
+                var wallMs = segStart
+                while (wallMs < segEnd) {
+                    val zoneOffsetSec = KOR_ZONE.rules.getOffset(Instant.ofEpochMilli(wallMs)).totalSeconds.toLong()
+                    val localSec = Math.floorDiv(wallMs, 1000L) + zoneOffsetSec
+                    val secIntoMin = Math.floorMod(localSec, 60L)
+                    val msIntoMin = secIntoMin * 1000L + Math.floorMod(wallMs, 1000L)
+                    val chunkEnd = min(segEnd, wallMs + (stepMs - msIntoMin))
+                    val chunkDurationMs = chunkEnd - wallMs
+                    val epochDay = Math.floorDiv(localSec, 86_400L)
+                    val wallMin = Math.floorMod(localSec, 86_400L).toInt() / 60
+                    if (epochDay != lastEpochDay) {
+                        lastEpochDay = epochDay
+                        lastHoliday = isHolidayMinute(LocalDate.ofEpochDay(epochDay), allowance, forceHolidayPay = false)
                     }
-                    earnedWon += chunkEarned
+                    val isChunkFixedBreak = hasFixedBreak && isInsideFixedBreak(wallMin, fixedBreakStartMinute, fixedBreakEndMinute)
+                    if (!isChunkFixedBreak) {
+                        val weightedMs = (chunkDurationMs * combinedFactor).roundToLong()
+                        activeWorkMsAccumulated += weightedMs
+                        val night = isNightMinute(wallMin, allowance)
+                        val overtime = allowance.overtimeAllowanceEnabled && activeWorkMsAccumulated > 8L * 3_600_000L
+                        val holiday = lastHoliday
+                        var mult = 1.0
+                        if (night) mult += 0.5
+                        if (overtime) mult += 0.5
+                        if (holiday) mult += 0.5
+
+                        val chunkEarned = when (payType) {
+                            PayType.HOURLY -> (unitAmount / 3_600_000.0) * weightedMs * mult
+                            PayType.DAILY, PayType.PER_TASK -> {
+                                val denomMs = if (plannedTotalMs != null) (plannedTotalMs * proportionalUnpaidFactor).coerceAtLeast(1.0) else (8.0 * 3_600_000.0)
+                                (unitAmount / denomMs) * weightedMs
+                            }
+                        }
+                        earnedWon += chunkEarned
+                    }
+                    wallMs = chunkEnd
                 }
-                cursorMs = chunkEnd
+            }
+            if (flatUnpaidBreakMs > 0L) {
+                val netWorkMs = (activeWorkMsAccumulated - flatUnpaidBreakMs).coerceAtLeast(0L)
+                earnedWon = if (activeWorkMsAccumulated > 0L && netWorkMs > 0L) {
+                    earnedWon * (netWorkMs.toDouble() / activeWorkMsAccumulated.toDouble())
+                } else {
+                    0.0
+                }
+                activeWorkMsAccumulated = netWorkMs
             }
         }
 
@@ -1157,7 +1225,7 @@ object PayrollCalculator {
             else -> null
         }
 
-        val perSecRate = if (effectivelyPaused) {
+        val perSecRate = if (effectivelyPaused || (flatUnpaidBreakMs > 0L && activeWorkMsAccumulated == 0L)) {
             0.0
         } else {
             when (payType) {
@@ -1203,6 +1271,31 @@ object PayrollCalculator {
         )
     }
 
+    private fun buildWorkIntervals(
+        startMs: Long,
+        endMs: Long,
+        pauseIntervals: List<PauseInterval>
+    ): List<Pair<Long, Long>> {
+        if (endMs <= startMs) return emptyList()
+        if (pauseIntervals.isEmpty()) return listOf(startMs to endMs)
+        val clamped = pauseIntervals
+            .mapNotNull { p ->
+                val s = max(startMs, p.startEpochMillis)
+                val e = min(endMs, p.endEpochMillis)
+                if (e > s) s to e else null
+            }
+            .sortedBy { it.first }
+        if (clamped.isEmpty()) return listOf(startMs to endMs)
+        val work = mutableListOf<Pair<Long, Long>>()
+        var cursor = startMs
+        for ((pStart, pEnd) in clamped) {
+            if (pStart > cursor) work += cursor to pStart
+            if (pEnd > cursor) cursor = pEnd
+        }
+        if (cursor < endMs) work += cursor to endMs
+        return work
+    }
+
     /**
      * Format payslip summary text for clipboard export.
      */
@@ -1238,6 +1331,9 @@ object PayrollCalculator {
         }
         if (summary.totalExpenses > 0L) {
             appendLine("• 교통비/식비 지출: -${formatWon(summary.totalExpenses)}")
+        }
+        if (summary.totalExtraDeduction > 0L) {
+            appendLine("• 추가 공제/가불: -${formatWon(summary.totalExtraDeduction)}")
         }
         appendLine("==============================")
         appendLine("▶ 최종 실수령(순수익): ${formatWon(summary.totalNetPay)}")

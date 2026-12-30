@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -58,6 +59,15 @@ class WidgetConfigureActivity : ComponentActivity() {
 
         setResult(Activity.RESULT_CANCELED)
         val stateHolder = AlbaToraStateHolder.getInstance(applicationContext)
+        val initialWidgetConfig = stateHolder.state.value.settings.widgetConfig
+
+        fun cancelAndFinish() {
+            stateHolder.updateSettings { st ->
+                st.copy(widgetConfig = initialWidgetConfig)
+            }
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+        }
 
         fun commitAndFinish() {
             AlbaToraWidgetUpdater.updateAll(applicationContext)
@@ -105,6 +115,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                 amoledBlack = state.settings.amoledBlackEnabled
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    BackHandler { cancelAndFinish() }
                     WidgetStudioScreen(
                         state = state,
                         onUpdateWidgetConfig = { transform ->
@@ -112,7 +123,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                                 st.copy(widgetConfig = transform(st.widgetConfig))
                             }
                         },
-                        onBack = { commitAndFinish() },
+                        onBack = { cancelAndFinish() },
                         onNotify = { msg -> toastState.show(msg) },
                         confirmActionText = "적용",
                         onConfirmFinish = { commitAndFinish() }

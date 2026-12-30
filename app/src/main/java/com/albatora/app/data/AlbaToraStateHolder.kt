@@ -53,6 +53,23 @@ class AlbaToraStateHolder private constructor(context: Context) {
         }
     }
 
+    private fun persistWithPreSnapshot(
+        before: AlbaToraDataState,
+        next: AlbaToraDataState,
+        preSnapshotReason: String
+    ) {
+        val seq = persistSeq.incrementAndGet()
+        persistScope.launch {
+            repository.createLocalSnapshot(before, preSnapshotReason)
+            repository.save(next)
+            if (seq == persistSeq.get()) {
+                syncForegroundService(next)
+                ShiftReminderScheduler.sync(appContext, next)
+                AlbaToraWidgetUpdater.updateAll(appContext)
+            }
+        }
+    }
+
     private fun updateAndPersist(
         snapshotReason: String? = null,
         transform: (AlbaToraDataState) -> AlbaToraDataState
@@ -76,6 +93,26 @@ class AlbaToraStateHolder private constructor(context: Context) {
         }
     }
 
+    private fun updateWithPreSnapshot(
+        preSnapshotReason: String,
+        transform: (AlbaToraDataState) -> AlbaToraDataState
+    ) {
+        var beforeState: AlbaToraDataState? = null
+        var nextState: AlbaToraDataState? = null
+        _state.update { current ->
+            beforeState = current
+            transform(current).also { next ->
+                nextState = next
+            }
+        }
+        val before = beforeState ?: return
+        val next = nextState ?: return
+        if (before != next) {
+            lastAutoSnapshotMs = System.currentTimeMillis()
+            persistWithPreSnapshot(before, next, preSnapshotReason)
+        }
+    }
+
     private fun maybeSnapshotReason(defaultReason: String): String? {
         val now = System.currentTimeMillis()
         return if (now - lastAutoSnapshotMs >= 60_000L) defaultReason else null
@@ -84,14 +121,17 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun syncForegroundService(currentState: AlbaToraDataState = _state.value) {
         val live = PayrollCalculator.evaluateLiveDashboard(currentState, System.currentTimeMillis())
         AutoDndController.sync(appContext, currentState.settings, live)
-        if (!currentState.settings.ongoingNotificationEnabled && !currentState.settings.autoDndEnabled) {
+        if (!currentState.settings.ongoingNotificationEnabled) {
             LiveTrackerForegroundService.stop(appContext)
             return
         }
         if (live.activeShifts.isNotEmpty()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val granted = appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                if (!granted) return
+                if (!granted) {
+                    LiveTrackerForegroundService.stop(appContext)
+                    return
+                }
             }
             LiveTrackerForegroundService.startOrUpdate(appContext)
         } else {
@@ -113,7 +153,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
     }
 
     fun deleteJob(jobId: String, deleteRecords: Boolean = false) {
-        updateAndPersist { st ->
+        updateWithPreSnapshot("근무지 삭제 직전 자동 백업") { st ->
             st.copy(
                 jobs = st.jobs.filterNot { it.id == jobId },
                 records = if (deleteRecords) st.records.filterNot { it.jobId == jobId } else st.records,
@@ -201,7 +241,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     fun deleteRecordsBatch(recordIds: Set<String>) {
         if (recordIds.isEmpty()) return
-        updateAndPersist { st ->
+        updateWithPreSnapshot("일괄 삭제 직전 자동 백업") { st ->
             st.copy(records = st.records.filterNot { it.id in recordIds })
         }
     }
@@ -411,34 +451,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     fun stampTemplateOnDate(template: ShortTermTemplate, date: LocalDate): String {
         val newId = UUID.randomUUID().toString()
-        val rec = WorkRecord(
-            id = newId,
-            jobId = null,
-            title = template.name,
-            emoji = template.emoji,
-            kind = JobKind.SHORT_TERM,
-            colorHex = template.colorHex,
-            date = PayrollCalculator.formatDate(date),
-            startMinute = template.startMinute,
-            endMinute = template.endMinute,
-            status = ShiftStatus.NORMAL,
-            payType = template.payType,
-            unitAmount = template.unitAmount,
-            breakMinutes = template.breakMinutes,
-            breakPayType = template.breakPayType,
-            transportExpense = template.transportExpense,
-            mealExpense = template.mealExpense,
-            siteBonus = template.siteBonus,
-            agencyFeeValue = template.agencyFeeValue,
-            agencyFeeType = template.agencyFeeType,
-            taxMode = template.taxMode,
-            customTaxRatePercent = template.customTaxRatePercent,
-            dailyWorkerIncludeLocalTax = template.dailyWorkerIncludeLocalTax,
-            allowance = template.allowance,
-            paymentStatus = PaymentStatus.UNPAID,
-            memo = template.memo
-        )
-        upsertRecord(rec)
+        upsertRecord(stampTemplateRecord(template, date, newId))
         return newId
     }
 
@@ -498,11 +511,18 @@ class AlbaToraStateHolder private constructor(context: Context) {
                     else if (!s.isPaused) {
                         s.copy(isPaused = true, pausedAtEpochMillis = now)
                     } else {
-                        val pauseDuration = (now - (s.pausedAtEpochMillis ?: now)).coerceAtLeast(0L)
+                        val pauseStart = s.pausedAtEpochMillis ?: now
+                        val pauseDuration = (now - pauseStart).coerceAtLeast(0L)
+                        val nextIntervals = if (pauseDuration > 0L) {
+                            s.pauseIntervals + PauseInterval(pauseStart, now)
+                        } else {
+                            s.pauseIntervals
+                        }
                         s.copy(
                             isPaused = false,
                             pausedAtEpochMillis = null,
-                            accumulatedManualPauseMillis = s.accumulatedManualPauseMillis + pauseDuration
+                            accumulatedManualPauseMillis = s.accumulatedManualPauseMillis + pauseDuration,
+                            pauseIntervals = nextIntervals
                         )
                     }
                 }
@@ -521,11 +541,18 @@ class AlbaToraStateHolder private constructor(context: Context) {
                 } else if (!existing.isManualPaused) {
                     existing.copy(isManualPaused = true, manualPausedAtEpochMillis = now)
                 } else {
-                    val pauseDuration = (now - (existing.manualPausedAtEpochMillis ?: now)).coerceAtLeast(0L)
+                    val pauseStart = existing.manualPausedAtEpochMillis ?: now
+                    val pauseDuration = (now - pauseStart).coerceAtLeast(0L)
+                    val nextIntervals = if (pauseDuration > 0L) {
+                        existing.pauseIntervals + PauseInterval(pauseStart, now)
+                    } else {
+                        existing.pauseIntervals
+                    }
                     existing.copy(
                         isManualPaused = false,
                         manualPausedAtEpochMillis = null,
-                        accumulatedManualPauseMillis = existing.accumulatedManualPauseMillis + pauseDuration
+                        accumulatedManualPauseMillis = existing.accumulatedManualPauseMillis + pauseDuration,
+                        pauseIntervals = nextIntervals
                     )
                 }
                 val filtered = st.scheduledRuntimes.filterNot { it.key == runtimeKey }
@@ -557,47 +584,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
         updateAndPersist { st ->
             val stopwatch = st.activeStopwatches.find { it.id == runtimeKey }
             if (stopwatch != null) {
-                val effectiveEndMs = if (stopwatch.isPaused && stopwatch.pausedAtEpochMillis != null) {
-                    stopwatch.pausedAtEpochMillis
-                } else now
-                val extraPause = if (stopwatch.isPaused && stopwatch.pausedAtEpochMillis != null) {
-                    (now - stopwatch.pausedAtEpochMillis).coerceAtLeast(0L)
-                } else 0L
-                val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(stopwatch.startEpochMillis), zone)
-                val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(stopwatch.startEpochMillis + 60_000L, effectiveEndMs)), zone)
-                val startMin = startDt.hour * 60 + startDt.minute
-                var endMin = endDt.hour * 60 + endDt.minute
-                if (endMin == startMin) endMin = (startMin + 1) % 1440
-                val manualPauseMins = ((stopwatch.accumulatedManualPauseMillis + extraPause) / 60_000.0).roundToInt()
-                val totalBreakMins = (stopwatch.unpaidBreakMinutes + manualPauseMins).coerceAtLeast(0)
-                val rec = WorkRecord(
-                    id = UUID.randomUUID().toString(),
-                    jobId = stopwatch.jobId,
-                    title = stopwatch.title,
-                    emoji = stopwatch.emoji,
-                    kind = stopwatch.kind,
-                    colorHex = stopwatch.colorHex,
-                    date = PayrollCalculator.formatDate(startDt.toLocalDate()),
-                    startMinute = startMin,
-                    endMinute = endMin,
-                    status = ShiftStatus.NORMAL,
-                    payType = stopwatch.payType,
-                    unitAmount = stopwatch.unitAmount,
-                    breakMinutes = totalBreakMins,
-                    breakPayType = if (totalBreakMins > 0 && stopwatch.breakPayType == BreakPayType.PAID && manualPauseMins > 0) BreakPayType.UNPAID else stopwatch.breakPayType,
-                    fixedBreakStartMinute = stopwatch.fixedBreakStartMinute,
-                    fixedBreakEndMinute = stopwatch.fixedBreakEndMinute,
-                    transportExpense = stopwatch.transportExpense,
-                    mealExpense = stopwatch.mealExpense,
-                    siteBonus = stopwatch.siteBonus,
-                    agencyFeeValue = stopwatch.agencyFeeValue,
-                    agencyFeeType = stopwatch.agencyFeeType,
-                    taxMode = stopwatch.taxMode,
-                    customTaxRatePercent = stopwatch.customTaxRatePercent,
-                    dailyWorkerIncludeLocalTax = stopwatch.dailyWorkerIncludeLocalTax,
-                    allowance = stopwatch.allowance,
-                    paymentStatus = if (stopwatch.kind == JobKind.SHORT_TERM) PaymentStatus.UNPAID else PaymentStatus.PAID
-                )
+                val rec = buildStopwatchClockOutRecord(stopwatch, now, zone)
                 st.copy(
                     activeStopwatches = st.activeStopwatches.filterNot { it.id == runtimeKey },
                     records = st.records + rec
@@ -607,42 +594,14 @@ class AlbaToraStateHolder private constructor(context: Context) {
                 val jobId = runtimeKey.substringBeforeLast("_")
                 val startMs = runtimeKey.substringAfterLast("_").toLongOrNull() ?: now
                 val job = st.jobs.find { it.id == jobId }
-                val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(startMs), zone)
-                val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(startMs + 60_000L, now)), zone)
-                val startMin = startDt.hour * 60 + startDt.minute
-                var endMin = endDt.hour * 60 + endDt.minute
-                if (endMin == startMin) endMin = (startMin + 1) % 1440
-
                 val existingRt = st.scheduledRuntimes.find { it.key == runtimeKey }
                 val nextRt = (existingRt ?: ScheduledShiftRuntime(runtimeKey, jobId)).copy(
                     isManualPaused = false,
+                    manualPausedAtEpochMillis = null,
                     clockedOutAtEpochMillis = now
                 )
                 val nextRecords = if (job != null) {
-                    val manualPauseMins = ((existingRt?.accumulatedManualPauseMillis ?: 0L) / 60_000.0).roundToInt()
-                    val rec = WorkRecord(
-                        id = UUID.randomUUID().toString(),
-                        jobId = job.id,
-                        title = job.name,
-                        emoji = job.emoji,
-                        kind = JobKind.REGULAR,
-                        colorHex = job.colorHex,
-                        date = PayrollCalculator.formatDate(startDt.toLocalDate()),
-                        startMinute = startMin,
-                        endMinute = endMin,
-                        status = ShiftStatus.EARLY_LEAVE,
-                        payType = job.payType,
-                        unitAmount = PayrollCalculator.effectiveJobWage(job, startDt.toLocalDate()),
-                        breakMinutes = manualPauseMins,
-                        breakPayType = BreakPayType.UNPAID,
-                        taxMode = job.taxMode,
-                        customTaxRatePercent = job.customTaxRatePercent,
-                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
-                        allowance = job.allowance,
-                        isScheduledOverride = true,
-                        paymentStatus = PaymentStatus.PAID
-                    )
-                    st.records + rec
+                    st.records + buildScheduledClockOutRecord(job, startMs, existingRt, now, zone)
                 } else st.records
 
                 st.copy(
@@ -912,15 +871,16 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun importBackupJson(rawJson: String): Result<Unit> {
         val result = repository.importFromJson(rawJson)
         return result.map { imported ->
+            val beforeImport = _state.value
             _state.value = imported
-            persistAsync(imported, snapshotReason = "JSON 덮어쓰기 복원")
+            persistWithPreSnapshot(beforeImport, imported, "JSON 덮어쓰기 직전 자동 백업")
         }
     }
 
     fun mergeBackupJson(rawJson: String): Result<Unit> {
         val result = repository.importFromJson(rawJson)
         return result.map { imported ->
-            updateAndPersist(snapshotReason = "JSON 병합 복원") { current ->
+            updateWithPreSnapshot("JSON 병합 직전 자동 백업") { current ->
                 AlbaToraRepository.mergeStates(current, imported)
             }
         }
@@ -935,8 +895,9 @@ class AlbaToraStateHolder private constructor(context: Context) {
     fun restoreLocalSnapshot(snapshotId: Long): Result<Unit> = runCatching {
         val restored = repository.loadLocalSnapshot(snapshotId)
             ?: error("스냅샷을 찾을 수 없습니다.")
+        val beforeRestore = _state.value
         _state.value = restored
-        persistAsync(restored, snapshotReason = "스냅샷 복원")
+        persistWithPreSnapshot(beforeRestore, restored, "스냅샷 복원 직전 자동 백업")
     }
 
     fun runAutoBackupNow(): Result<String> {
@@ -971,6 +932,158 @@ class AlbaToraStateHolder private constructor(context: Context) {
         const val ACTION_TOGGLE_BREAK = "com.albatora.app.ACTION_TOGGLE_BREAK"
         const val ACTION_CLOCK_OUT = "com.albatora.app.ACTION_CLOCK_OUT"
         const val ACTION_QUICK_CLOCK_IN = "com.albatora.app.ACTION_QUICK_CLOCK_IN"
+        const val EARLY_LEAVE_GRACE_MINUTES = 15L
+
+        internal fun buildStopwatchClockOutRecord(
+            stopwatch: ActiveStopwatchSession,
+            nowEpochMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault(),
+            recordId: String = UUID.randomUUID().toString()
+        ): WorkRecord {
+            // Clamp end to pause timestamp when paused; do NOT also add (now - pausedAt) to breakMinutes.
+            val effectiveEndMs = if (stopwatch.isPaused && stopwatch.pausedAtEpochMillis != null) {
+                stopwatch.pausedAtEpochMillis
+            } else {
+                nowEpochMillis
+            }
+            val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(stopwatch.startEpochMillis), zone)
+            val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(stopwatch.startEpochMillis + 60_000L, effectiveEndMs)), zone)
+            val startMin = startDt.hour * 60 + startDt.minute
+            var endMin = endDt.hour * 60 + endDt.minute
+            if (endMin == startMin) endMin = (startMin + 1) % 1440
+            val manualPauseMins = (stopwatch.accumulatedManualPauseMillis / 60_000.0).roundToInt()
+            val totalBreakMins = (stopwatch.unpaidBreakMinutes + manualPauseMins).coerceAtLeast(0)
+            return WorkRecord(
+                id = recordId,
+                jobId = stopwatch.jobId,
+                title = stopwatch.title,
+                emoji = stopwatch.emoji,
+                kind = stopwatch.kind,
+                colorHex = stopwatch.colorHex,
+                date = PayrollCalculator.formatDate(startDt.toLocalDate()),
+                startMinute = startMin,
+                endMinute = endMin,
+                status = ShiftStatus.NORMAL,
+                payType = stopwatch.payType,
+                unitAmount = stopwatch.unitAmount,
+                breakMinutes = totalBreakMins,
+                breakPayType = if (totalBreakMins > 0 && stopwatch.breakPayType == BreakPayType.PAID && manualPauseMins > 0) BreakPayType.UNPAID else stopwatch.breakPayType,
+                fixedBreakStartMinute = stopwatch.fixedBreakStartMinute,
+                fixedBreakEndMinute = stopwatch.fixedBreakEndMinute,
+                transportExpense = stopwatch.transportExpense,
+                mealExpense = stopwatch.mealExpense,
+                siteBonus = stopwatch.siteBonus,
+                extraDeduction = stopwatch.extraDeduction,
+                agencyFeeValue = stopwatch.agencyFeeValue,
+                agencyFeeType = stopwatch.agencyFeeType,
+                taxMode = stopwatch.taxMode,
+                customTaxRatePercent = stopwatch.customTaxRatePercent,
+                dailyWorkerIncludeLocalTax = stopwatch.dailyWorkerIncludeLocalTax,
+                allowance = stopwatch.allowance,
+                paymentStatus = if (stopwatch.kind == JobKind.SHORT_TERM) PaymentStatus.UNPAID else PaymentStatus.PAID
+            )
+        }
+
+        internal fun buildScheduledClockOutRecord(
+            job: Job,
+            startEpochMillis: Long,
+            existingRt: ScheduledShiftRuntime?,
+            nowEpochMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault(),
+            recordId: String = UUID.randomUUID().toString()
+        ): WorkRecord {
+            // Respect manual pause clamp so post-pause time isn't counted as worked or double-deducted.
+            val effectiveEndMs = if (existingRt?.isManualPaused == true && existingRt.manualPausedAtEpochMillis != null) {
+                existingRt.manualPausedAtEpochMillis
+            } else {
+                nowEpochMillis
+            }
+            val startDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(startEpochMillis), zone)
+            val endDt = LocalDateTime.ofInstant(Instant.ofEpochMilli(max(startEpochMillis + 60_000L, effectiveEndMs)), zone)
+            val startMin = startDt.hour * 60 + startDt.minute
+            var endMin = endDt.hour * 60 + endDt.minute
+            if (endMin == startMin) endMin = (startMin + 1) % 1440
+
+            val slot = job.schedules.find {
+                it.dayOfWeek == startDt.dayOfWeek.value && it.startMinute == startMin
+            }
+            val plannedDurMins = slot?.let { PayrollCalculator.rawDurationMinutes(it.startMinute, it.endMinute) }
+            val actualDurMins = PayrollCalculator.rawDurationMinutes(startMin, endMin)
+            val slotBreakMins = if (slot != null) {
+                if (slot.autoRecommendBreak) {
+                    PayrollCalculator.recommendedBreakMinutes(actualDurMins)
+                } else {
+                    slot.breakMinutes.coerceAtMost(actualDurMins)
+                }
+            } else 0
+            val manualPauseMins = ((existingRt?.accumulatedManualPauseMillis ?: 0L) / 60_000.0).roundToInt()
+            val totalBreakMins = (slotBreakMins + manualPauseMins).coerceAtLeast(0)
+            val resolvedBreakPayType = if (slot != null) {
+                if (manualPauseMins > 0 && slot.breakPayType == BreakPayType.PAID) BreakPayType.UNPAID else slot.breakPayType
+            } else {
+                BreakPayType.UNPAID
+            }
+            val plannedEndMs = plannedDurMins?.let { startEpochMillis + it * 60_000L }
+            val isEarlyLeave = plannedEndMs != null && (plannedEndMs - effectiveEndMs) >= EARLY_LEAVE_GRACE_MINUTES * 60_000L
+
+            return WorkRecord(
+                id = recordId,
+                jobId = job.id,
+                title = job.name,
+                emoji = job.emoji,
+                kind = JobKind.REGULAR,
+                colorHex = job.colorHex,
+                date = PayrollCalculator.formatDate(startDt.toLocalDate()),
+                startMinute = startMin,
+                endMinute = endMin,
+                status = if (isEarlyLeave) ShiftStatus.EARLY_LEAVE else ShiftStatus.NORMAL,
+                payType = job.payType,
+                unitAmount = PayrollCalculator.effectiveJobWage(job, startDt.toLocalDate()),
+                breakMinutes = totalBreakMins,
+                breakPayType = resolvedBreakPayType,
+                fixedBreakStartMinute = slot?.fixedBreakStartMinute,
+                fixedBreakEndMinute = slot?.fixedBreakEndMinute,
+                taxMode = job.taxMode,
+                customTaxRatePercent = job.customTaxRatePercent,
+                dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                allowance = job.allowance,
+                isScheduledOverride = true,
+                paymentStatus = PaymentStatus.PAID
+            )
+        }
+
+        internal fun stampTemplateRecord(
+            template: ShortTermTemplate,
+            date: LocalDate,
+            recordId: String = UUID.randomUUID().toString()
+        ): WorkRecord = WorkRecord(
+            id = recordId,
+            jobId = null,
+            title = template.name,
+            emoji = template.emoji,
+            kind = JobKind.SHORT_TERM,
+            colorHex = template.colorHex,
+            date = PayrollCalculator.formatDate(date),
+            startMinute = template.startMinute,
+            endMinute = template.endMinute,
+            status = ShiftStatus.NORMAL,
+            payType = template.payType,
+            unitAmount = template.unitAmount,
+            breakMinutes = template.breakMinutes,
+            breakPayType = template.breakPayType,
+            transportExpense = template.transportExpense,
+            mealExpense = template.mealExpense,
+            siteBonus = template.siteBonus,
+            extraDeduction = template.extraDeduction,
+            agencyFeeValue = template.agencyFeeValue,
+            agencyFeeType = template.agencyFeeType,
+            taxMode = template.taxMode,
+            customTaxRatePercent = template.customTaxRatePercent,
+            dailyWorkerIncludeLocalTax = template.dailyWorkerIncludeLocalTax,
+            allowance = template.allowance,
+            paymentStatus = PaymentStatus.UNPAID,
+            memo = template.memo
+        )
 
         @Volatile
         private var INSTANCE: AlbaToraStateHolder? = null

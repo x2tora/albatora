@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.CalendarDayScheduleItem
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.AlbaToraDataState
@@ -107,9 +111,34 @@ fun CalendarScreen(
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val haptics = LocalColorOSHaptics.current
-    val today = remember { LocalDate.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var nowDt by remember { mutableStateOf(LocalDateTime.now()) }
     var visibleMonth by remember { mutableStateOf(YearMonth.from(today)) }
     var selectedDate by remember { mutableStateOf(today) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val freshNow = LocalDateTime.now()
+                val freshToday = freshNow.toLocalDate()
+                if (freshToday != today) {
+                    val prevToday = today
+                    today = freshToday
+                    if (selectedDate == prevToday) {
+                        selectedDate = freshToday
+                        onSelectedDateChanged(freshToday)
+                    }
+                    if (visibleMonth == YearMonth.from(prevToday)) {
+                        visibleMonth = YearMonth.from(freshToday)
+                    }
+                }
+                nowDt = freshNow
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showMonthJumpDialog by remember { mutableStateOf(false) }
     var showSubstituteDialog by remember { mutableStateOf(false) }
     var confirmEarlyLeaveRec by remember { mutableStateOf<WorkRecord?>(null) }
@@ -122,15 +151,14 @@ fun CalendarScreen(
     if (confirmEarlyLeaveRec != null) lastEarlyLeaveRec = confirmEarlyLeaveRec
     if (confirmAbsentRec != null) lastAbsentRec = confirmAbsentRec
 
-    val nowDt = remember { LocalDateTime.now() }
     val gridDates = remember(visibleMonth) { buildMonthGridDates(visibleMonth) }
-    val monthDayItems = remember(state, visibleMonth) {
+    val monthDayItems = remember(state, visibleMonth, nowDt) {
         (1..visibleMonth.lengthOfMonth()).associate { day ->
             val d = visibleMonth.atDay(day)
             d to PayrollCalculator.resolveCalendarDayItems(state, d, nowDt)
         }
     }
-    val selectedDayItems = monthDayItems[selectedDate] ?: remember(state, selectedDate) {
+    val selectedDayItems = monthDayItems[selectedDate] ?: remember(state, selectedDate, nowDt) {
         PayrollCalculator.resolveCalendarDayItems(state, selectedDate, nowDt)
     }
     val selectedDayNet = selectedDayItems.filter { it.status != ShiftStatus.ABSENT }.sumOf { it.estimatedNetPay }
@@ -463,8 +491,12 @@ fun CalendarScreen(
                     } else {
                         dayItems.forEachIndexed { idx, item ->
                             val targetRec = toWorkRecord(item, date)
-                            val isVirtual = item.record == null
-                            val isOverdue = item.record?.let { PayrollCalculator.isUnpaidRecordDue(state, it, today) } ?: false
+                            val isVirtual = item.isVirtualSchedule
+                            val isOverdue = if (isVirtual) {
+                                false
+                            } else {
+                                item.record?.let { PayrollCalculator.isUnpaidRecordDue(state, it, today) } ?: false
+                            }
                             CalendarDayShiftCard(
                                 item = item,
                                 isVirtual = isVirtual,
@@ -472,13 +504,7 @@ fun CalendarScreen(
                                 modifier = Modifier
                                     .padding(horizontal = AlbaIris.spacing.md)
                                     .albaStaggeredEnter(idx),
-                                onClick = {
-                                    if (item.record != null) {
-                                        onOpenDetail(item.record.id, item.record.date)
-                                    } else {
-                                        onConfirmVirtual(targetRec)
-                                    }
-                                },
+                                onClick = { onOpenDetail(targetRec.id, targetRec.date) },
                                 onConfirmVirtual = { onConfirmVirtual(targetRec) },
                                 onExtend = {
                                     onExtendOneHour(targetRec)
@@ -487,9 +513,11 @@ fun CalendarScreen(
                                 onEarlyLeave = { confirmEarlyLeaveRec = targetRec },
                                 onAbsent = { confirmAbsentRec = targetRec },
                                 onTogglePayment = {
-                                    item.record?.let {
-                                        onTogglePaymentStatus(it.id)
-                                        onNotify("입금 상태를 변경했습니다")
+                                    if (!isVirtual) {
+                                        item.record?.let {
+                                            onTogglePaymentStatus(it.id)
+                                            onNotify("입금 상태를 변경했습니다")
+                                        }
                                     }
                                 }
                             )

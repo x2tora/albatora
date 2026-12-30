@@ -273,6 +273,9 @@ fun AnalyticsScreen(
                         BreakdownLine("보너스/지원금", "+${PayrollCalculator.formatWon(br.siteBonus)}", semantic.success)
                         BreakdownLine("세금·수수료", "-${PayrollCalculator.formatWon(br.taxAndFeeDeductions)}", semantic.danger)
                         BreakdownLine("교통·식비 경비", "-${PayrollCalculator.formatWon(br.expenses)}", colors.contentSecondary)
+                        if (br.extraDeductions > 0L) {
+                            BreakdownLine("추가 공제·가불", "-${PayrollCalculator.formatWon(br.extraDeductions)}", semantic.danger)
+                        }
                         AlbaMetricTile(
                             modifier = Modifier
                                 .fillMaxWidth()

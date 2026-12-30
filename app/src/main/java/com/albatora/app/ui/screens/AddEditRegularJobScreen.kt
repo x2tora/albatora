@@ -40,6 +40,7 @@ import com.albatora.app.model.SettlementPeriodMode
 import com.albatora.app.model.TaxMode
 import com.albatora.app.model.WeeklyHolidayRule
 import com.albatora.app.ui.theme.AlbaColorPickerDialog
+import com.albatora.app.ui.theme.AlbaDatePickerDialog
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaTimePickerDialog
 import com.albatora.app.ui.theme.iris.AlbaIris
@@ -64,6 +65,7 @@ import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.IrisSegmentedTabs
 import dev.irisui.navigation.titleScrollOffset
 import dev.irisui.popups.IrisDialog
+import java.time.LocalDate
 import java.util.UUID
 
 @Composable
@@ -97,11 +99,18 @@ fun AddEditRegularJobScreen(
     var selectedDays by remember {
         mutableStateOf(existingJob?.schedules?.map { it.dayOfWeek }?.toSet() ?: setOf(1, 3, 5))
     }
+    var scheduleStartDate by remember {
+        mutableStateOf(
+            if (existingJob != null) existingJob.scheduleStartDate
+            else PayrollCalculator.formatDate(LocalDate.now())
+        )
+    }
     var defaultStart by remember { mutableIntStateOf(existingJob?.schedules?.firstOrNull()?.startMinute ?: 9 * 60) }
     var defaultEnd by remember { mutableIntStateOf(existingJob?.schedules?.firstOrNull()?.endMinute ?: 15 * 60) }
     var memo by remember { mutableStateOf(existingJob?.memo ?: "") }
 
     var pickTimeMode by remember { mutableStateOf<String?>(null) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -146,6 +155,7 @@ fun AddEditRegularJobScreen(
                         colorHex = colorHex,
                         payType = payType,
                         baseAmount = wage,
+                        scheduleStartDate = scheduleStartDate,
                         schedules = slots,
                         taxMode = taxMode,
                         allowance = AllowanceSettings(nightEnabled, overtimeEnabled, holidayEnabled),
@@ -300,6 +310,11 @@ fun AddEditRegularJobScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        IrisSecondaryButton(
+                            text = "시작일 ${scheduleStartDate.ifBlank { "자동(최초 기록일 기준)" }}",
+                            onClick = { showStartDatePicker = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -388,6 +403,17 @@ fun AddEditRegularJobScreen(
         onConfirm = {
             if (pickTimeMode == "start") defaultStart = it else defaultEnd = it
             pickTimeMode = null
+        }
+    )
+
+    AlbaDatePickerDialog(
+        visible = showStartDatePicker,
+        title = "고정 근무 시작일",
+        initialDate = if (scheduleStartDate.isNotBlank()) PayrollCalculator.parseDate(scheduleStartDate) else LocalDate.now(),
+        onDismiss = { showStartDatePicker = false },
+        onConfirm = { picked ->
+            scheduleStartDate = PayrollCalculator.formatDate(picked)
+            showStartDatePicker = false
         }
     )
 

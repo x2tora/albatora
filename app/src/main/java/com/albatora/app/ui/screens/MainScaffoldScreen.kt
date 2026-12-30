@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
@@ -128,7 +132,21 @@ fun MainScaffoldScreen(
         else -> calculatorListState
     }
 
-    val currentMonth = remember { YearMonth.now() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val freshToday = LocalDate.now()
+                if (freshToday != today) {
+                    today = freshToday
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val currentMonth = remember(today) { YearMonth.from(today) }
     val monthNet = remember(state, currentMonth) {
         PayrollCalculator.calculateSettlementSummary(
             state = state,
@@ -136,8 +154,8 @@ fun MainScaffoldScreen(
             toDate = currentMonth.atEndOfMonth()
         ).totalNetPay
     }
-    val unpaidCount = remember(state) {
-        PayrollCalculator.calculateGlobalUnpaidSummary(state).second.size
+    val unpaidCount = remember(state, today) {
+        PayrollCalculator.calculateGlobalUnpaidSummary(state, today).second.size
     }
 
     val navItems = remember {
@@ -182,21 +200,32 @@ fun MainScaffoldScreen(
     }
 
     fun resolveRecordItem(recordId: String, dateIso: String): ResolvedRecordItem? {
-        val month = YearMonth.from(PayrollCalculator.parseDate(dateIso))
-        val summary = PayrollCalculator.calculateSettlementSummary(
-            state = state,
-            fromDate = month.atDay(1),
-            toDate = month.atEndOfMonth()
-        )
-        return summary.items.find { it.record.id == recordId }
-            ?: state.records.find { it.id == recordId }?.let { rec ->
-                ResolvedRecordItem(
+        state.records.find { it.id == recordId }?.let { rec ->
+            return ResolvedRecordItem(
+                record = rec,
+                job = state.jobs.find { it.id == rec.jobId },
+                isVirtualSchedule = false,
+                breakdown = PayrollCalculator.calculateShiftFinancials(rec)
+            )
+        }
+        val date = PayrollCalculator.parseDate(dateIso, today)
+        PayrollCalculator.resolveCalendarDayItems(state, date)
+            .find { it.record?.id == recordId }
+            ?.let { calItem ->
+                val rec = calItem.record ?: return@let
+                return ResolvedRecordItem(
                     record = rec,
-                    job = state.jobs.find { it.id == rec.jobId },
-                    isVirtualSchedule = false,
+                    job = calItem.jobId?.let { id -> state.jobs.find { it.id == id } },
+                    isVirtualSchedule = calItem.isVirtualSchedule,
                     breakdown = PayrollCalculator.calculateShiftFinancials(rec)
                 )
             }
+        val month = YearMonth.from(date)
+        return PayrollCalculator.resolveEarnedRecords(
+            state = state,
+            fromDate = month.atDay(1),
+            toDate = month.atEndOfMonth()
+        ).find { it.record.id == recordId }
     }
 
     fun confirmVirtual(rec: WorkRecord) {
@@ -209,7 +238,6 @@ fun MainScaffoldScreen(
     }
 
     val tabTitles = listOf("알바토라", "달력", "기록 · 정산", "급여 계산기")
-    val today = remember { LocalDate.now() }
     val tabSubtitle = when (selectedTab) {
         0 -> if (activeShiftCount > 0) {
             "실시간 근무 중 · ${activeShiftCount}건"

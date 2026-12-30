@@ -108,9 +108,10 @@ private fun CalculatorBody(
     } else 0L
     val estimatedMonthlyPay = ((weeklyBasePay + weeklyHolidayPay) * 4.345).roundToLong()
     val severanceResult = remember(monthlyGross, monthsWorked, weeklyHours) {
+        val workedDays = kotlin.math.round(monthsWorked * 365.0 / 12.0).toLong()
         PayrollCalculator.calculateSeverancePay(
             monthlyAvgWage = monthlyGross,
-            workedDays = monthsWorked * 30L,
+            workedDays = workedDays,
             weeklyAvgHours = weeklyHours
         )
     }
@@ -256,7 +257,7 @@ private fun CalculatorBody(
                             }
                             AlbaHeroCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                accentColor = if (monthsWorked >= 12) semantic.success else null,
+                                accentColor = if (severanceResult.first) semantic.success else null,
                                 contentPadding = PaddingValues(AlbaIris.spacing.lg)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
@@ -268,15 +269,11 @@ private fun CalculatorBody(
                                     OdometerText(
                                         text = PayrollCalculator.formatWon(severancePay),
                                         style = IrisTheme.typography.largeTitle,
-                                        color = if (monthsWorked >= 12) semantic.success else colors.contentTertiary
+                                        color = if (severanceResult.first) semantic.success else colors.contentTertiary
                                     )
                                     AlbaMetricTile(modifier = Modifier.fillMaxWidth()) {
                                         IrisText(
-                                            text = if (monthsWorked >= 12) {
-                                                "계속근로 1년 이상 기준 추정액입니다 (주 15시간 이상 조건)."
-                                            } else {
-                                                "퇴직금은 계속근로 12개월 이상부터 발생합니다."
-                                            },
+                                            text = severanceResult.second,
                                             style = IrisTheme.typography.bodySmall,
                                             color = colors.contentSecondary
                                         )
@@ -325,6 +322,14 @@ private fun CalculatorBody(
                                         Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
                                             CalcRow("세전 금액", PayrollCalculator.formatWon(monthlyGross))
                                             CalcRow("공제 세액 (${selectedTaxMode.shortLabel})", "-${PayrollCalculator.formatWon(taxAmount)}")
+                                            if (selectedTaxMode == TaxMode.DAILY_WORKER) {
+                                                IrisText(
+                                                    text = "※ 일용직 원천징수는 '1일 일당' 기준 15만원 비과세 후 2.97%가 적용됩니다. 월 총액 입력 시 실제 세액과 다를 수 있습니다.",
+                                                    style = IrisTheme.typography.caption,
+                                                    color = semantic.warning,
+                                                    modifier = Modifier.padding(top = AlbaIris.spacing.xxs)
+                                                )
+                                            }
                                         }
                                     }
                                 }

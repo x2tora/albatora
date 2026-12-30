@@ -1,8 +1,15 @@
 package com.albatora.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,7 +106,49 @@ fun MoreSettingsScreen(
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
+
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
+    var pendingNotificationEnable by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingNotificationEnable
+        pendingNotificationEnable = null
+        permissionRefreshTick++
+        if (granted) {
+            action?.invoke()
+        } else {
+            onNotify("알림 권한이 허용되어야 알림을 받을 수 있습니다")
+        }
+    }
+
+    fun enableWithNotificationPermission(onGranted: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingNotificationEnable = onGranted
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        onGranted()
+    }
 
     var showMinWageDialog by remember { mutableStateOf(false) }
     var minWageInput by remember { mutableStateOf(state.settings.defaultMinWage.toString()) }
@@ -154,8 +204,12 @@ fun MoreSettingsScreen(
         }
     }
 
-    val hasDndAccess = AutoDndController.hasPolicyAccess(context)
-    val hasBatteryExemption = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+    val hasDndAccess = remember(context, permissionRefreshTick) {
+        AutoDndController.hasPolicyAccess(context)
+    }
+    val hasBatteryExemption = remember(context, permissionRefreshTick) {
+        BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+    }
 
     IrisLargeTitleScaffold(
         title = "설정",
@@ -248,14 +302,19 @@ fun MoreSettingsScreen(
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.ongoingNotificationEnabled,
-                                        onCheckedChange = onUpdateOngoingNotification
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) enableWithNotificationPermission { onUpdateOngoingNotification(true) }
+                                            else onUpdateOngoingNotification(false)
+                                        }
                                     )
                                 }
                             )
                         }
                         if (Build.VERSION.SDK_INT >= 36) {
                             item {
-                                val canPromoted = LiveUpdateNotificationHelper.canPostPromoted(context)
+                                val canPromoted = remember(context, permissionRefreshTick) {
+                                    LiveUpdateNotificationHelper.canPostPromoted(context)
+                                }
                                 IrisListItem(
                                     headline = "Live Updates 상태바 칩",
                                     supporting = if (canPromoted) "상태바 칩 · Now Bar 승격 허용됨" else "시스템 설정에서 승격 허용 필요",
@@ -292,7 +351,10 @@ fun MoreSettingsScreen(
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.preShiftReminderEnabled,
-                                        onCheckedChange = onUpdatePreShiftReminder
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) enableWithNotificationPermission { onUpdatePreShiftReminder(true) }
+                                            else onUpdatePreShiftReminder(false)
+                                        }
                                     )
                                 }
                             )
@@ -305,7 +367,10 @@ fun MoreSettingsScreen(
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.postShiftReminderEnabled,
-                                        onCheckedChange = onUpdatePostShiftReminder
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) enableWithNotificationPermission { onUpdatePostShiftReminder(true) }
+                                            else onUpdatePostShiftReminder(false)
+                                        }
                                     )
                                 }
                             )
@@ -318,7 +383,10 @@ fun MoreSettingsScreen(
                                 trailing = {
                                     IrisSwitch(
                                         checked = state.settings.paydayReminderEnabled,
-                                        onCheckedChange = onUpdatePaydayReminder
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) enableWithNotificationPermission { onUpdatePaydayReminder(true) }
+                                            else onUpdatePaydayReminder(false)
+                                        }
                                     )
                                 }
                             )
