@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -67,10 +68,11 @@ import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.core.OverlayPortal
 import dev.irisui.effects.GlassDefaults
+import dev.irisui.effects.IrisCardElevation
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.glass
+import dev.irisui.effects.irisCardShadow
 import dev.irisui.effects.irisClickable
-import dev.irisui.effects.softShadow
 import dev.irisui.inputs.IrisNumberPicker
 import dev.irisui.popups.IrisDialog
 import kotlinx.coroutines.delay
@@ -273,7 +275,7 @@ fun AlbaGlassToastHost(
                 Row(
                     modifier = Modifier
                         .widthIn(max = 400.dp)
-                        .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = irisColors.ambientShadow)
+                        .irisCardShadow(shape = shape, elevation = IrisCardElevation.Overlay)
                         .glass(shape, GlassDefaults.popup())
                         .clip(shape)
                         .irisClickable(onClick = { state.dismiss() }, haptic = IrisHaptic.Tick, role = null)
@@ -543,7 +545,8 @@ fun AlbaColorPickerDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             if (selected) {
-                                IrisIcon(IrisIcons.Check, null, tint = colors.onAccent, size = 18.dp)
+                                val checkTint = if (Color(hex).luminance() > 0.36f) Color(0xFF141222) else Color.White
+                                IrisIcon(IrisIcons.Check, null, tint = checkTint, size = 18.dp)
                             }
                         }
                         IrisText(

@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,12 +41,13 @@ import androidx.compose.ui.unit.dp
 import dev.irisui.content.GroupedListScope
 import dev.irisui.content.IrisGroupedList
 import dev.irisui.core.IrisTheme
+import dev.irisui.effects.IrisCardElevation
 import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.LocalColorOSHaptics
 import dev.irisui.effects.TouchDragAxes
 import dev.irisui.effects.TouchMotionDefaults
+import dev.irisui.effects.irisCardShadow
 import dev.irisui.effects.irisClickable
-import dev.irisui.effects.softShadow
 import dev.irisui.effects.touchMotion
 import kotlinx.coroutines.delay
 
@@ -60,18 +62,18 @@ fun AlbaHeroCard(
     accentColor: Color? = null,
     shape: Shape = AlbaIris.shapes.xl,
     contentPadding: PaddingValues = PaddingValues(AlbaIris.spacing.lg),
+    showShadow: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val surface = AlbaIris.colors
     val overlay = IrisTheme.colors.pressOverlay
-    val shadowColor = surface.ambientShadow
     val heroTop = surface.heroGradientTop
     val heroBottom = surface.heroGradientBottom
     val isDark = surface.isDark
 
     val surfaceDrawMod = Modifier
-        .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = shadowColor, cutOut = false)
+        .irisCardShadow(shape = shape, elevation = IrisCardElevation.Hero, enabled = showShadow, cutOut = true)
         .clip(shape)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
@@ -133,19 +135,26 @@ fun AlbaSurfaceCard(
     borderWidth: Dp = 0.dp,
     shape: Shape = AlbaIris.shapes.lg,
     contentPadding: PaddingValues = PaddingValues(AlbaIris.spacing.md),
+    showShadow: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val overlay = IrisTheme.colors.pressOverlay
     val haptics = LocalColorOSHaptics.current
     val interactive = onClick != null || onLongClick != null
+    val resolvedBg = if (containerColor.alpha < 0.99f) {
+        containerColor.compositeOver(AlbaIris.colors.surfaceBase)
+    } else {
+        containerColor
+    }
 
     val surfaceDrawMod = Modifier
+        .irisCardShadow(shape = shape, elevation = IrisCardElevation.Card, enabled = showShadow, cutOut = true)
         .clip(shape)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val borderStroke = if (borderWidth > 0.dp) Stroke(width = borderWidth.toPx() * 2f) else null
             onDrawWithContent {
-                drawOutline(outline, color = containerColor)
+                drawOutline(outline, color = resolvedBg)
                 drawContent()
                 if (borderStroke != null) {
                     drawOutline(outline, color = borderColor, style = borderStroke)
@@ -211,6 +220,8 @@ fun AlbaGroupedSurface(
         modifier = modifier,
         dividerStart = dividerStart,
         color = color,
+        shape = shape,
+        elevated = true,
         content = content
     )
 }

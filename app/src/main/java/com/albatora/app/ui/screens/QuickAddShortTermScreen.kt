@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -301,10 +302,11 @@ fun QuickAddShortTermScreen(
                                         .background(if (sel) Color(colorHex) else colors.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    val selectedTint = if (Color(colorHex).luminance() > 0.36f) Color(0xFF141222) else Color.White
                                     IrisIcon(
                                         spec.icon,
                                         spec.label,
-                                        tint = if (sel) Color.White else colors.contentSecondary,
+                                        tint = if (sel) selectedTint else colors.contentSecondary,
                                         size = 20.dp
                                     )
                                 }

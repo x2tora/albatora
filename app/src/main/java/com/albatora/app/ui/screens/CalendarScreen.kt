@@ -506,7 +506,7 @@ private fun CalendarDayShiftCard(
             ) {
                 AlbaIconTile(
                     iconKey = item.emoji,
-                    accentColor = if (isAbsent) colors.contentTertiary else accent,
+                    accentColor = if (isAbsent) AlbaIris.colors.categorySlate else accent,
                     size = 40.dp
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

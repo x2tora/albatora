@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -55,7 +56,9 @@ import dev.irisui.core.IrisIcon
 import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
+import dev.irisui.effects.IrisCardElevation
 import dev.irisui.effects.IrisHaptic
+import dev.irisui.effects.irisCardShadow
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
 import dev.irisui.navigation.IrisBackButton
@@ -246,7 +249,8 @@ fun WidgetStudioScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (selected) {
-                                            IrisIcon(IrisIcons.Check, null, tint = colors.onAccent, size = 16.dp)
+                                            val checkTint = if (Color(hex).luminance() > 0.36f) Color(0xFF141222) else Color.White
+                                            IrisIcon(IrisIcons.Check, null, tint = checkTint, size = 16.dp)
                                         }
                                     }
                                 }
@@ -404,10 +408,12 @@ private fun WidgetLivePreviewCard(
         " · ${selectedTangible.name} ${String.format(Locale.US, "%.1f", qty)}개"
     } else ""
 
+    val darkCard = Color(palette.cardBgColor).luminance() < 0.5f
     Box(
         modifier = modifier
+            .irisCardShadow(AlbaIris.shapes.xl, IrisCardElevation.Card)
             .clip(AlbaIris.shapes.xl)
-            .background(AlbaIris.colors.surfaceVariant)
+            .background(if (darkCard) Color(0xFF181626) else Color(0xFFE5E2F2))
             .padding(AlbaIris.spacing.md)
     ) {
         Column(

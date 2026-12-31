@@ -592,7 +592,7 @@ fun HomeScreen(
                                     IrisListItem(
                                         headline = job.name,
                                         supporting = "${job.payType.label} ${PayrollCalculator.formatWon(todayWage)} · ${job.taxMode.shortLabel}",
-                                        leading = { AlbaIconTile(job.emoji, colors.contentTertiary, size = 38.dp) },
+                                        leading = { AlbaIconTile(job.emoji, AlbaIris.colors.categorySlate, size = 38.dp) },
                                         trailing = {
                                             AlbaStatusPill(
                                                 text = stringResource(R.string.home_archived_job_restore),

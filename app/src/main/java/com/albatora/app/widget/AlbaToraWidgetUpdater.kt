@@ -85,12 +85,12 @@ object AlbaToraWidgetUpdater {
         val cardAlpha = ((effectiveOpacityPercent * 255) / 100).coerceIn(45, 255)
 
         val accentArgb: Int = if (cfg.useAppAccent) {
-            if (darkCard) 0xFF7A5AF8.toInt() else 0xFF6038FF.toInt()
+            if (darkCard) 0xFFAE99FF.toInt() else 0xFF6038FF.toInt()
         } else {
             cfg.customAccentHex.toInt() or 0xFF000000.toInt()
         }
 
-        val onAccent = if (calculateLuminance(accentArgb) > 0.62) 0xFF111827.toInt() else Color.WHITE
+        val onAccent = if (calculateLuminance(accentArgb) > 0.36) 0xFF141222.toInt() else Color.WHITE
 
         return if (darkCard) {
             WidgetVisualPalette(
@@ -120,18 +120,19 @@ object AlbaToraWidgetUpdater {
                 accent = accentArgb,
                 accentSoftAlpha = 36,
                 onAccent = onAccent,
-                green = 0xFF16A34A.toInt(),
-                amber = 0xFFD97706.toInt(),
-                red = 0xFFDB382C.toInt()
+                green = 0xFF127337.toInt(),
+                amber = 0xFF9A4400.toInt(),
+                red = 0xFFB91C1C.toInt()
             )
         }
     }
 
     private fun calculateLuminance(color: Int): Double {
-        val r = Color.red(color) / 255.0
-        val g = Color.green(color) / 255.0
-        val b = Color.blue(color) / 255.0
-        return 0.299 * r + 0.587 * g + 0.114 * b
+        fun linear(channel: Int): Double {
+            val s = channel / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(Color.red(color)) + 0.7152 * linear(Color.green(color)) + 0.0722 * linear(Color.blue(color))
     }
 
     private fun applyCardSurface(

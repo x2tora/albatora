@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -334,11 +335,13 @@ fun AlbaIconTile(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp
 ) {
+    val glyphTint = if (accentColor.luminance() > 0.36f) Color(0xFF141222) else Color.White
     IrisIconTile(
         icon = AlbaIcons.resolveWorkplace(iconKey),
         color = accentColor,
         size = size,
         shape = IrisTheme.shapes.small,
+        iconTint = glyphTint,
         modifier = modifier
     )
 }

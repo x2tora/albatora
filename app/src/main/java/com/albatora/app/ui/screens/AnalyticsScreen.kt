@@ -416,7 +416,7 @@ private fun MonthlyBarChart(
                     label = "bar_frac_$idx"
                 )
                 val isSel = idx == selectedIndex
-                val barColor = if (isSel) colors.accent else colors.accent.copy(alpha = 0.28f)
+                val barColor = if (isSel) colors.accent else colors.accent.copy(alpha = if (AlbaTheme.isDark) 0.44f else 0.36f)
                 val sizeModifier = if (shouldScroll) {
                     Modifier.width(48.dp)
                 } else {

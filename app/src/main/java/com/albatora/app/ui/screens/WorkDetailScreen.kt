@@ -600,11 +600,11 @@ fun WorkDetailScreen(
                             IrisIcon(AlbaIcons.AlertTriangle, null, tint = semantic.onWarningSoft, size = 20.dp)
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 IrisText(bannerTitle, style = IrisTheme.typography.headline, color = semantic.onWarningSoft)
-                                IrisText(bannerSub, style = IrisTheme.typography.caption, color = semantic.onWarningSoft.copy(alpha = 0.85f))
+                                IrisText(bannerSub, style = IrisTheme.typography.caption, color = semantic.onWarningSoft)
                             }
                             AlbaStatusPill(
                                 text = actionLabel,
-                                backgroundColor = semantic.warning,
+                                backgroundColor = semantic.warningButton,
                                 contentColor = colors.onAccent,
                                 onClick = onAction
                             )

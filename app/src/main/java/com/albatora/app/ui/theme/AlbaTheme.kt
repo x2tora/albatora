@@ -97,42 +97,45 @@ data class AlbaSemanticColors(
     val infoSoft: Color,
     val onInfoSoft: Color,
     val danger: Color,
+    val dangerButton: Color,
     val dangerSoft: Color,
     val onDangerSoft: Color
 )
 
 private val LightSemanticColors = AlbaSemanticColors(
-    success = Color(0xFF16A34A),
-    successButton = Color(0xFF169646),
-    successSoft = Color(0x1A16A34A),
-    onSuccessSoft = Color(0xFF15803D),
-    warning = Color(0xFFD97706),
-    warningButton = Color(0xFFD97706),
-    warningSoft = Color(0x1FD97706),
-    onWarningSoft = Color(0xFFB45309),
+    success = Color(0xFF127337),
+    successButton = Color(0xFF127A3B),
+    successSoft = Color(0x1F127337),
+    onSuccessSoft = Color(0xFF116B34),
+    warning = Color(0xFF9A4400),
+    warningButton = Color(0xFFB04E00),
+    warningSoft = Color(0x1F9A4400),
+    onWarningSoft = Color(0xFF9A4400),
     info = Color(0xFF6038FF),
     infoSoft = Color(0x1A6038FF),
     onInfoSoft = Color(0xFF522CE8),
-    danger = Color(0xFFDB382C),
-    dangerSoft = Color(0x1ADB382C),
+    danger = Color(0xFFC2271D),
+    dangerButton = Color(0xFFC8231C),
+    dangerSoft = Color(0x1AC8231C),
     onDangerSoft = Color(0xFFB91C1C)
 )
 
 private val DarkSemanticColors = AlbaSemanticColors(
     success = Color(0xFF34C759),
-    successButton = Color(0xFF1F9D55),
+    successButton = Color(0xFF127A3B),
     successSoft = Color(0x2E34C759),
-    onSuccessSoft = Color(0xFF6FE28B),
+    onSuccessSoft = Color(0xFF5CE182),
     warning = Color(0xFFFF9500),
-    warningButton = Color(0xFFD47B00),
+    warningButton = Color(0xFFB04E00),
     warningSoft = Color(0x2EFF9500),
     onWarningSoft = Color(0xFFFFBE66),
-    info = Color(0xFF7A5AF8),
-    infoSoft = Color(0x2E7A5AF8),
-    onInfoSoft = Color(0xFFA892FF),
+    info = Color(0xFF6B4AEF),
+    infoSoft = Color(0x2E6B4AEF),
+    onInfoSoft = Color(0xFFAE99FF),
     danger = Color(0xFFFF6C61),
+    dangerButton = Color(0xFFCC2B22),
     dangerSoft = Color(0x2EFF6C61),
-    onDangerSoft = Color(0xFFFF9E96)
+    onDangerSoft = Color(0xFFFF948C)
 )
 
 val LocalAlbaSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -182,17 +185,19 @@ fun AlbaIrisApp(
         val base = if (albaIrisColors.isDark) irisDarkColors() else irisLightColors()
         val accent = when {
             !albaIrisColors.isDark -> Color(0xFF6038FF)
-            amoledBlack -> Color(0xFF7F61FF)
-            else -> Color(0xFF7A5AF8)
+            amoledBlack -> Color(0xFF6F4EF5)
+            else -> Color(0xFF6B4AEF)
         }
         val accentText = when {
             !albaIrisColors.isDark -> Color(0xFF522CE8)
-            amoledBlack -> Color(0xFFAE99FF)
-            else -> Color(0xFFA892FF)
+            amoledBlack -> Color(0xFFB39FFF)
+            else -> Color(0xFFAE99FF)
         }
         base.copy(
             accent = accent,
             accentText = accentText,
+            destructive = if (albaIrisColors.isDark) base.destructive else Color(0xFFC8231C),
+            destructiveContainer = if (albaIrisColors.isDark) Color(0xFFCC2B22) else Color(0xFFC8231C),
             background = albaIrisColors.canvas,
             surface = albaIrisColors.surfaceBase,
             surfaceElevated = albaIrisColors.surfaceElevated,
@@ -204,7 +209,7 @@ fun AlbaIrisApp(
             divider = albaIrisColors.dividerSubtle,
             rimHighlight = albaIrisColors.borderHighlight,
             rimShade = albaIrisColors.borderSubtle,
-            trackEmpty = if (albaIrisColors.isDark) Color(0x1AFFFFFF) else Color(0x14000000)
+            trackEmpty = if (albaIrisColors.isDark) Color(0x29FFFFFF) else Color(0x26000000)
         )
     }
     val typography = remember { albaIrisTypography() }
@@ -212,7 +217,19 @@ fun AlbaIrisApp(
     val albaIrisSpacing = remember { AlbaIrisSpacing() }
     val albaIrisTypography = remember { AlbaIrisTypography.fromWantedSans() }
     val albaIrisMotion = remember { AlbaIrisMotion() }
-    val semantic = if (effectiveDark) DarkSemanticColors else LightSemanticColors
+    val semantic = remember(effectiveDark, amoledBlack, colors.accent, colors.accentText) {
+        if (!effectiveDark) {
+            LightSemanticColors
+        } else if (amoledBlack) {
+            DarkSemanticColors.copy(
+                info = colors.accent,
+                infoSoft = colors.accent.copy(alpha = 0.18f),
+                onInfoSoft = colors.accentText
+            )
+        } else {
+            DarkSemanticColors
+        }
+    }
 
     IrisApp(
         darkTheme = effectiveDark,

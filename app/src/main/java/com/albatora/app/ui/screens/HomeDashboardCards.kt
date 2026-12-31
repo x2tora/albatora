@@ -201,7 +201,7 @@ internal fun ActiveFocusTimerCard(
                 IrisPrimaryButton(
                     text = stringResource(R.string.home_active_btn_clock_out),
                     leadingIcon = AlbaIcons.Stop,
-                    color = colors.destructive,
+                    color = semantic.dangerButton,
                     onClick = onClockOut,
                     compact = true,
                     modifier = Modifier.weight(1.25f)
@@ -480,7 +480,7 @@ internal fun RecoverableShiftBannerCard(
                     }
                     AlbaStatusPill(
                         text = stringResource(R.string.home_recoverable_action),
-                        backgroundColor = semantic.warning,
+                        backgroundColor = semantic.warningButton,
                         contentColor = colors.onAccent,
                         onClick = { onRestore(candidate) }
                     )

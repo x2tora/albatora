@@ -317,7 +317,7 @@ private fun CalendarDayCell(
                             modifier = Modifier
                                 .size(5.dp)
                                 .clip(AlbaIris.shapes.pill)
-                                .background(if (isSelected) colors.onAccent.copy(alpha = 0.9f) else Color(item.colorHex))
+                                .background(if (isSelected) colors.onAccent else Color(item.colorHex))
                         )
                     }
                 }
@@ -325,7 +325,7 @@ private fun CalendarDayCell(
                     text = compactManWon(dayNet, hasUnpaid),
                     style = IrisTheme.typography.tabLabel.tnum(),
                     color = when {
-                        isSelected -> colors.onAccent.copy(alpha = 0.9f)
+                        isSelected -> colors.onAccent
                         hasUnpaid -> semantic.warning
                         else -> colors.contentSecondary
                     },
