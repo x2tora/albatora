@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -52,7 +51,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Tier 1 — Primary / Hero surface:
- * Multi-layer Aquamorphic gradient fill, specular top hairline border, ambient shadow glow,
+ * Multi-layer Aquamorphic gradient fill, neutral black ambient shadow,
  * and spring press elasticity without attaching live RenderEffect blur inside scroll lists.
  */
 @Composable
@@ -66,12 +65,9 @@ fun AlbaHeroCard(
 ) {
     val surface = AlbaIris.colors
     val overlay = IrisTheme.colors.pressOverlay
-    val shadowColor = accentColor?.copy(alpha = if (surface.isDark) 0.16f else 0.10f) ?: surface.ambientShadow
-    val topBorder = accentColor?.copy(alpha = if (surface.isDark) 0.44f else 0.26f) ?: surface.borderHighlight
-    val bottomBorder = accentColor?.copy(alpha = if (surface.isDark) 0.14f else 0.08f) ?: surface.borderSubtle
+    val shadowColor = surface.ambientShadow
     val heroTop = surface.heroGradientTop
     val heroBottom = surface.heroGradientBottom
-    val midBorder = surface.borderSubtle
     val isDark = surface.isDark
 
     val surfaceDrawMod = Modifier
@@ -87,19 +83,12 @@ fun AlbaHeroCard(
                     1f to Color.Transparent
                 )
             }
-            val rimBrush = Brush.verticalGradient(
-                0f to topBorder,
-                0.45f to midBorder,
-                1f to bottomBorder
-            )
-            val borderStroke = Stroke(width = 0.75.dp.toPx() * 2f)
             onDrawWithContent {
                 drawOutline(outline, brush = baseBrush)
                 if (accentWash != null) {
                     drawOutline(outline, brush = accentWash)
                 }
                 drawContent()
-                drawOutline(outline, brush = rimBrush, style = borderStroke)
             }
         }
 
@@ -131,7 +120,7 @@ fun AlbaHeroCard(
 
 /**
  * Tier 2 — Secondary / Container surface:
- * Clean Squircle continuity, low-glare base fill, crisp 0.75dp hairline boundary, no live blur.
+ * Clean Squircle continuity, borderless tonal surface separation, no live blur.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -141,7 +130,7 @@ fun AlbaSurfaceCard(
     onLongClick: (() -> Unit)? = null,
     containerColor: Color = AlbaIris.colors.surfaceBase,
     borderColor: Color = AlbaIris.colors.borderSubtle,
-    borderWidth: Dp = 0.75.dp,
+    borderWidth: Dp = 0.dp,
     shape: Shape = AlbaIris.shapes.lg,
     contentPadding: PaddingValues = PaddingValues(AlbaIris.spacing.md),
     content: @Composable ColumnScope.() -> Unit
@@ -207,7 +196,7 @@ fun AlbaSurfaceCard(
 }
 
 /**
- * Tier 2 — Grouped surface for settings and structured rows with subtle outer hairline and inset separators.
+ * Tier 2 — Grouped surface for settings and structured rows with borderless tonal container and inset separators.
  */
 @Composable
 fun AlbaGroupedSurface(
@@ -219,7 +208,7 @@ fun AlbaGroupedSurface(
     content: GroupedListScope.() -> Unit
 ) {
     IrisGroupedList(
-        modifier = modifier.border(0.75.dp, borderColor, shape),
+        modifier = modifier,
         dividerStart = dividerStart,
         color = color,
         content = content
@@ -244,11 +233,9 @@ fun AlbaMetricTile(
         .clip(shape)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
-            val borderStroke = Stroke(width = 0.5.dp.toPx() * 2f)
             onDrawWithContent {
                 drawOutline(outline, color = containerColor)
                 drawContent()
-                drawOutline(outline, color = borderColor, style = borderStroke)
             }
         }
     val tileMod = if (onClick != null) {

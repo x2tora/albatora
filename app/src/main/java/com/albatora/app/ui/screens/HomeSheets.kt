@@ -184,7 +184,6 @@ internal fun TangibleItemsManagerSheet(
                 AlbaMetricTile(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = if (isSel) semantic.infoSoft else AlbaIris.colors.surfaceElevated,
-                    borderColor = if (isSel) colors.accent.copy(alpha = 0.36f) else AlbaIris.colors.borderSubtle,
                     contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs),
                     onClick = { onSelect(item.id) }
                 ) {

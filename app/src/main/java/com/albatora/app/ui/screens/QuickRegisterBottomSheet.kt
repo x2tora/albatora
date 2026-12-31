@@ -2,9 +2,10 @@ package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -55,6 +56,7 @@ import java.util.UUID
 /**
  * One-stop Quick Register bottom sheet in ColorOS 17 Iris glass styling.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickRegisterBottomSheet(
     show: Boolean,
@@ -243,10 +245,10 @@ fun QuickRegisterBottomSheet(
             )
 
             // Date + quick duration presets
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IrisChip(
                     text = "오늘",
@@ -258,7 +260,6 @@ fun QuickRegisterBottomSheet(
                     selected = date == today.minusDays(1),
                     onClick = { date = today.minusDays(1) }
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 listOf(4, 6, 8).forEach { hrs ->
                     val targetEnd = (startMin + hrs * 60) % (24 * 60)
                     IrisChip(

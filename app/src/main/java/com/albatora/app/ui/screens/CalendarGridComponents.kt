@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -292,14 +291,10 @@ private fun CalendarDayCell(
             )
             .background(
                 when {
-                    isSelected -> semantic.infoSoft
+                    isSelected -> colors.accent
                     isToday -> colors.surfaceVariant
                     else -> Color.Transparent
                 }
-            )
-            .then(
-                if (isSelected) Modifier.border(1.5.dp, colors.accent, AlbaIris.shapes.xs)
-                else Modifier
             )
             .padding(vertical = AlbaIris.spacing.xxs, horizontal = 2.dp)
     ) {
@@ -313,7 +308,7 @@ private fun CalendarDayCell(
                 style = IrisTheme.typography.caption.copy(
                     fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium
                 ).tnum(),
-                color = if (isSelected) colors.accentText else dowColor
+                color = if (isSelected) colors.onAccent else dowColor
             )
             if (items.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -322,14 +317,18 @@ private fun CalendarDayCell(
                             modifier = Modifier
                                 .size(5.dp)
                                 .clip(AlbaIris.shapes.pill)
-                                .background(Color(item.colorHex))
+                                .background(if (isSelected) colors.onAccent.copy(alpha = 0.9f) else Color(item.colorHex))
                         )
                     }
                 }
                 IrisText(
                     text = compactManWon(dayNet, hasUnpaid),
                     style = IrisTheme.typography.tabLabel.tnum(),
-                    color = if (hasUnpaid) semantic.warning else colors.contentSecondary,
+                    color = when {
+                        isSelected -> colors.onAccent.copy(alpha = 0.9f)
+                        hasUnpaid -> semantic.warning
+                        else -> colors.contentSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Clip
                 )

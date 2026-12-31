@@ -323,7 +323,7 @@ class AlbaToraDatabaseHelper private constructor(
             archivedGoals = archivedGoals,
             activeStopwatches = activeStopwatches,
             scheduledRuntimes = scheduledRuntimes,
-            settings = settings ?: AppSettings(),
+            settings = settings,
             schemaVersion = 2
         )
     }

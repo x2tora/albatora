@@ -204,7 +204,7 @@ fun AlbaIrisApp(
             divider = albaIrisColors.dividerSubtle,
             rimHighlight = albaIrisColors.borderHighlight,
             rimShade = albaIrisColors.borderSubtle,
-            trackEmpty = albaIrisColors.borderSubtle
+            trackEmpty = if (albaIrisColors.isDark) Color(0x1AFFFFFF) else Color(0x14000000)
         )
     }
     val typography = remember { albaIrisTypography() }

@@ -7,7 +7,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -162,8 +161,7 @@ fun AppUpdateDialog(
                                     .fillMaxWidth()
                                     .heightIn(max = 240.dp)
                                     .clip(notesShape)
-                                    .background(surface.surfaceElevated)
-                                    .border(0.5.dp, surface.borderSubtle, notesShape)
+                                    .background(surface.surfaceField)
                                     .verticalScroll(rememberScrollState())
                                     .padding(spacing.sm)
                             ) {
@@ -176,11 +174,13 @@ fun AppUpdateDialog(
                                 IrisSecondaryButton(
                                     text = stringResource(R.string.update_btn_later),
                                     onClick = onDismiss,
+                                    compact = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 IrisPrimaryButton(
                                     text = stringResource(R.string.update_btn_update),
                                     onClick = onStartDownload,
+                                    compact = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -232,18 +232,21 @@ fun AppUpdateDialog(
                                 IrisSecondaryButton(
                                     text = stringResource(R.string.update_btn_close),
                                     onClick = onDismiss,
+                                    compact = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (activePhase.needsPermission) {
                                     IrisSecondaryButton(
                                         text = stringResource(R.string.update_btn_permission_settings),
                                         onClick = onOpenPermissionSettings,
+                                        compact = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                                 IrisPrimaryButton(
                                     text = stringResource(R.string.update_btn_install),
                                     onClick = onInstallReadyApk,
+                                    compact = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -264,12 +267,14 @@ fun AppUpdateDialog(
                                 IrisSecondaryButton(
                                     text = stringResource(R.string.update_btn_close),
                                     onClick = onDismiss,
+                                    compact = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (activePhase.release != null) {
                                     IrisPrimaryButton(
                                         text = stringResource(R.string.update_btn_retry),
                                         onClick = onStartDownload,
+                                        compact = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

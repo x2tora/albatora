@@ -244,7 +244,8 @@ fun MoreSettingsScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.settings_sec_theme),
-                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {
@@ -355,7 +356,8 @@ fun MoreSettingsScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.settings_sec_notifications),
-                topPadding = if (horizontalPad) AlbaIris.spacing.lg else 0.dp
+                topPadding = if (horizontalPad) AlbaIris.spacing.lg else 0.dp,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {
@@ -501,7 +503,8 @@ fun MoreSettingsScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.settings_sec_work),
-                topPadding = AlbaIris.spacing.lg
+                topPadding = AlbaIris.spacing.lg,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {
@@ -544,7 +547,8 @@ fun MoreSettingsScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.settings_sec_data),
-                topPadding = AlbaIris.spacing.lg
+                topPadding = AlbaIris.spacing.lg,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {
@@ -644,7 +648,8 @@ fun MoreSettingsScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.settings_sec_about),
-                topPadding = AlbaIris.spacing.lg
+                topPadding = AlbaIris.spacing.lg,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {

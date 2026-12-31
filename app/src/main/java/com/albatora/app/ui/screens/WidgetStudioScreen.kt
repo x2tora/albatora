@@ -144,7 +144,14 @@ fun WidgetStudioScreen(
                             color = colors.content
                         )
                         IrisSegmentedTabs(
-                            options = WidgetThemeStyle.entries.map { it.label.take(4) },
+                            options = WidgetThemeStyle.entries.map { style ->
+                                when (style) {
+                                    WidgetThemeStyle.AUTO -> stringResource(R.string.ws_style_auto)
+                                    WidgetThemeStyle.LIGHT -> stringResource(R.string.ws_style_light)
+                                    WidgetThemeStyle.DARK -> stringResource(R.string.ws_style_dark)
+                                    WidgetThemeStyle.GLASS -> stringResource(R.string.ws_style_glass)
+                                }
+                            },
                             selectedIndex = WidgetThemeStyle.entries.indexOf(cfg.themeStyle).coerceAtLeast(0),
                             onSelectedChange = { idx ->
                                 onUpdateWidgetConfig { it.copy(themeStyle = WidgetThemeStyle.entries[idx]) }
@@ -239,7 +246,7 @@ fun WidgetStudioScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (selected) {
-                                            IrisIcon(IrisIcons.Check, null, tint = Color.White, size = 16.dp)
+                                            IrisIcon(IrisIcons.Check, null, tint = colors.onAccent, size = 16.dp)
                                         }
                                     }
                                 }

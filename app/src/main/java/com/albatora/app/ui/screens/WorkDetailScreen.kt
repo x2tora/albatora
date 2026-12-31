@@ -7,8 +7,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +22,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -38,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.albatora.app.R
 import com.albatora.app.domain.ExportManager
@@ -101,6 +105,7 @@ fun WorkDetailScreen(
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
+    val isDark = AlbaTheme.isDark
     val context = LocalContext.current
     val listState = rememberLazyListState()
     @Suppress("DEPRECATION")
@@ -247,8 +252,9 @@ fun WorkDetailScreen(
             IrisSecondaryButton(
                 text = "PNG",
                 leadingIcon = AlbaIcons.Share,
-                modifier = Modifier.weight(0.95f),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                compact = true,
+                modifier = Modifier.weight(0.85f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 onClick = {
                     ExportManager.renderWorkDetailCardPngUri(context, item)
                         .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
@@ -258,8 +264,9 @@ fun WorkDetailScreen(
             IrisSecondaryButton(
                 text = "QR",
                 leadingIcon = AlbaIcons.QrCode,
-                modifier = Modifier.weight(0.85f),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                compact = true,
+                modifier = Modifier.weight(0.8f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 onClick = {
                     onShowQrDialog(rec.title, ExportManager.buildWorkSharePayload(item))
                 }
@@ -271,8 +278,9 @@ fun WorkDetailScreen(
                     rec.paymentStatus == PaymentStatus.UNPAID -> semantic.successButton
                     else -> semantic.warningButton
                 },
-                modifier = Modifier.weight(1.3f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                compact = true,
+                modifier = Modifier.weight(1.45f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 onClick = {
                     if (item.isVirtualSchedule) onConfirmVirtual() else onTogglePaid()
                 }
@@ -303,11 +311,12 @@ fun WorkDetailScreen(
                     shape = ticketShape,
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onSizeChanged { topSectionHeightPx = it.height }
-                            .padding(AlbaIris.spacing.lg)
+                            .padding(AlbaIris.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -315,40 +324,14 @@ fun WorkDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
                         ) {
                             AlbaIconTile(rec.emoji, Color(rec.colorHex), size = 46.dp)
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {
-                                IrisText(
-                                    text = rec.title,
-                                    style = IrisTheme.typography.title,
-                                    color = colors.content
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
-                                ) {
-                                    IrisText(
-                                        text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
-                                        style = IrisTheme.typography.caption.tnum(),
-                                        color = colors.contentSecondary,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                            .albaPressable(
-                                                shape = AlbaIris.shapes.xs,
-                                                pressedScale = 0.92f,
-                                                haptic = IrisHaptic.Tap,
-                                                onClick = {
-                                                    clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
-                                                    onNotify("근무 명세를 복사했습니다")
-                                                }
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        IrisIcon(AlbaIcons.Copy, "복사", tint = colors.contentSecondary, size = 14.dp)
-                                    }
-                                }
-                            }
+                            IrisText(
+                                text = rec.title,
+                                style = IrisTheme.typography.title,
+                                color = colors.content,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             AlbaStatusPill(
                                 text = when {
                                     item.isVirtualSchedule -> "예정"
@@ -370,10 +353,43 @@ fun WorkDetailScreen(
                                 }
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IrisText(
+                                text = "${rec.date} · ${PayrollCalculator.formatMinutes(rec.startMinute)}-${PayrollCalculator.formatMinutes(rec.endMinute)}",
+                                style = IrisTheme.typography.caption.tnum(),
+                                color = colors.contentSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = AlbaIris.spacing.xs)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .albaPressable(
+                                        shape = AlbaIris.shapes.xs,
+                                        pressedScale = 0.92f,
+                                        haptic = IrisHaptic.Tap,
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(ExportManager.buildWorkSharePayload(item)))
+                                            onNotify("근무 명세를 복사했습니다")
+                                        }
+                                    )
+                                    .background(colors.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                IrisIcon(AlbaIcons.Copy, "복사", tint = colors.contentSecondary, size = 15.dp)
+                            }
+                        }
                     }
 
                     // Perforation divider aligned with the card's semicircular edge cutouts
-                    IrisTicketDivider(color = colors.divider)
+                    IrisTicketDivider(color = colors.content.copy(alpha = if (isDark) 0.18f else 0.14f))
 
                     Column(
                         modifier = Modifier.padding(AlbaIris.spacing.lg),
@@ -425,76 +441,100 @@ fun WorkDetailScreen(
                             style = IrisTheme.typography.sectionHeader,
                             color = colors.contentSecondary
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            stages.forEachIndexed { idx, label ->
-                                val reached = idx <= activeStageIndex
-                                val selected = idx == inspectedStage && showStageTooltip
-                                val stageAccent = when {
-                                    idx == 4 && activeStageIndex == 4 -> semantic.success
-                                    idx == 3 && isOverdue -> semantic.warning
-                                    else -> colors.accent
+                        val stageTrackColor = colors.content.copy(alpha = if (isDark) 0.20f else 0.14f)
+                        val stageActiveLineColor = if (activeStageIndex == 4) semantic.success else colors.accent
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = AlbaIris.spacing.xxs)
+                                    .height(20.dp)
+                            ) {
+                                val step = size.width / stages.size.toFloat()
+                                val centerY = size.height / 2f
+                                val startX = step * 0.5f
+                                val endX = size.width - step * 0.5f
+                                val strokePx = 2.dp.toPx()
+                                drawLine(
+                                    color = stageTrackColor,
+                                    start = Offset(startX, centerY),
+                                    end = Offset(endX, centerY),
+                                    strokeWidth = strokePx,
+                                    cap = StrokeCap.Round
+                                )
+                                if (activeStageIndex > 0) {
+                                    val activeEndX = step * (activeStageIndex + 0.5f)
+                                    drawLine(
+                                        color = stageActiveLineColor,
+                                        start = Offset(startX, centerY),
+                                        end = Offset(activeEndX, centerY),
+                                        strokeWidth = strokePx,
+                                        cap = StrokeCap.Round
+                                    )
                                 }
-                                val dotSize by animateDpAsState(
-                                    targetValue = if (selected) 20.dp else 16.dp,
-                                    animationSpec = AlbaIris.motion.snappyDp(),
-                                    label = "stage_dot_$idx"
-                                )
-                                val dotFill by animateColorAsState(
-                                    targetValue = if (reached) stageAccent else colors.surfaceVariant,
-                                    animationSpec = AlbaIris.motion.snappyColor(),
-                                    label = "stage_fill_$idx"
-                                )
-                                val dotBorder by animateColorAsState(
-                                    targetValue = when {
-                                        selected -> if (stageAccent == colors.accent) colors.accentText else stageAccent
-                                        reached -> stageAccent
-                                        else -> AlbaIris.colors.borderSubtle
-                                    },
-                                    animationSpec = AlbaIris.motion.snappyColor(),
-                                    label = "stage_border_$idx"
-                                )
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .albaPressable(
-                                            shape = AlbaIris.shapes.xs,
-                                            pressedScale = 0.96f,
-                                            haptic = IrisHaptic.Selection,
-                                            onClick = {
-                                                if (inspectedStage == idx && showStageTooltip) {
-                                                    showStageTooltip = false
-                                                } else {
-                                                    inspectedStage = idx
-                                                    showStageTooltip = true
-                                                }
-                                            }
-                                        )
-                                        .padding(vertical = AlbaIris.spacing.xxs),
-                                    verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
-                                ) {
-                                    Box(
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                stages.forEachIndexed { idx, label ->
+                                    val reached = idx <= activeStageIndex
+                                    val selected = idx == inspectedStage && showStageTooltip
+                                    val stageAccent = when {
+                                        idx == 4 && activeStageIndex == 4 -> semantic.success
+                                        idx == 3 && isOverdue -> semantic.warning
+                                        else -> colors.accent
+                                    }
+                                    val dotSize by animateDpAsState(
+                                        targetValue = if (selected) 20.dp else 14.dp,
+                                        animationSpec = AlbaIris.motion.snappyDp(),
+                                        label = "stage_dot_$idx"
+                                    )
+                                    val dotFill by animateColorAsState(
+                                        targetValue = if (reached) stageAccent else colors.surfaceVariant,
+                                        animationSpec = AlbaIris.motion.snappyColor(),
+                                        label = "stage_fill_$idx"
+                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
-                                            .size(dotSize)
-                                            .clip(AlbaIris.shapes.pill)
-                                            .background(dotFill)
-                                            .border(
-                                                width = if (selected) 2.5.dp else 1.dp,
-                                                color = dotBorder,
-                                                shape = AlbaIris.shapes.pill
+                                            .weight(1f)
+                                            .albaPressable(
+                                                shape = AlbaIris.shapes.xs,
+                                                pressedScale = 0.96f,
+                                                haptic = IrisHaptic.Selection,
+                                                onClick = {
+                                                    if (inspectedStage == idx && showStageTooltip) {
+                                                        showStageTooltip = false
+                                                    } else {
+                                                        inspectedStage = idx
+                                                        showStageTooltip = true
+                                                    }
+                                                }
                                             )
-                                    )
-                                    IrisText(
-                                        text = label,
-                                        style = IrisTheme.typography.caption.copy(
-                                            fontWeight = if (idx == activeStageIndex) FontWeight.Bold else FontWeight.Medium
-                                        ).tnum(),
-                                        color = if (reached) colors.content else colors.contentTertiary,
-                                        maxLines = 1
-                                    )
+                                            .padding(vertical = AlbaIris.spacing.xxs),
+                                        verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(20.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(dotSize)
+                                                    .clip(AlbaIris.shapes.pill)
+                                                    .background(dotFill)
+                                            )
+                                        }
+                                        IrisText(
+                                            text = label,
+                                            style = IrisTheme.typography.caption.copy(
+                                                fontWeight = if (idx == activeStageIndex) FontWeight.Bold else FontWeight.Medium
+                                            ).tnum(),
+                                            color = if (reached) colors.content else colors.contentTertiary,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -550,7 +590,6 @@ fun WorkDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = AlbaIris.spacing.md),
                         containerColor = semantic.warningSoft,
-                        borderColor = semantic.warning.copy(alpha = 0.28f),
                         contentPadding = PaddingValues(AlbaIris.spacing.md)
                     ) {
                         Row(
@@ -576,18 +615,19 @@ fun WorkDetailScreen(
 
             // 4. 2-Column Scan Timeline
             item(key = "wd_timeline") {
+                val railColor = colors.content.copy(alpha = if (isDark) 0.24f else 0.16f)
                 AlbaSurfaceCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = AlbaIris.spacing.md),
                     contentPadding = PaddingValues(AlbaIris.spacing.md)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column {
                         IrisText(
                             text = "급여 정산 타임라인",
                             style = IrisTheme.typography.sectionHeader,
                             color = colors.contentSecondary,
-                            modifier = Modifier.padding(bottom = AlbaIris.spacing.xs)
+                            modifier = Modifier.padding(bottom = AlbaIris.spacing.sm)
                         )
                         timeline.forEachIndexed { idx, entry ->
                             Row(
@@ -613,9 +653,9 @@ fun WorkDetailScreen(
                                     if (idx > 0) {
                                         Box(
                                             modifier = Modifier
-                                                .width(1.5.dp)
+                                                .width(2.dp)
                                                 .height(4.dp)
-                                                .background(colors.divider)
+                                                .background(railColor)
                                         )
                                     } else {
                                         Spacer(modifier = Modifier.height(4.dp))
@@ -629,9 +669,9 @@ fun WorkDetailScreen(
                                     if (idx < timeline.lastIndex) {
                                         Box(
                                             modifier = Modifier
-                                                .width(1.5.dp)
+                                                .width(2.dp)
                                                 .weight(1f)
-                                                .background(colors.divider)
+                                                .background(railColor)
                                         )
                                     }
                                 }
@@ -720,6 +760,7 @@ fun WorkDetailScreen(
             subtitle = rec.date,
             scrollOffset = listState.titleScrollOffset(),
             navigationIcon = { IrisBackButton(onBack) },
+            dockedBottomBar = true,
             actions = {
                 IrisIconButton(
                     icon = AlbaIcons.Edit,
@@ -727,7 +768,24 @@ fun WorkDetailScreen(
                     contentDescription = "수정"
                 )
             },
-            bottomBar = { actionBar() }
+            bottomBar = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.35f to colors.background.copy(alpha = 0.88f),
+                                1f to colors.background
+                            )
+                        )
+                        .navigationBarsPadding()
+                        .padding(horizontal = AlbaIris.spacing.md)
+                        .padding(top = 18.dp, bottom = AlbaIris.spacing.md)
+                ) {
+                    actionBar()
+                }
+            }
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),

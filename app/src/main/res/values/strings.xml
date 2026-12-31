@@ -314,6 +314,10 @@
     <string name="ws_use_app_accent_desc">알바토라 기본 바이올렛 (#6038FF)</string>
     <string name="ws_custom_color_pick">직접 색상 선택</string>
     <string name="ws_custom_color_label">선택됨: %1$s</string>
+    <string name="ws_style_auto">자동</string>
+    <string name="ws_style_light">라이트</string>
+    <string name="ws_style_dark">다크</string>
+    <string name="ws_style_glass">글래스</string>
 
     <!-- Phase 4: Pre-Shift Reminder Minutes -->
     <string name="settings_pre_shift_minutes_format">%1$d분 전</string>

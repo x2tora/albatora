@@ -90,7 +90,6 @@ fun AlbaStatusPill(
     onClick: (() -> Unit)? = null
 ) {
     val shape = AlbaIris.shapes.pill
-    val borderColor = contentColor.copy(alpha = if (AlbaIris.colors.isDark) 0.16f else 0.10f)
     val mod = if (onClick != null) {
         modifier
             .albaPressable(
@@ -101,12 +100,10 @@ fun AlbaStatusPill(
                 onClick = onClick
             )
             .background(backgroundColor, shape)
-            .border(0.5.dp, borderColor, shape)
     } else {
         modifier
             .clip(shape)
             .background(backgroundColor)
-            .border(0.5.dp, borderColor, shape)
     }
     Box(
         modifier = mod.padding(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xxs),
@@ -279,7 +276,6 @@ fun AlbaGlassToastHost(
                         .softShadow(shape = shape, blur = 20.dp, offsetY = 8.dp, color = irisColors.ambientShadow)
                         .glass(shape, GlassDefaults.popup())
                         .clip(shape)
-                        .border(0.75.dp, irisColors.borderHighlight, shape)
                         .irisClickable(onClick = { state.dismiss() }, haptic = IrisHaptic.Tick, role = null)
                         .padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),

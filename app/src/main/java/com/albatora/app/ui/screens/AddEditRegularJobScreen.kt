@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -261,7 +260,10 @@ fun AddEditRegularJobScreen(
                             placeholder = "예: 동네 카페",
                             label = "근무지 이름"
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             items(AlbaIcons.WorkplaceCatalog) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
@@ -273,17 +275,13 @@ fun AddEditRegularJobScreen(
                                             haptic = IrisHaptic.Selection,
                                             onClick = { iconKey = spec.id }
                                         )
-                                        .background(if (sel) Color(colorHex).copy(alpha = 0.2f) else colors.surfaceVariant)
-                                        .then(
-                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), AlbaIris.shapes.xs)
-                                            else Modifier
-                                        ),
+                                        .background(if (sel) Color(colorHex) else colors.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisIcon(
                                         spec.icon,
                                         spec.label,
-                                        tint = if (sel) Color(colorHex) else colors.contentSecondary,
+                                        tint = if (sel) Color.White else colors.contentSecondary,
                                         size = 20.dp
                                     )
                                 }
@@ -385,11 +383,13 @@ fun AddEditRegularJobScreen(
                             IrisSecondaryButton(
                                 text = "출근 ${PayrollCalculator.formatMinutes(defaultStart)}",
                                 onClick = { pickTimeMode = "start" },
+                                compact = true,
                                 modifier = Modifier.weight(1f)
                             )
                             IrisSecondaryButton(
                                 text = "퇴근 ${PayrollCalculator.formatMinutes(defaultEnd)}",
                                 onClick = { pickTimeMode = "end" },
+                                compact = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -431,12 +431,14 @@ fun AddEditRegularJobScreen(
                                 IrisSecondaryButton(
                                     text = stringResource(R.string.reg_break_start, PayrollCalculator.formatMinutes(defaultFixedBreakStart)),
                                     onClick = { pickTimeMode = "break_start" },
+                                    compact = true,
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 )
                                 IrisSecondaryButton(
                                     text = stringResource(R.string.reg_break_end, PayrollCalculator.formatMinutes(defaultFixedBreakEnd)),
                                     onClick = { pickTimeMode = "break_end" },
+                                    compact = true,
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 )
@@ -588,12 +590,14 @@ fun AddEditRegularJobScreen(
                                                 IrisSecondaryButton(
                                                     text = PayrollCalculator.formatMinutes(slot.startMinute),
                                                     onClick = { pickTimeMode = "day_${dow}_start" },
+                                                    compact = true,
                                                     modifier = Modifier.weight(1f),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                                 )
                                                 IrisSecondaryButton(
                                                     text = PayrollCalculator.formatMinutes(slot.endMinute),
                                                     onClick = { pickTimeMode = "day_${dow}_end" },
+                                                    compact = true,
                                                     modifier = Modifier.weight(1f),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                                 )
@@ -606,12 +610,14 @@ fun AddEditRegularJobScreen(
                                                     IrisSecondaryButton(
                                                         text = stringResource(R.string.reg_break_start, PayrollCalculator.formatMinutes(fbStart)),
                                                         onClick = { pickTimeMode = "day_${dow}_break_start" },
+                                                        compact = true,
                                                         modifier = Modifier.weight(1f),
                                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                                     )
                                                     IrisSecondaryButton(
                                                         text = stringResource(R.string.reg_break_end, PayrollCalculator.formatMinutes(fbEnd)),
                                                         onClick = { pickTimeMode = "day_${dow}_break_end" },
+                                                        compact = true,
                                                         modifier = Modifier.weight(1f),
                                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                                     )

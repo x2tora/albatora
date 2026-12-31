@@ -314,6 +314,10 @@
     <string name="ws_use_app_accent_desc">AlbaTora default violet (#6038FF)</string>
     <string name="ws_custom_color_pick">Pick Custom Color</string>
     <string name="ws_custom_color_label">Selected: %1$s</string>
+    <string name="ws_style_auto">Auto</string>
+    <string name="ws_style_light">Light</string>
+    <string name="ws_style_dark">Dark</string>
+    <string name="ws_style_glass">Glass</string>
 
     <!-- Phase 4: Pre-Shift Reminder Minutes -->
     <string name="settings_pre_shift_minutes_format">%1$d min</string>

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -262,8 +261,7 @@ fun AnalyticsScreen(
                         if (g.annualFreelanceGrossWon > 0L) {
                             AlbaMetricTile(
                                 modifier = Modifier.fillMaxWidth(),
-                                containerColor = semantic.infoSoft,
-                                borderColor = colors.accent.copy(alpha = 0.24f)
+                                containerColor = semantic.infoSoft
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(
@@ -359,7 +357,6 @@ fun AnalyticsScreen(
                                 .fillMaxWidth()
                                 .padding(top = AlbaIris.spacing.xxs),
                             containerColor = semantic.infoSoft,
-                            borderColor = colors.accent.copy(alpha = 0.24f),
                             contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
                         ) {
                             BreakdownLine("총 실수령액", PayrollCalculator.formatWon(br.netPay), colors.accentText)
@@ -423,12 +420,12 @@ private fun MonthlyBarChart(
                 val sizeModifier = if (shouldScroll) {
                     Modifier.width(48.dp)
                 } else {
-                    Modifier.weight(1f).widthIn(min = 48.dp)
+                    Modifier.weight(1f)
                 }
                 Column(
                     modifier = sizeModifier
                         .fillMaxHeight()
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .sizeIn(minHeight = 48.dp)
                         .semantics(mergeDescendants = true) {
                             contentDescription = "${pt.month.monthValue}월 ${PayrollCalculator.formatWon(pt.netPay)}${if (isSel) ", 선택됨" else ""}"
                         }
@@ -447,11 +444,12 @@ private fun MonthlyBarChart(
                             .fillMaxWidth(0.68f)
                             .fillMaxHeight((animatedFrac * 0.84f).coerceIn(0.02f, 0.92f))
                     ) {
+                        val radiusPx = 6.dp.toPx()
                         drawRoundRect(
                             color = barColor,
                             topLeft = Offset.Zero,
                             size = Size(size.width, size.height),
-                            cornerRadius = CornerRadius(14f, 14f)
+                            cornerRadius = CornerRadius(radiusPx, radiusPx)
                         )
                     }
                     IrisText(

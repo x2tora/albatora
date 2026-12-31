@@ -166,13 +166,18 @@ fun RecordsScreen(
         }
     }
 
-    val useCurrentMonthOverride = modeTab == 0 &&
+    val overrideSummary = if (
+        modeTab == 0 &&
         filterJobId == null &&
-        anchorMonth == YearMonth.from(today) &&
-        currentMonthSummaryOverride != null
+        anchorMonth == YearMonth.from(today)
+    ) {
+        currentMonthSummaryOverride
+    } else {
+        null
+    }
 
-    val computedSummary = remember(state, modeTab, periodPair, filterJobId, today, useCurrentMonthOverride) {
-        if (useCurrentMonthOverride) {
+    val computedSummary = remember(state, modeTab, periodPair, filterJobId, today, overrideSummary) {
+        if (overrideSummary != null) {
             null
         } else if (modeTab == 0) {
             PayrollCalculator.calculateSettlementSummary(
@@ -192,17 +197,13 @@ fun RecordsScreen(
             )
         }
     }
-    val summary = if (useCurrentMonthOverride && currentMonthSummaryOverride != null) {
-        currentMonthSummaryOverride
-    } else {
-        computedSummary ?: PayrollCalculator.calculateSettlementSummary(
-            state = state,
-            fromDate = periodPair.first,
-            toDate = periodPair.second,
-            filterJobId = filterJobId,
-            onlyUnpaid = modeTab != 0
-        )
-    }
+    val summary = overrideSummary ?: computedSummary ?: PayrollCalculator.calculateSettlementSummary(
+        state = state,
+        fromDate = periodPair.first,
+        toDate = periodPair.second,
+        filterJobId = filterJobId,
+        onlyUnpaid = modeTab != 0
+    )
 
     val filteredItems = remember(summary.items, searchQuery, kindFilter) {
         val q = searchQuery.trim().lowercase()
@@ -672,17 +673,10 @@ private fun RecordDetailCard(
         animationSpec = AlbaIris.motion.snappyColor(),
         label = "rec_bg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) colors.accent else AlbaIris.colors.borderSubtle,
-        animationSpec = AlbaIris.motion.snappyColor(),
-        label = "rec_border"
-    )
 
     AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         containerColor = containerColor,
-        borderColor = borderColor,
-        borderWidth = if (isSelected) 1.5.dp else 0.75.dp,
         contentPadding = PaddingValues(AlbaIris.spacing.md),
         onClick = onClick,
         onLongClick = onLongClick

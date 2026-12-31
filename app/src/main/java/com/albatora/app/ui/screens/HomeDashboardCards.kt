@@ -195,6 +195,7 @@ internal fun ActiveFocusTimerCard(
                     containerColor = if (selectedShift.isPaused) semantic.successSoft else colors.surfaceVariant,
                     contentColor = if (selectedShift.isPaused) semantic.onSuccessSoft else colors.content,
                     onClick = onToggleBreak,
+                    compact = true,
                     modifier = Modifier.weight(1f)
                 )
                 IrisPrimaryButton(
@@ -202,6 +203,7 @@ internal fun ActiveFocusTimerCard(
                     leadingIcon = AlbaIcons.Stop,
                     color = colors.destructive,
                     onClick = onClockOut,
+                    compact = true,
                     modifier = Modifier.weight(1.25f)
                 )
                 IrisIconButton(
@@ -251,6 +253,7 @@ internal fun EmptyOnboardingFocusCard(
                 IrisPrimaryButton(
                     text = stringResource(R.string.home_empty_cta_regular),
                     onClick = onAddRegularJob,
+                    compact = true,
                     modifier = Modifier.weight(1f)
                 )
                 IrisSecondaryButton(
@@ -258,6 +261,7 @@ internal fun EmptyOnboardingFocusCard(
                     containerColor = semantic.successSoft,
                     contentColor = semantic.onSuccessSoft,
                     onClick = onQuickAddShortTerm,
+                    compact = true,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -440,7 +444,6 @@ internal fun RecoverableShiftBannerCard(
     AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
         containerColor = semantic.warningSoft,
-        borderColor = semantic.warning.copy(alpha = 0.28f),
         contentPadding = PaddingValues(AlbaIris.spacing.md)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
@@ -597,7 +600,6 @@ internal fun WeeklyHolidayAndPaydayCard(
                 AlbaMetricTile(
                     modifier = Modifier.weight(1f),
                     containerColor = if (unpaidCount > 0) semantic.warningSoft else AlbaIris.colors.surfaceElevated,
-                    borderColor = if (unpaidCount > 0) semantic.warning.copy(alpha = 0.24f) else AlbaIris.colors.borderSubtle,
                     onClick = onClickUnpaid
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xxs)) {

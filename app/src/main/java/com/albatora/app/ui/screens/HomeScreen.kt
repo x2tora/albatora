@@ -360,6 +360,7 @@ fun HomeScreen(
             IrisSectionHeader(
                 text = stringResource(R.string.home_sec_wishlist),
                 topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp,
                 trailing = {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
@@ -490,7 +491,8 @@ fun HomeScreen(
         Column {
             IrisSectionHeader(
                 text = stringResource(R.string.home_sec_paydays),
-                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp
+                topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp
             )
             Box(modifier = if (horizontalPad) Modifier.padding(horizontal = AlbaIris.spacing.md) else Modifier) {
                 AlbaGroupedSurface(dividerStart = 68.dp) {
@@ -525,6 +527,7 @@ fun HomeScreen(
             IrisSectionHeader(
                 text = stringResource(R.string.home_sec_regular_jobs, activeJobs.size),
                 topPadding = if (horizontalPad) AlbaIris.spacing.sm else 0.dp,
+                horizontalPadding = if (horizontalPad) 16.dp else 0.dp,
                 trailing = {
                     IrisText(
                         text = stringResource(R.string.action_add_short),

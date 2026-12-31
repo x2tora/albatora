@@ -1,7 +1,6 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -284,7 +283,10 @@ fun QuickAddShortTermScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
                         IrisTextField(title, { title = it }, placeholder = "근무지 / 현장 이름", label = "근무지")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             items(AlbaIcons.WorkplaceCatalog) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
@@ -296,17 +298,13 @@ fun QuickAddShortTermScreen(
                                             haptic = IrisHaptic.Selection,
                                             onClick = { iconKey = spec.id }
                                         )
-                                        .background(if (sel) Color(colorHex).copy(alpha = 0.2f) else colors.surfaceVariant)
-                                        .then(
-                                            if (sel) Modifier.border(1.5.dp, Color(colorHex), AlbaIris.shapes.xs)
-                                            else Modifier
-                                        ),
+                                        .background(if (sel) Color(colorHex) else colors.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     IrisIcon(
                                         spec.icon,
                                         spec.label,
-                                        tint = if (sel) Color(colorHex) else colors.contentSecondary,
+                                        tint = if (sel) Color.White else colors.contentSecondary,
                                         size = 20.dp
                                     )
                                 }
@@ -338,20 +336,23 @@ fun QuickAddShortTermScreen(
                             IrisSecondaryButton(
                                 text = dateIso,
                                 onClick = { showDatePicker = true },
+                                compact = true,
                                 modifier = Modifier.weight(1.25f),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                             )
                             IrisSecondaryButton(
                                 text = PayrollCalculator.formatMinutes(startMin),
                                 onClick = { pickTimeMode = "start" },
+                                compact = true,
                                 modifier = Modifier.weight(0.8f),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                             )
                             IrisSecondaryButton(
                                 text = PayrollCalculator.formatMinutes(endMin),
                                 onClick = { pickTimeMode = "end" },
+                                compact = true,
                                 modifier = Modifier.weight(0.8f),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                             )
                         }
                     }

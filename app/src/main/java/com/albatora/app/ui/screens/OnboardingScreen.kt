@@ -167,6 +167,8 @@ fun OnboardingScreen(
                             persona = UserPersona.REGULAR_FOCUSED,
                             icon = AlbaIcons.Clock,
                             accent = colors.accent,
+                            badgeBackground = semantic.infoSoft,
+                            badgeContentColor = colors.accentText,
                             selected = selectedPersona == UserPersona.REGULAR_FOCUSED,
                             onClick = { selectedPersona = UserPersona.REGULAR_FOCUSED }
                         )
@@ -174,6 +176,8 @@ fun OnboardingScreen(
                             persona = UserPersona.SHORT_TERM_FREELANCE,
                             icon = AlbaIcons.Store,
                             accent = semantic.success,
+                            badgeBackground = semantic.successSoft,
+                            badgeContentColor = semantic.onSuccessSoft,
                             selected = selectedPersona == UserPersona.SHORT_TERM_FREELANCE,
                             onClick = { selectedPersona = UserPersona.SHORT_TERM_FREELANCE }
                         )
@@ -181,6 +185,8 @@ fun OnboardingScreen(
                             persona = UserPersona.MULTI_JOB,
                             icon = AlbaIcons.Wallet,
                             accent = semantic.warning,
+                            badgeBackground = semantic.warningSoft,
+                            badgeContentColor = semantic.onWarningSoft,
                             selected = selectedPersona == UserPersona.MULTI_JOB,
                             onClick = { selectedPersona = UserPersona.MULTI_JOB }
                         )
@@ -353,6 +359,8 @@ private fun PersonaSelectCard(
     persona: UserPersona,
     icon: ImageVector,
     accent: Color,
+    badgeBackground: Color,
+    badgeContentColor: Color,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -369,11 +377,16 @@ private fun PersonaSelectCard(
                     horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IrisText(persona.label, style = IrisTheme.typography.headline, color = colors.content)
+                    IrisText(
+                        text = persona.label,
+                        style = IrisTheme.typography.headline,
+                        color = colors.content,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     AlbaStatusPill(
                         text = persona.badge,
-                        backgroundColor = accent.copy(alpha = 0.16f),
-                        contentColor = accent
+                        backgroundColor = badgeBackground,
+                        contentColor = badgeContentColor
                     )
                 }
                 IrisText(persona.subtitle, style = IrisTheme.typography.bodySmall, color = colors.contentSecondary)
