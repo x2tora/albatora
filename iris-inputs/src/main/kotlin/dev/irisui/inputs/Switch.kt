@@ -4,9 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -99,6 +100,7 @@ fun IrisSwitch(
     val light = remember { Animatable(0f) }
     var pressed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
+    var dragThumbPx by remember { mutableFloatStateOf(Float.NaN) }
     val scope = rememberCoroutineScope()
     val currentChecked by rememberUpdatedState(checked)
     val currentOnChange by rememberUpdatedState(onCheckedChange)
@@ -141,7 +143,7 @@ fun IrisSwitch(
     val overlay = colors.pressOverlay
     val trackOff = colors.switchTrackOff
     val trackOn = colors.accent
-    Canvas(
+    Spacer(
         modifier
             .size(44.dp, 24.dp)
             .alpha(if (enabled) 1f else 0.4f)
@@ -179,12 +181,8 @@ fun IrisSwitch(
                             pressed = true
                         }
                         if (isDrag) {
-                            // The thumb already followed the finger below the touch slop, so there is no jump here.
                             val thumb = (startThumb + dx).coerceIn(0f, travelPx)
-                            scope.launch {
-                                left.snapTo(thumb)
-                                right.snapTo(thumb + thumbPx)
-                            }
+                            dragThumbPx = thumb
                             val target = thumb > travelPx / 2f
                             if (target != currentChecked) {
                                 haptics.perform(if (target) IrisHaptic.ToggleOn else IrisHaptic.ToggleOff)
@@ -192,24 +190,23 @@ fun IrisSwitch(
                             }
                             change.consume()
                         } else if (abs(dx) > 1.5f) {
-                            // Small horizontal wobble: the thumb follows from the first pixel on, like the real one.
-                            val thumb = (startThumb + dx).coerceIn(0f, travelPx)
-                            scope.launch {
-                                left.snapTo(thumb)
-                                right.snapTo(thumb + thumbPx)
-                            }
+                            dragThumbPx = (startThumb + dx).coerceIn(0f, travelPx)
                         }
                         if (!change.pressed) {
-                            // A tap on the switch itself is handled here, the row around it must not toggle it a second time.
                             change.consume()
                             break
                         }
                     }
                     pressJob.cancel()
                     pressed = false
+                    val releasedThumb = dragThumbPx
+                    dragThumbPx = Float.NaN
                     if (isDrag || cancelled) {
-                        // Let go (or lose the touch to a scroll): settle at the end of whatever state we are in.
                         scope.launch {
+                            if (!releasedThumb.isNaN()) {
+                                left.snapTo(releasedThumb)
+                                right.snapTo(releasedThumb + thumbPx)
+                            }
                             val targetLeft = if (currentChecked) travelPx else 0f
                             coroutineScope {
                                 launch { left.animateTo(targetLeft, ToggleSpring) }
@@ -222,65 +219,73 @@ fun IrisSwitch(
                         currentOnChange?.invoke(!currentChecked)
                     }
                 }
+            }
+            .drawWithCache {
+                val margin = 3.dp.toPx()
+                val corner = CornerRadius(size.height / 2f)
+                val thumbCorner = CornerRadius(thumbPx / 2f)
+                val shadowOffsetY = 1.dp.toPx()
+                val g0 = 2.0.dp.toPx()
+                val g1 = 1.2.dp.toPx()
+                val g2 = 0.5.dp.toPx()
+                val sColor0 = Color.Black.copy(alpha = 0.02f)
+                val sColor1 = Color.Black.copy(alpha = 0.035f)
+                val sColor2 = Color.Black.copy(alpha = 0.05f)
+                val spinStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                val spinBrush = Brush.sweepGradient(
+                    0f to Color.White.copy(alpha = 0f),
+                    0.75f to Color.White,
+                    1f to Color.White,
+                    center = Offset.Zero,
+                )
+                onDrawBehind {
+                    val curLeft = if (!dragThumbPx.isNaN()) dragThumbPx else left.value
+                    val curRight = if (!dragThumbPx.isNaN()) dragThumbPx + thumbPx else right.value
+                    val progress = ((if (checked) curLeft else curRight - thumbPx) / travelPx).coerceIn(0f, 1f)
+                    drawRoundRect(lerp(trackOff, trackOn, progress), cornerRadius = corner)
+                    val pressLevel = light.value
+                    if (pressLevel > 0f) {
+                        drawRoundRect(overlay.copy(alpha = (overlay.alpha * pressLevel).coerceIn(0f, 1f)), cornerRadius = corner)
+                    }
+                    val tl = margin + curLeft
+                    val tr = margin + curRight
+                    val width = tr - tl
+                    val shrink = loadShare.value
+                    val cx = (tl + tr) / 2f
+                    val cy = margin + thumbPx / 2f
+                    withTransform({
+                        if (shrink > 0f) scale(1f - shrink, 1f - shrink, Offset(cx, cy))
+                    }) {
+                        drawRoundRect(sColor0, Offset(tl - g0, margin - g0 + shadowOffsetY), Size(width + 2 * g0, thumbPx + 2 * g0), CornerRadius((thumbPx + 2 * g0) / 2f))
+                        drawRoundRect(sColor1, Offset(tl - g1, margin - g1 + shadowOffsetY), Size(width + 2 * g1, thumbPx + 2 * g1), CornerRadius((thumbPx + 2 * g1) / 2f))
+                        drawRoundRect(sColor2, Offset(tl - g2, margin - g2 + shadowOffsetY), Size(width + 2 * g2, thumbPx + 2 * g2), CornerRadius((thumbPx + 2 * g2) / 2f))
+                        drawRoundRect(
+                            Color.White,
+                            topLeft = Offset(tl, margin),
+                            size = Size(width.coerceAtLeast(1f), thumbPx),
+                            cornerRadius = thumbCorner,
+                        )
+                    }
+                    if (shrink > 0f) {
+                        val diameter = (thumbPx - spinStroke.width) * (0.5f + 0.5f * shrink)
+                        val r = diameter / 2f
+                        withTransform({
+                            translate(cx, cy)
+                            rotate(spin, pivot = Offset.Zero)
+                        }) {
+                            drawArc(
+                                brush = spinBrush,
+                                startAngle = 0f,
+                                sweepAngle = 270f,
+                                useCenter = false,
+                                topLeft = Offset(-r, -r),
+                                size = Size(diameter, diameter),
+                                alpha = shrink,
+                                style = spinStroke,
+                            )
+                        }
+                    }
+                }
             },
-    ) {
-        val margin = 3.dp.toPx()
-        val corner = CornerRadius(size.height / 2f)
-        // The color follows the trailing edge: it is done when the thumb has fully left its old spot.
-        val progress = ((if (checked) left.value else right.value - thumbPx) / travelPx).coerceIn(0f, 1f)
-        drawRoundRect(lerp(trackOff, trackOn, progress), cornerRadius = corner)
-        val pressLevel = light.value
-        if (pressLevel > 0f) {
-            drawRoundRect(overlay.copy(alpha = (overlay.alpha * pressLevel).coerceIn(0f, 1f)), cornerRadius = corner)
-        }
-        val tl = margin + left.value
-        val tr = margin + right.value
-        val width = tr - tl
-        val shrink = loadShare.value
-        // The thumb shrinks to nothing around its own middle while the switch is loading.
-        withTransform({
-            if (shrink > 0f) scale(1f - shrink, 1f - shrink, Offset((tl + tr) / 2f, margin + thumbPx / 2f))
-        }) {
-            // A very soft shadow, as faint as the real thumb's.
-            for ((grow, a) in listOf(2.0f to 0.02f, 1.2f to 0.035f, 0.5f to 0.05f)) {
-                val g = grow.dp.toPx()
-                drawRoundRect(
-                    Color.Black.copy(alpha = a),
-                    topLeft = Offset(tl - g, margin - g + 1.dp.toPx()),
-                    size = Size(width + 2 * g, thumbPx + 2 * g),
-                    cornerRadius = CornerRadius((thumbPx + 2 * g) / 2f),
-                )
-            }
-            drawRoundRect(
-                Color.White,
-                topLeft = Offset(tl, margin),
-                size = Size(width.coerceAtLeast(1f), thumbPx),
-                cornerRadius = CornerRadius(thumbPx / 2f),
-            )
-        }
-        if (shrink > 0f) {
-            // The ring: 270 degrees fading in from nothing at its tail, 2 dp strong, growing from half size to full size.
-            val centre = Offset((tl + tr) / 2f, margin + thumbPx / 2f)
-            val stroke = 2.dp.toPx()
-            val diameter = (thumbPx - stroke) * (0.5f + 0.5f * shrink)
-            val brush = Brush.sweepGradient(
-                0f to Color.White.copy(alpha = 0f),
-                0.75f to Color.White,
-                1f to Color.White,
-                center = centre,
-            )
-            rotate(spin, pivot = centre) {
-                drawArc(
-                    brush = brush,
-                    startAngle = 0f,
-                    sweepAngle = 270f,
-                    useCenter = false,
-                    topLeft = Offset(centre.x - diameter / 2f, centre.y - diameter / 2f),
-                    size = Size(diameter, diameter),
-                    alpha = shrink,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            }
-        }
-    }
+    )
 }

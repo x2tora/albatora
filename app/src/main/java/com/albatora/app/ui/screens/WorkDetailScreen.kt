@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,9 @@ import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.navigation.IrisBackButton
 import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.titleScrollOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 private data class TimelineEntry(
@@ -100,6 +104,8 @@ fun WorkDetailScreen(
     onConfirmVirtual: () -> Unit,
     onShowQrDialog: (title: String, payload: String) -> Unit,
     onNotify: (String) -> Unit,
+    onQuickAdjust: ((addOvertimeMinutes: Int, addLateMinutes: Int) -> Unit)? = null,
+    onOpenDiscrepancy: (() -> Unit)? = null,
     embedded: Boolean = false,
     embeddedContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
@@ -107,6 +113,7 @@ fun WorkDetailScreen(
     val semantic = AlbaTheme.semantic
     val isDark = AlbaTheme.isDark
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -131,7 +138,7 @@ fun WorkDetailScreen(
         rec.paymentStatus == PaymentStatus.UNPAID -> 2
         else -> 4
     }
-    var inspectedStage by remember { mutableIntStateOf(activeStageIndex) }
+    var inspectedStage by remember(activeStageIndex) { mutableIntStateOf(activeStageIndex) }
     var showStageTooltip by remember { mutableStateOf(false) }
     var topSectionHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -176,6 +183,34 @@ fun WorkDetailScreen(
                         subtitle = "야간 ${br.nightMinutes}분 / 연장 ${br.overtimeMinutes}분 / 휴일 ${br.holidayMinutes}분",
                         amountText = "+${PayrollCalculator.formatWon(br.allowancePay)}",
                         dotColor = semantic.info
+                    )
+                )
+            }
+            if (rec.overtimeMinutes > 0 || rec.lateMinutes > 0 || rec.manualPauseMinutes > 0) {
+                val baseScheduled = PayrollCalculator.rawDurationMinutes(rec.startMinute, rec.endMinute)
+                add(
+                    TimelineEntry(
+                        leftLabel = "조정",
+                        title = "정규 · 연장 · 지각 구분",
+                        subtitle = buildList {
+                            add("정규 ${PayrollCalculator.formatDurationKorean((baseScheduled - rec.lateMinutes).coerceAtLeast(0))}")
+                            if (rec.overtimeMinutes > 0) add("연장 +${PayrollCalculator.formatDurationKorean(rec.overtimeMinutes)}")
+                            if (rec.lateMinutes > 0) add("지각 -${PayrollCalculator.formatDurationKorean(rec.lateMinutes)}")
+                            if (rec.manualPauseMinutes > 0) add("수동휴게 -${PayrollCalculator.formatDurationKorean(rec.manualPauseMinutes)}")
+                        }.joinToString(" · "),
+                        amountText = null,
+                        dotColor = semantic.warning
+                    )
+                )
+            }
+            if (br.nonTaxableAllowance > 0L) {
+                add(
+                    TimelineEntry(
+                        leftLabel = "비과세",
+                        title = "비과세 식대 · 교통비 (지급)",
+                        subtitle = "과세 대상 제외 별도 지급",
+                        amountText = "+${PayrollCalculator.formatWon(br.nonTaxableAllowance)}",
+                        dotColor = semantic.success
                     )
                 )
             }
@@ -256,9 +291,13 @@ fun WorkDetailScreen(
                 modifier = Modifier.weight(0.85f),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 onClick = {
-                    ExportManager.renderWorkDetailCardPngUri(context, item)
-                        .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
-                        .onFailure { onNotify("이미지 카드 생성 실패") }
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            ExportManager.renderWorkDetailCardPngUri(context, item)
+                        }
+                        res.onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "근무 카드 공유") }
+                            .onFailure { onNotify("이미지 카드 생성 실패") }
+                    }
                 }
             )
             IrisSecondaryButton(
@@ -427,7 +466,69 @@ fun WorkDetailScreen(
                 }
             }
 
-            // 2. Interactive 5-stage progress track
+            // 2. Quick Shift Adjustments (+30m / +1h / late -15m) & Deposit Check
+            if (rec.status != ShiftStatus.ABSENT && (onQuickAdjust != null || onOpenDiscrepancy != null)) {
+                item(key = "wd_quick_adjust", contentType = "quick_adjust") {
+                    AlbaSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        contentPadding = PaddingValues(AlbaIris.spacing.md)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
+                            IrisText(
+                                text = "빠른 근무 조정 · 입금 대조",
+                                style = IrisTheme.typography.sectionHeader,
+                                color = colors.contentSecondary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                            ) {
+                                if (onQuickAdjust != null) {
+                                    AlbaStatusPill(
+                                        text = "+30분 연장",
+                                        backgroundColor = semantic.successSoft,
+                                        contentColor = semantic.onSuccessSoft,
+                                        onClick = {
+                                            onQuickAdjust(30, 0)
+                                            onNotify("+30분 연장을 반영했습니다")
+                                        }
+                                    )
+                                    AlbaStatusPill(
+                                        text = "+1시간 연장",
+                                        backgroundColor = semantic.successSoft,
+                                        contentColor = semantic.onSuccessSoft,
+                                        onClick = {
+                                            onQuickAdjust(60, 0)
+                                            onNotify("+1시간 연장을 반영했습니다")
+                                        }
+                                    )
+                                    AlbaStatusPill(
+                                        text = "지각 -15분",
+                                        backgroundColor = semantic.warningSoft,
+                                        contentColor = semantic.onWarningSoft,
+                                        onClick = {
+                                            onQuickAdjust(0, 15)
+                                            onNotify("지각 15분 차감을 반영했습니다")
+                                        }
+                                    )
+                                }
+                                if (onOpenDiscrepancy != null) {
+                                    AlbaStatusPill(
+                                        text = "입금 대조",
+                                        backgroundColor = semantic.infoSoft,
+                                        contentColor = colors.accentText,
+                                        onClick = onOpenDiscrepancy
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Interactive 5-stage progress track
             item(key = "wd_stages") {
                 AlbaSurfaceCard(
                     modifier = Modifier

@@ -88,7 +88,24 @@ class NavItem(
     /** Icon shown while selected (Bold Duotone icon for the active tab). */
     val selectedIcon: ImageVector = icon,
     val badgeCount: Int = 0,
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is NavItem &&
+                label == other.label &&
+                icon == other.icon &&
+                selectedIcon == other.selectedIcon &&
+                badgeCount == other.badgeCount
+            )
+
+    override fun hashCode(): Int {
+        var r = label.hashCode()
+        r = 31 * r + icon.hashCode()
+        r = 31 * r + selectedIcon.hashCode()
+        r = 31 * r + badgeCount
+        return r
+    }
+}
 
 /** Optional floating circular primary action centered in the curved cradle of [IrisBottomNavPill]. */
 @Immutable
@@ -98,7 +115,26 @@ class NavCenterAction(
     val contentDescription: String = "추가",
     val color: Color = Color.Unspecified,
     val size: Dp = 58.dp,
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is NavCenterAction &&
+                onClick === other.onClick &&
+                icon == other.icon &&
+                contentDescription == other.contentDescription &&
+                color == other.color &&
+                size == other.size
+            )
+
+    override fun hashCode(): Int {
+        var r = System.identityHashCode(onClick)
+        r = 31 * r + icon.hashCode()
+        r = 31 * r + contentDescription.hashCode()
+        r = 31 * r + color.hashCode()
+        r = 31 * r + size.hashCode()
+        return r
+    }
+}
 
 private fun buildDockedCradleTopPath(
     widthPx: Float,
@@ -273,11 +309,14 @@ private fun DockedCradleNavBar(
             shoulderRadius = shoulderRadius,
         )
     }
-    val dockedGlassStyle = GlassDefaults.bottomBar().copy(
-        rimWidth = 0.dp,
-        outerGlow = Color.Transparent,
-        bottomGlow = Color.Transparent,
-    )
+    val baseBottomGlass = GlassDefaults.bottomBar()
+    val dockedGlassStyle = remember(baseBottomGlass) {
+        baseBottomGlass.copy(
+            rimWidth = 0.dp,
+            outerGlow = Color.Transparent,
+            bottomGlow = Color.Transparent,
+        )
+    }
     val shadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.34f else 0.08f)
     val fabColor = if (centerAction.color != Color.Unspecified) centerAction.color else colors.accent
     val currentSelected by rememberUpdatedState(selectedIndex)
@@ -357,6 +396,10 @@ private fun DockedCradleNavBar(
     }
 }
 
+private val DockedNavTintSpring = spring<Color>(dampingRatio = 0.85f, stiffness = 500f)
+private val DockedNavIconScaleSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 560f)
+private val DockedNavDotSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 520f)
+
 @Composable
 private fun DockedNavTabItem(
     item: NavItem,
@@ -368,17 +411,17 @@ private fun DockedNavTabItem(
 ) {
     val tint by animateColorAsState(
         targetValue = if (selected) accentColor else unselectedColor,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+        animationSpec = DockedNavTintSpring,
         label = "dockedNavTint",
     )
     val iconScale by animateFloatAsState(
         targetValue = if (selected) 1.07f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+        animationSpec = DockedNavIconScaleSpring,
         label = "dockedNavIconScale",
     )
     val dotProgress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        animationSpec = DockedNavDotSpring,
         label = "dockedNavDot",
     )
 

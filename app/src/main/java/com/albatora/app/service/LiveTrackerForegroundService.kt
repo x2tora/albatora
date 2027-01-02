@@ -21,7 +21,7 @@ import java.util.Locale
 
 class LiveTrackerForegroundService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var tickerJob: Job? = null
     private var cachedChronoKey: String? = null
     private var cachedChronoPaused: Boolean = false

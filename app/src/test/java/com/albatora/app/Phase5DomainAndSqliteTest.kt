@@ -183,8 +183,8 @@ class Phase5DomainAndSqliteTest {
         val helper = AlbaToraDatabaseHelper.getInstance(context)
         val loaded = helper.loadState()
         assertNotNull(loaded)
-        assertEquals(2, loaded!!.schemaVersion)
-        assertEquals(2, helper.writableDatabase.version)
+        assertEquals(3, loaded!!.schemaVersion)
+        assertEquals(3, helper.writableDatabase.version)
         assertTrue(loaded.settings.onboardingCompleted)
         assertEquals(listOf("job_ok"), loaded.jobs.map { it.id })
         assertEquals(listOf("rec_ok"), loaded.records.map { it.id })
@@ -399,7 +399,7 @@ class Phase5DomainAndSqliteTest {
                 fixedBreakEndMinute = 13 * 60,
                 unitAmount = 10_320L
             ),
-            // OVERTIME must not inflate weekly regular hours beyond 15h
+            // OVERTIME shift's regular worked minutes count toward weekly holiday, while overtimeMinutes do not inflate it
             WorkRecord(
                 id = "w3",
                 jobId = hourlyJob.id,
@@ -407,14 +407,15 @@ class Phase5DomainAndSqliteTest {
                 date = "2026-12-16",
                 startMinute = 9 * 60,
                 endMinute = 15 * 60,
+                overtimeMinutes = 60,
                 status = ShiftStatus.OVERTIME,
                 unitAmount = 10_320L
             )
         )
         val wh = PayrollCalculator.calculateWeeklyHolidaySummaries(hourlyJob, weekRecords).single()
         assertTrue(wh.eligible)
-        assertEquals(15 * 60, wh.paidRegularMinutes)
-        assertEquals(30_960L, wh.weeklyHolidayPay) // (15 / 40) * 8 * 10,320
+        assertEquals(21 * 60, wh.paidRegularMinutes)
+        assertEquals(43_344L, wh.weeklyHolidayPay) // (21 / 40) * 8 * 10,320
 
         // Severance: 12 months = 365 days boundary & 15h weekly boundary
         val twelveMonthsDays = round(12 * 365.0 / 12.0).toLong()
@@ -427,7 +428,7 @@ class Phase5DomainAndSqliteTest {
     }
 
     @Test
-    fun computeBackupDiffAndMergeStatesReportCountsAndPreserveCurrentPinnedAndTags() {
+    fun computeBackupDiffAndMergeStatesReportCountsAndImportedUpdatesWin() {
         val j1 = Job(id = "j1", name = "카페", createdAtMillis = FIXED_EPOCH_MS)
         val j2 = Job(id = "j2", name = "서점", createdAtMillis = FIXED_EPOCH_MS)
         val r1Current = WorkRecord(
@@ -468,7 +469,7 @@ class Phase5DomainAndSqliteTest {
             jobs = listOf(j1),
             records = listOf(r1Current, r2Unchanged),
             wishlistGoals = listOf(g1),
-            schemaVersion = 2
+            schemaVersion = 3
         )
         val imported = AlbaToraDataState(
             jobs = listOf(j1, j2),
@@ -478,7 +479,7 @@ class Phase5DomainAndSqliteTest {
                 r3Added
             ),
             wishlistGoals = listOf(g1, g2),
-            schemaVersion = 2
+            schemaVersion = 3
         )
 
         val diff = AlbaToraRepository.computeBackupDiff(current, imported)
@@ -488,14 +489,14 @@ class Phase5DomainAndSqliteTest {
         assertEquals("근무지 2 · 기록 3 · 목표 2", diff.detailLabel)
 
         val merged = AlbaToraRepository.mergeStates(current, imported)
-        assertEquals(2, merged.schemaVersion)
+        assertEquals(3, merged.schemaVersion)
         assertEquals(2, merged.jobs.size)
         assertEquals(3, merged.records.size)
         assertEquals(2, merged.wishlistGoals.size)
         val mergedR1 = merged.records.first { it.id == "r1" }
-        assertTrue(mergedR1.isPinned)
-        assertEquals(listOf("단골", "오픈"), mergedR1.tags)
-        assertEquals("기존 메모", mergedR1.memo)
+        assertFalse(mergedR1.isPinned)
+        assertTrue(mergedR1.tags.isEmpty())
+        assertEquals("덮어쓸 메모", mergedR1.memo)
         assertEquals(listOf("대타"), merged.records.first { it.id == "r3" }.tags)
     }
 

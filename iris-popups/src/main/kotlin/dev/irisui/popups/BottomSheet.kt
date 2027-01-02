@@ -101,6 +101,7 @@ fun IrisBottomSheet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
+    var activeDragPx by remember { mutableFloatStateOf(Float.NaN) }
     val sheetHeight = remember { FloatRef(0f) }
     var rawDrag by remember { mutableFloatStateOf(0f) }
     val overscrollLimit = with(density) { (if (floatingCard) 44.dp else 72.dp).toPx() }
@@ -109,6 +110,7 @@ fun IrisBottomSheet(
 
     LaunchedEffect(visible) {
         if (visible) {
+            activeDragPx = Float.NaN
             dragOffset.snapTo(0f)
             rawDrag = 0f
         }
@@ -129,7 +131,8 @@ fun IrisBottomSheet(
                     .fillMaxSize()
                     .graphicsLayer {
                         val h = sheetHeight.value
-                        val dragFraction = if (h > 0f) (dragOffset.value / h).coerceIn(0f, 1f) else 0f
+                        val currentDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
+                        val dragFraction = if (h > 0f) (currentDrag / h).coerceIn(0f, 1f) else 0f
                         alpha = (transition.progress.value * (1f - dragFraction)).coerceIn(0f, 1f)
                     }
                     .background(colors.scrim)
@@ -155,7 +158,8 @@ fun IrisBottomSheet(
                             .graphicsLayer {
                                 val p = transition.progress.value
                                 val h = if (sheetHeight.value > 0f) sheetHeight.value + extraTravelPx else 1800f
-                                translationY = (1f - p) * h + dragOffset.value
+                                val currentDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
+                                translationY = (1f - p) * h + currentDrag
                                 val s = 0.94f + 0.06f * p
                                 scaleX = s
                                 scaleY = s
@@ -175,18 +179,20 @@ fun IrisBottomSheet(
                                     tracker.addPosition(down.uptimeMillis, down.position)
                                     val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                                     if (slop != null) {
-                                        rawDrag = dragOffset.value
+                                        rawDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
                                         verticalDrag(slop.id) { change ->
                                             val dy = change.position.y - change.previousPosition.y
                                             change.consume()
                                             tracker.addPosition(change.uptimeMillis, change.position)
                                             rawDrag += dy
-                                            val shown = if (rawDrag >= 0f) rawDrag else -rubberBand(-rawDrag, overscrollLimit)
-                                            scope.launch { dragOffset.snapTo(shown) }
+                                            activeDragPx = if (rawDrag >= 0f) rawDrag else -rubberBand(-rawDrag, overscrollLimit)
                                         }
                                         val velocity = tracker.calculateVelocity().y
-                                        val shouldDismiss = dragOffset.value > sheetHeight.value * 0.38f || velocity > 1200f
+                                        val finalDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
+                                        val shouldDismiss = finalDrag > sheetHeight.value * 0.38f || velocity > 1200f
                                         scope.launch {
+                                            dragOffset.snapTo(finalDrag)
+                                            activeDragPx = Float.NaN
                                             if (shouldDismiss) {
                                                 haptics.perform(IrisHaptic.Tick)
                                                 onDismissRequest()
@@ -266,7 +272,8 @@ fun IrisBottomSheet(
                             }
                             .graphicsLayer {
                                 val h = if (sheetHeight.value > 0f) sheetHeight.value else 2400f
-                                translationY = (1f - transition.progress.value) * h + dragOffset.value
+                                val currentDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
+                                translationY = (1f - transition.progress.value) * h + currentDrag
                             }
                             .softShadow(
                                 shape = cardShape,
@@ -282,18 +289,20 @@ fun IrisBottomSheet(
                                     tracker.addPosition(down.uptimeMillis, down.position)
                                     val slop = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                                     if (slop != null) {
-                                        rawDrag = dragOffset.value
+                                        rawDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
                                         verticalDrag(slop.id) { change ->
                                             val dy = change.position.y - change.previousPosition.y
                                             change.consume()
                                             tracker.addPosition(change.uptimeMillis, change.position)
                                             rawDrag += dy
-                                            val shown = if (rawDrag >= 0f) rawDrag else -rubberBand(-rawDrag, overscrollLimit)
-                                            scope.launch { dragOffset.snapTo(shown) }
+                                            activeDragPx = if (rawDrag >= 0f) rawDrag else -rubberBand(-rawDrag, overscrollLimit)
                                         }
                                         val velocity = tracker.calculateVelocity().y
-                                        val shouldDismiss = dragOffset.value > sheetHeight.value * 0.5f
+                                        val finalDrag = if (!activeDragPx.isNaN()) activeDragPx else dragOffset.value
+                                        val shouldDismiss = finalDrag > sheetHeight.value * 0.5f || velocity > 1200f
                                         scope.launch {
+                                            dragOffset.snapTo(finalDrag)
+                                            activeDragPx = Float.NaN
                                             if (shouldDismiss) {
                                                 haptics.perform(IrisHaptic.Tick)
                                                 onDismissRequest()

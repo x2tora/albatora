@@ -31,10 +31,12 @@ class PayrollCalculatorTest {
     }
 
     @Test
-    fun `daily worker withholding applies 150k exemption and 2_7 or 2_97 percent`() {
+    fun `daily worker withholding applies 150k exemption small tax exemption and 2_7 or 2_97 percent`() {
         assertEquals(0L, PayrollCalculator.computeTaxAmount(150_000L, TaxMode.DAILY_WORKER, 0.0, true))
-        assertEquals(297L, PayrollCalculator.computeTaxAmount(160_000L, TaxMode.DAILY_WORKER, 0.0, true))
-        assertEquals(270L, PayrollCalculator.computeTaxAmount(160_000L, TaxMode.DAILY_WORKER, 0.0, false))
+        // 소득세법 제86조 소액부징수: 160,000 -> (10,000 * 0.027 = 270 < 1,000) -> 0원
+        assertEquals(0L, PayrollCalculator.computeTaxAmount(160_000L, TaxMode.DAILY_WORKER, 0.0, true))
+        assertEquals(0L, PayrollCalculator.computeTaxAmount(187_000L, TaxMode.DAILY_WORKER, 0.0, false))
+        assertEquals(1_026L, PayrollCalculator.computeTaxAmount(188_000L, TaxMode.DAILY_WORKER, 0.0, false))
         assertEquals(1_485L, PayrollCalculator.computeTaxAmount(200_000L, TaxMode.DAILY_WORKER, 0.0, true))
     }
 

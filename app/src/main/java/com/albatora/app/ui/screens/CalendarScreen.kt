@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.CalendarDayScheduleItem
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.ShiftConflictDetector
+import com.albatora.app.domain.WeeklyHoursTier
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.AllowanceSettings
 import com.albatora.app.model.BreakPayType
@@ -90,12 +88,13 @@ fun CalendarScreen(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(bottom = 16.dp),
     header: (LazyListScope.() -> Unit)? = null,
-    onSelectedDateChanged: (LocalDate) -> Unit = {},
+    today: LocalDate = LocalDate.now(),
     onOpenDetail: (recordId: String, dateIso: String) -> Unit,
     onAddShortTermOnDate: (String) -> Unit,
     onConfirmVirtual: (WorkRecord) -> Unit,
     onTogglePaymentStatus: (String) -> Unit,
     onExtendOneHour: (WorkRecord) -> Unit,
+    onQuickAdjust: (WorkRecord, addOvertimeMinutes: Int, addLateMinutes: Int) -> Unit = { rec, _, _ -> onExtendOneHour(rec) },
     onMarkEarlyLeave: (WorkRecord) -> Unit,
     onMarkAbsent: (WorkRecord) -> Unit,
     onAddSubstituteFromJob: (
@@ -107,16 +106,20 @@ fun CalendarScreen(
         breakPayType: BreakPayType
     ) -> Unit,
     onStampTemplateOnDate: (ShortTermTemplate, LocalDate) -> String,
+    onStampTemplateOnDates: (ShortTermTemplate, Collection<LocalDate>) -> List<String> = { tpl, dates ->
+        dates.map { onStampTemplateOnDate(tpl, it) }
+    },
     onUndoStampRecord: (String) -> Unit,
+    onUndoStampRecords: (Set<String>) -> Unit = { ids -> ids.forEach(onUndoStampRecord) },
+    onUpsertTemplate: (ShortTermTemplate) -> Unit = {},
+    onDeleteTemplate: (String) -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val haptics = LocalColorOSHaptics.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var today by remember { mutableStateOf(LocalDate.now()) }
-    var nowDt by remember { mutableStateOf(LocalDateTime.now()) }
+    val nowDt = remember(state, today) { LocalDateTime.now() }
     var baseMonth by remember { mutableStateOf(YearMonth.from(today)) }
     val pagerState = rememberPagerState(
         initialPage = CALENDAR_PAGER_BASE_INDEX,
@@ -139,36 +142,17 @@ fun CalendarScreen(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val freshNow = LocalDateTime.now()
-                val freshToday = freshNow.toLocalDate()
-                if (freshToday != today) {
-                    val prevToday = today
-                    today = freshToday
-                    if (selectedDate == prevToday) {
-                        selectedDate = freshToday
-                        onSelectedDateChanged(freshToday)
-                    }
-                    if (visibleMonth == YearMonth.from(prevToday)) {
-                        navigateToMonth(YearMonth.from(freshToday), animate = false)
-                    }
-                }
-                nowDt = freshNow
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     var showMonthJumpDialog by remember { mutableStateOf(false) }
     var showSubstituteDialog by remember { mutableStateOf(false) }
+    var showTemplateManager by remember { mutableStateOf(false) }
     var confirmEarlyLeaveRec by remember { mutableStateOf<WorkRecord?>(null) }
     var lastEarlyLeaveRec by remember { mutableStateOf<WorkRecord?>(null) }
     var confirmAbsentRec by remember { mutableStateOf<WorkRecord?>(null) }
     var lastAbsentRec by remember { mutableStateOf<WorkRecord?>(null) }
     var activeStampTemplate by remember { mutableStateOf<ShortTermTemplate?>(null) }
-    var lastStampedRecordId by remember { mutableStateOf<String?>(null) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var multiSelectedDates by remember { mutableStateOf<Set<LocalDate>>(emptySet()) }
+    var lastStampedRecordIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     if (confirmEarlyLeaveRec != null) lastEarlyLeaveRec = confirmEarlyLeaveRec
     if (confirmAbsentRec != null) lastAbsentRec = confirmAbsentRec
@@ -187,6 +171,12 @@ fun CalendarScreen(
     val monthTotalNet = monthDayItems.values.flatten().filter { it.status != ShiftStatus.ABSENT }.sumOf { it.estimatedNetPay }
     val activeShiftCount = monthDayItems.values.sumOf { dayItems ->
         dayItems.count { it.status != ShiftStatus.ABSENT }
+    }
+    val selectedWeekMinutes = remember(state, selectedDate) {
+        ShiftConflictDetector.totalWeeklyPaidMinutesAcrossJobs(state, selectedDate)
+    }
+    val selectedWeekTier = remember(selectedWeekMinutes) {
+        ShiftConflictDetector.classifyWeeklyHours(selectedWeekMinutes)
     }
 
     fun toWorkRecord(item: CalendarDayScheduleItem, date: LocalDate): WorkRecord {
@@ -232,6 +222,8 @@ fun CalendarScreen(
                 visibleMonth = visibleMonth,
                 today = today,
                 selectedDate = selectedDate,
+                multiSelectedDates = multiSelectedDates,
+                multiSelectMode = multiSelectMode,
                 pagerState = pagerState,
                 baseMonth = baseMonth,
                 basePageIndex = CALENDAR_PAGER_BASE_INDEX,
@@ -256,35 +248,84 @@ fun CalendarScreen(
                 onJumpToToday = {
                     navigateToMonth(YearMonth.from(today), animate = true)
                     selectedDate = today
-                    onSelectedDateChanged(today)
                 },
                 onSelectDate = { cellDate ->
-                    val stamp = activeStampTemplate
-                    if (stamp != null) {
-                        val newId = onStampTemplateOnDate(stamp, cellDate)
-                        if (newId.isNotBlank()) {
-                            lastStampedRecordId = newId
-                            haptics.perform(IrisHaptic.Tick)
-                            onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
+                    if (multiSelectMode) {
+                        multiSelectedDates = if (cellDate in multiSelectedDates) {
+                            multiSelectedDates - cellDate
+                        } else {
+                            multiSelectedDates + cellDate
                         }
+                        haptics.perform(IrisHaptic.Tick)
+                    } else {
+                        val stamp = activeStampTemplate
+                        if (stamp != null) {
+                            val newId = onStampTemplateOnDate(stamp, cellDate)
+                            if (newId.isNotBlank()) {
+                                lastStampedRecordIds = setOf(newId)
+                                haptics.perform(IrisHaptic.Tick)
+                                onNotify("${cellDate.monthValue}/${cellDate.dayOfMonth} '${stamp.name}' 등록됨")
+                            }
+                        }
+                        selectedDate = cellDate
                     }
-                    selectedDate = cellDate
-                    onSelectedDateChanged(cellDate)
                 },
                 modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
             )
         }
 
-        // 1-tap Short-term Template Stamp Bar
-        if (state.templates.isNotEmpty()) {
-            item(key = "calendar_template_stamp") {
-                AlbaSurfaceCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AlbaIris.spacing.md),
-                    contentPadding = PaddingValues(AlbaIris.spacing.md)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+        // Weekly 15h / 40h / 52h badge + Template Hub / Multi-Date Batch Stamp Bar
+        item(key = "calendar_template_stamp", contentType = "template_stamp") {
+            AlbaSurfaceCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AlbaIris.spacing.md),
+                contentPadding = PaddingValues(AlbaIris.spacing.md)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val weekHoursLabel = String.format(java.util.Locale.US, "선택 주 %.1fh", selectedWeekMinutes / 60.0)
+                        AlbaStatusPill(
+                            text = "$weekHoursLabel · ${selectedWeekTier.label}",
+                            backgroundColor = when (selectedWeekTier) {
+                                WeeklyHoursTier.OVER_52 -> semantic.dangerSoft
+                                WeeklyHoursTier.OVERTIME_40_52 -> semantic.warningSoft
+                                WeeklyHoursTier.ELIGIBLE_15_40 -> semantic.successSoft
+                                WeeklyHoursTier.UNDER_15 -> colors.surfaceVariant
+                            },
+                            contentColor = when (selectedWeekTier) {
+                                WeeklyHoursTier.OVER_52 -> semantic.onDangerSoft
+                                WeeklyHoursTier.OVERTIME_40_52 -> semantic.onWarningSoft
+                                WeeklyHoursTier.ELIGIBLE_15_40 -> semantic.onSuccessSoft
+                                WeeklyHoursTier.UNDER_15 -> colors.contentSecondary
+                            }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AlbaStatusPill(
+                                text = "템플릿 관리",
+                                backgroundColor = colors.surfaceVariant,
+                                contentColor = colors.content,
+                                onClick = { showTemplateManager = true }
+                            )
+                            if (state.templates.isNotEmpty()) {
+                                AlbaStatusPill(
+                                    text = if (multiSelectMode) "선택 완료" else "여러 날 선택",
+                                    backgroundColor = if (multiSelectMode) colors.accent else semantic.infoSoft,
+                                    contentColor = if (multiSelectMode) colors.onAccent else colors.accentText,
+                                    onClick = {
+                                        multiSelectMode = !multiSelectMode
+                                        if (!multiSelectMode) multiSelectedDates = emptySet()
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.templates.isNotEmpty()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -292,31 +333,32 @@ fun CalendarScreen(
                         ) {
                             val activeStamp = activeStampTemplate
                             IrisText(
-                                text = if (activeStamp != null) {
-                                    "날짜를 탭하면 '${activeStamp.name}' 바로 등록"
-                                } else {
-                                    "단기 템플릿 빠른 등록"
+                                text = when {
+                                    multiSelectMode && activeStamp != null ->
+                                        "${multiSelectedDates.size}일 선택됨 · '${activeStamp.name}' 일괄 적용 대기"
+                                    multiSelectMode -> "날짜를 여러 개 선택한 뒤 템플릿을 고르세요"
+                                    activeStamp != null -> "날짜를 탭하면 '${activeStamp.name}' 바로 등록"
+                                    else -> "단기 템플릿 빠른 등록"
                                 },
                                 style = IrisTheme.typography.sectionHeader,
-                                color = if (activeStamp != null) colors.accentText else colors.contentSecondary,
+                                color = if (activeStamp != null || multiSelectMode) colors.accentText else colors.contentSecondary,
                                 modifier = Modifier.weight(1f)
                             )
-                            val undoId = lastStampedRecordId
-                            if (undoId != null) {
+                            if (lastStampedRecordIds.isNotEmpty()) {
                                 AlbaStatusPill(
-                                    text = "방금 취소",
+                                    text = if (lastStampedRecordIds.size > 1) "${lastStampedRecordIds.size}건 취소" else "방금 취소",
                                     backgroundColor = semantic.warningSoft,
                                     contentColor = semantic.onWarningSoft,
                                     onClick = {
-                                        onUndoStampRecord(undoId)
-                                        lastStampedRecordId = null
+                                        onUndoStampRecords(lastStampedRecordIds)
+                                        lastStampedRecordIds = emptySet()
                                         onNotify("방금 등록한 근무를 취소했습니다")
                                     }
                                 )
                             }
                         }
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
-                            items(state.templates, key = { it.id }) { tpl ->
+                            items(state.templates, key = { it.id }, contentType = { "tpl_chip" }) { tpl ->
                                 val picked = activeStampTemplate?.id == tpl.id
                                 IrisChip(
                                     text = tpl.name,
@@ -324,6 +366,22 @@ fun CalendarScreen(
                                     onClick = { activeStampTemplate = if (picked) null else tpl }
                                 )
                             }
+                        }
+                        if (multiSelectMode && multiSelectedDates.isNotEmpty() && activeStampTemplate != null) {
+                            val tpl = activeStampTemplate!!
+                            IrisSecondaryButton(
+                                text = "선택한 ${multiSelectedDates.size}일에 '${tpl.name}' 적용",
+                                containerColor = semantic.successSoft,
+                                contentColor = semantic.onSuccessSoft,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    val ids = onStampTemplateOnDates(tpl, multiSelectedDates)
+                                    lastStampedRecordIds = ids.toSet()
+                                    onNotify("${ids.size}개 날짜에 '${tpl.name}' 등록됨")
+                                    multiSelectedDates = emptySet()
+                                    multiSelectMode = false
+                                }
+                            )
                         }
                     }
                 }
@@ -392,8 +450,16 @@ fun CalendarScreen(
                                 onClick = { onOpenDetail(targetRec.id, targetRec.date) },
                                 onConfirmVirtual = { onConfirmVirtual(targetRec) },
                                 onExtend = {
-                                    onExtendOneHour(targetRec)
-                                    onNotify("${targetRec.title} 1시간 연장을 반영했습니다")
+                                    onQuickAdjust(targetRec, 60, 0)
+                                    onNotify("${targetRec.title} +1시간 연장을 반영했습니다")
+                                },
+                                onExtendHalfHour = {
+                                    onQuickAdjust(targetRec, 30, 0)
+                                    onNotify("${targetRec.title} +30분 연장을 반영했습니다")
+                                },
+                                onLate = {
+                                    onQuickAdjust(targetRec, 0, 15)
+                                    onNotify("${targetRec.title} 지각 15분 차감을 반영했습니다")
                                 },
                                 onEarlyLeave = { confirmEarlyLeaveRec = targetRec },
                                 onAbsent = { confirmAbsentRec = targetRec },
@@ -420,9 +486,18 @@ fun CalendarScreen(
         onSelect = { ym ->
             navigateToMonth(ym, animate = true)
             selectedDate = ym.atDay(1)
-            onSelectedDateChanged(selectedDate)
             showMonthJumpDialog = false
         }
+    )
+
+    TemplateManagerSheet(
+        visible = showTemplateManager,
+        templates = state.templates,
+        defaultMinWage = state.settings.defaultMinWage,
+        onDismiss = { showTemplateManager = false },
+        onUpsertTemplate = onUpsertTemplate,
+        onDeleteTemplate = onDeleteTemplate,
+        onNotify = onNotify
     )
 
     SubstituteQuickDialog(
@@ -482,6 +557,8 @@ private fun CalendarDayShiftCard(
     onClick: () -> Unit,
     onConfirmVirtual: () -> Unit,
     onExtend: () -> Unit,
+    onExtendHalfHour: () -> Unit = {},
+    onLate: () -> Unit = {},
     onEarlyLeave: () -> Unit,
     onAbsent: () -> Unit,
     onTogglePayment: () -> Unit,
@@ -527,8 +604,10 @@ private fun CalendarDayShiftCard(
                             AlbaStatusPill("조퇴", semantic.warningSoft, semantic.onWarningSoft)
                         }
                     }
+                    val otLabel = item.record?.overtimeMinutes?.takeIf { it > 0 }?.let { " · 연장 +${it}분" }.orEmpty()
+                    val lateLabel = item.record?.lateMinutes?.takeIf { it > 0 }?.let { " · 지각 -${it}분" }.orEmpty()
                     IrisText(
-                        text = "${PayrollCalculator.formatMinutes(item.startMinute)} - ${PayrollCalculator.formatMinutes(item.endMinute)}",
+                        text = "${PayrollCalculator.formatMinutes(item.startMinute)} - ${PayrollCalculator.formatMinutes(item.endMinute)}$otLabel$lateLabel",
                         style = IrisTheme.typography.caption.tnum(),
                         color = colors.contentSecondary
                     )
@@ -568,7 +647,9 @@ private fun CalendarDayShiftCard(
                             AlbaStatusPill("근무 확정", semantic.infoSoft, colors.accentText, onClick = onConfirmVirtual)
                         }
                     }
+                    item { AlbaStatusPill("+30분", semantic.successSoft, semantic.onSuccessSoft, onClick = onExtendHalfHour) }
                     item { AlbaStatusPill("+1시간 연장", semantic.successSoft, semantic.onSuccessSoft, onClick = onExtend) }
+                    item { AlbaStatusPill("지각 -15분", semantic.warningSoft, semantic.onWarningSoft, onClick = onLate) }
                     item { AlbaStatusPill("조퇴", semantic.warningSoft, semantic.onWarningSoft, onClick = onEarlyLeave) }
                     item { AlbaStatusPill("결근", semantic.dangerSoft, semantic.onDangerSoft, onClick = onAbsent) }
                 }

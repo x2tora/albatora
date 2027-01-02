@@ -62,6 +62,7 @@ fun IrisNumberPicker(
     val startIndex = if (wrap) (repeats / 2) * size + (value - range.first) else value - range.first
     val state = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
     val currentChange by rememberUpdatedState(onValueChange)
+    val currentValue by rememberUpdatedState(value)
     val centered by remember {
         derivedStateOf {
             val info = state.layoutInfo
@@ -74,7 +75,7 @@ fun IrisNumberPicker(
     LaunchedEffect(state) {
         snapshotFlow { centered }.distinctUntilChanged().collect { index ->
             val v = range.first + ((index % size) + size) % size
-            if (v != value) haptics.perform(IrisHaptic.Tick)
+            if (v != currentValue) haptics.perform(IrisHaptic.Tick)
             currentChange(v)
         }
     }

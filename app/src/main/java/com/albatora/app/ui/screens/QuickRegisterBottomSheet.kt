@@ -13,8 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,13 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.ShiftConflictDetector
 import com.albatora.app.domain.ShiftTextParser
 import com.albatora.app.model.AlbaToraDataState
+import com.albatora.app.model.AllowanceSettings
 import com.albatora.app.model.BreakPayType
+import com.albatora.app.model.FourMajorInsuranceSelection
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
 import com.albatora.app.model.PaymentStatus
@@ -39,6 +37,7 @@ import com.albatora.app.model.TaxMode
 import com.albatora.app.model.WorkRecord
 import com.albatora.app.ui.theme.AlbaIcons
 import com.albatora.app.ui.theme.AlbaTheme
+import com.albatora.app.ui.theme.AlbaTimePickerDialog
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.tnum
 import dev.irisui.buttons.IrisPrimaryButton
@@ -61,6 +60,7 @@ import java.util.UUID
 fun QuickRegisterBottomSheet(
     show: Boolean,
     state: AlbaToraDataState,
+    today: LocalDate = LocalDate.now(),
     onDismiss: () -> Unit,
     onSaveRecord: (WorkRecord) -> Unit,
     onStartLiveStopwatch: (title: String, iconKey: String, kind: JobKind, payType: PayType, unitAmount: Long, jobId: String?, colorHex: Long) -> Unit,
@@ -73,35 +73,9 @@ fun QuickRegisterBottomSheet(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var today by remember { mutableStateOf(LocalDate.now()) }
     var pasteText by remember(show) { mutableStateOf("") }
     var title by remember(show) { mutableStateOf("") }
-    var date by remember(show) { mutableStateOf(today) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val freshToday = LocalDate.now()
-                if (freshToday != today) {
-                    val prevToday = today
-                    today = freshToday
-                    if (date == prevToday) {
-                        date = freshToday
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(show) {
-        if (show) {
-            val freshToday = LocalDate.now()
-            today = freshToday
-            date = freshToday
-        }
-    }
+    var date by remember(show, today) { mutableStateOf(today) }
     var startMin by remember(show) { mutableIntStateOf(9 * 60) }
     var endMin by remember(show) { mutableIntStateOf(18 * 60) }
     var payType by remember(show) { mutableStateOf(PayType.HOURLY) }
@@ -111,6 +85,25 @@ fun QuickRegisterBottomSheet(
     var selectedIcon by remember(show) { mutableStateOf("store") }
     var selectedJobId by remember(show) { mutableStateOf<String?>(null) }
     var paymentStatus by remember(show) { mutableStateOf(PaymentStatus.UNPAID) }
+    var pickTimeMode by remember { mutableStateOf<String?>(null) }
+
+    val selectedJob = remember(state.jobs, selectedJobId) {
+        selectedJobId?.let { id -> state.jobs.find { it.id == id } }
+    }
+    val draftConflicts = remember(state, date, startMin, endMin, selectedJobId) {
+        if (!show || (state.jobs.isEmpty() && state.records.isEmpty())) emptyList()
+        else ShiftConflictDetector.findConflictsForRecord(
+            state = state,
+            candidate = WorkRecord(
+                id = "__qr_draft__",
+                jobId = selectedJobId,
+                title = title,
+                date = PayrollCalculator.formatDate(date),
+                startMinute = startMin,
+                endMinute = endMin
+            )
+        )
+    }
 
     fun applyParsed(raw: String) {
         val parsed = ShiftTextParser.parse(raw, today)
@@ -204,10 +197,10 @@ fun QuickRegisterBottomSheet(
             // Existing jobs/templates auto-suggest strip
             if (state.jobs.isNotEmpty() || state.templates.isNotEmpty()) {
                 IrisChipRow(contentPadding = PaddingValues(0.dp)) {
-                    items(state.jobs.filter { !it.isArchived }) { job ->
+                    items(state.jobs.filter { !it.isArchived }, key = { "qr_job_${it.id}" }) { job ->
                         IrisChip(
                             text = job.name,
-                            selected = title == job.name,
+                            selected = selectedJobId == job.id,
                             onClick = {
                                 selectedJobId = job.id
                                 title = job.name
@@ -215,10 +208,14 @@ fun QuickRegisterBottomSheet(
                                 amountText = PayrollCalculator.effectiveJobWage(job, date).toString()
                                 selectedColor = job.colorHex
                                 selectedIcon = job.emoji.ifBlank { "store" }
+                                job.schedules.firstOrNull { it.dayOfWeek == date.dayOfWeek.value }?.let { slot ->
+                                    startMin = slot.startMinute
+                                    endMin = slot.endMinute
+                                }
                             }
                         )
                     }
-                    items(state.templates) { tpl ->
+                    items(state.templates, key = { "qr_tpl_${it.id}" }) { tpl ->
                         IrisChip(
                             text = tpl.name,
                             selected = title == tpl.name,
@@ -269,6 +266,28 @@ fun QuickRegisterBottomSheet(
                     )
                 }
             }
+
+            // Time pickers + payment status toggle
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IrisSecondaryButton(
+                    text = "출근 ${PayrollCalculator.formatMinutes(startMin)}",
+                    onClick = { pickTimeMode = "start" },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                IrisSecondaryButton(
+                    text = "퇴근 ${PayrollCalculator.formatMinutes(endMin)}",
+                    onClick = { pickTimeMode = "end" },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            IrisSegmentedTabs(
+                options = listOf("입금 대기", "입금 완료"),
+                selectedIndex = if (paymentStatus == PaymentStatus.UNPAID) 0 else 1,
+                onSelectedChange = { paymentStatus = if (it == 0) PaymentStatus.UNPAID else PaymentStatus.PAID }
+            )
+            ShiftOverlapWarningBanner(conflicts = draftConflicts)
 
             // Pay type & amount
             IrisSegmentedTabs(
@@ -356,12 +375,16 @@ fun QuickRegisterBottomSheet(
                             .filter { it.isNotEmpty() }
                             .distinct()
                         val rawDur = PayrollCalculator.rawDurationMinutes(startMin, endMin)
+                        val matchedJob = selectedJob ?: state.jobs.find { !it.isArchived && it.name == safeTitle }
+                        val nonTaxable = matchedJob?.let {
+                            (it.employerNonTaxableMealPerShift + it.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
+                        } ?: 0L
                         val rec = WorkRecord(
                             id = "rec_${UUID.randomUUID()}",
-                            jobId = state.jobs.find { it.name == safeTitle }?.id,
+                            jobId = matchedJob?.id,
                             title = safeTitle,
                             emoji = selectedIcon,
-                            kind = if (state.jobs.any { it.name == safeTitle }) JobKind.REGULAR else JobKind.SHORT_TERM,
+                            kind = matchedJob?.kind ?: JobKind.SHORT_TERM,
                             colorHex = selectedColor,
                             date = PayrollCalculator.formatDate(date),
                             startMinute = startMin,
@@ -370,7 +393,12 @@ fun QuickRegisterBottomSheet(
                             unitAmount = unit,
                             breakMinutes = PayrollCalculator.recommendedBreakMinutes(rawDur),
                             breakPayType = BreakPayType.UNPAID,
-                            taxMode = if (payType == PayType.DAILY) TaxMode.DAILY_WORKER else TaxMode.NONE,
+                            employerNonTaxableAllowance = nonTaxable,
+                            taxMode = matchedJob?.taxMode ?: if (payType == PayType.DAILY) TaxMode.DAILY_WORKER else TaxMode.NONE,
+                            customTaxRatePercent = matchedJob?.customTaxRatePercent ?: 0.0,
+                            dailyWorkerIncludeLocalTax = matchedJob?.dailyWorkerIncludeLocalTax ?: true,
+                            insuranceComponents = matchedJob?.insuranceComponents ?: FourMajorInsuranceSelection(),
+                            allowance = matchedJob?.allowance ?: AllowanceSettings(),
                             paymentStatus = paymentStatus,
                             tags = parsedTags
                         )
@@ -382,4 +410,15 @@ fun QuickRegisterBottomSheet(
             }
         }
     }
+
+    AlbaTimePickerDialog(
+        visible = pickTimeMode != null,
+        title = if (pickTimeMode == "start") "출근 시각" else "퇴근 시각",
+        initialMinuteOfDay = if (pickTimeMode == "start") startMin else endMin,
+        onDismiss = { pickTimeMode = null },
+        onConfirm = { picked ->
+            if (pickTimeMode == "start") startMin = picked else endMin = picked
+            pickTimeMode = null
+        }
+    )
 }

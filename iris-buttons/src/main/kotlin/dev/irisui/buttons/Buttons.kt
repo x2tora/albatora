@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,6 +66,7 @@ fun IrisPrimaryButton(
 ) {
     val colors = IrisTheme.colors
     val shape = IrisTheme.shapes.pill
+    val brush = remember(color) { accentGradient(color) }
     val minHeight = if (compact) 44.dp else 50.dp
     val resolvedPadding = contentPadding ?: if (compact) {
         PaddingValues(horizontal = 12.dp, vertical = 9.dp)
@@ -88,7 +90,7 @@ fun IrisPrimaryButton(
                 highlightAlpha = 0f,
             )
             .clip(shape)
-            .background(accentGradient(color))
+            .background(brush)
             .touchGlow(strength = 0.28f, enabled = enabled && glow)
             .irisClickable(onClick, enabled, haptic = IrisHaptic.Tap)
             .padding(resolvedPadding),
@@ -209,24 +211,27 @@ fun IrisIconButton(
             // Same material as the toolbar of the real apps (over black: #1E1E1E); only a very faint rim (4.5 %).
             .glass(shape, GlassDefaults.toolbarButton())
             .clip(shape)
-            .touchGlow(strength = 0.135f, radius = 140.dp)
+            .touchGlow(strength = 0.135f, radius = 140.dp, enabled = enabled)
 
-        IconButtonStyle.Filled -> base
-            .touchMotion(
-                enabled = enabled,
-                shape = shape,
-                highlightAlpha = 0f,
-            )
-            .softShadow(
-                shape = shape,
-                blur = 12.dp,
-                color = Color.Black.copy(alpha = if (colors.isDark) 0.36f else 0.16f),
-                offsetY = 4.dp,
-                cutOut = false,
-            )
-            .clip(shape)
-            .background(fabGradient(colors.accent))
-            .touchGlow(strength = 0.28f, radius = 50.dp)
+        IconButtonStyle.Filled -> {
+            val brush = remember(colors.accent) { fabGradient(colors.accent) }
+            base
+                .touchMotion(
+                    enabled = enabled,
+                    shape = shape,
+                    highlightAlpha = 0f,
+                )
+                .softShadow(
+                    shape = shape,
+                    blur = 12.dp,
+                    color = Color.Black.copy(alpha = if (colors.isDark) 0.36f else 0.16f),
+                    offsetY = 4.dp,
+                    cutOut = false,
+                )
+                .clip(shape)
+                .background(brush)
+                .touchGlow(strength = 0.28f, radius = 50.dp, enabled = enabled)
+        }
 
         IconButtonStyle.Plain -> base
             .touchMotion(enabled = enabled, shape = shape, highlight = colors.content)
@@ -255,12 +260,13 @@ fun IrisRoundPlusButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector = IrisIcons.Plus,
-    contentDescription: String? = "Add",
+    contentDescription: String? = "추가",
     color: Color = IrisTheme.colors.accent,
     size: Dp = 56.dp,
 ) {
     val colors = IrisTheme.colors
     val shape = IrisTheme.shapes.pill
+    val brush = remember(color) { fabGradient(color) }
     Box(
         modifier
             .size(size)
@@ -277,7 +283,7 @@ fun IrisRoundPlusButton(
                 cutOut = false,
             )
             .clip(shape)
-            .background(fabGradient(color))
+            .background(brush)
             .touchGlow(strength = 0.3f, radius = 70.dp)
             // The Clock add button is one of the few things that vibrate on tap.
             .irisClickable(onClick, haptic = IrisHaptic.Tap),

@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -32,7 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -131,8 +130,6 @@ fun AlbaSurfaceCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     containerColor: Color = AlbaIris.colors.surfaceBase,
-    borderColor: Color = AlbaIris.colors.borderSubtle,
-    borderWidth: Dp = 0.dp,
     shape: Shape = AlbaIris.shapes.lg,
     contentPadding: PaddingValues = PaddingValues(AlbaIris.spacing.md),
     showShadow: Boolean = true,
@@ -152,13 +149,9 @@ fun AlbaSurfaceCard(
         .clip(shape)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
-            val borderStroke = if (borderWidth > 0.dp) Stroke(width = borderWidth.toPx() * 2f) else null
             onDrawWithContent {
                 drawOutline(outline, color = resolvedBg)
                 drawContent()
-                if (borderStroke != null) {
-                    drawOutline(outline, color = borderColor, style = borderStroke)
-                }
             }
         }
 
@@ -212,7 +205,6 @@ fun AlbaGroupedSurface(
     modifier: Modifier = Modifier,
     dividerStart: Dp = 16.dp,
     color: Color = AlbaIris.colors.surfaceBase,
-    borderColor: Color = AlbaIris.colors.borderSubtle,
     shape: Shape = AlbaIris.shapes.lg,
     content: GroupedListScope.() -> Unit
 ) {
@@ -233,7 +225,6 @@ fun AlbaGroupedSurface(
 fun AlbaMetricTile(
     modifier: Modifier = Modifier,
     containerColor: Color = AlbaIris.colors.surfaceElevated,
-    borderColor: Color = AlbaIris.colors.borderSubtle,
     shape: Shape = AlbaIris.shapes.sm,
     contentPadding: PaddingValues = PaddingValues(AlbaIris.spacing.sm),
     onClick: (() -> Unit)? = null,
@@ -348,16 +339,21 @@ fun AlbaSquircleShimmer(
     Box(
         modifier = modifier
             .clip(shape)
-            .drawBehind {
-                val travel = size.width * 2.2f
-                val startX = -size.width * 0.6f + travel * phase
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(base, highlight, base),
-                        start = Offset(startX, 0f),
-                        end = Offset(startX + size.width * 0.7f, size.height)
-                    )
+            .drawWithCache {
+                val bandWidth = size.width * 0.7f
+                val brush = Brush.linearGradient(
+                    colors = listOf(base, highlight, base),
+                    start = Offset.Zero,
+                    end = Offset(bandWidth, size.height)
                 )
+                onDrawBehind {
+                    drawRect(color = base)
+                    val travel = size.width * 2.2f
+                    val startX = -size.width * 0.6f + travel * phase
+                    withTransform({ translate(left = startX) }) {
+                        drawRect(brush = brush, size = androidx.compose.ui.geometry.Size(bandWidth, size.height))
+                    }
+                }
             }
     )
 }

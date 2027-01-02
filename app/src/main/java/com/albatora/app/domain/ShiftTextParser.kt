@@ -2,6 +2,7 @@ package com.albatora.app.domain
 
 import com.albatora.app.model.PayType
 import java.time.LocalDate
+import kotlin.math.roundToLong
 
 data class ParsedShiftDraft(
     val title: String? = null,
@@ -23,11 +24,17 @@ object ShiftTextParser {
     private val wonRegex = Regex("""(\d{1,3}(?:,\d{3})+|\d{4,7})\s*원""")
     private val tagRegex = Regex("""#([\p{L}\p{N}_-]+)""")
 
+    private fun resolveYearForMonth(month: Int, today: LocalDate): Int = when {
+        today.monthValue == 12 && month == 1 -> today.year + 1
+        today.monthValue == 1 && month == 12 -> today.year - 1
+        else -> today.year
+    }
+
     fun parse(raw: String, today: LocalDate = LocalDate.now()): ParsedShiftDraft {
         val text = raw.trim()
         if (text.isEmpty()) return ParsedShiftDraft()
 
-        // Date
+        // Date (with Dec -> Jan / Jan -> Dec year rollover)
         val date = when {
             fullDateRegex.containsMatchIn(text) -> {
                 val m = fullDateRegex.find(text)!!
@@ -35,13 +42,19 @@ object ShiftTextParser {
             }
             koreanDateRegex.containsMatchIn(text) -> {
                 val m = koreanDateRegex.find(text)!!
-                runCatching { LocalDate.of(today.year, m.groupValues[1].toInt(), m.groupValues[2].toInt()) }.getOrNull()
+                val mo = m.groupValues[1].toInt()
+                val dy = m.groupValues[2].toInt()
+                val yr = resolveYearForMonth(mo, today)
+                runCatching { LocalDate.of(yr, mo, dy) }.getOrNull()
             }
             shortDateRegex.containsMatchIn(text) -> {
                 val m = shortDateRegex.find(text)!!
                 val mo = m.groupValues[1].toInt()
                 val dy = m.groupValues[2].toInt()
-                if (mo in 1..12 && dy in 1..31) runCatching { LocalDate.of(today.year, mo, dy) }.getOrNull() else null
+                if (mo in 1..12 && dy in 1..31) {
+                    val yr = resolveYearForMonth(mo, today)
+                    runCatching { LocalDate.of(yr, mo, dy) }.getOrNull()
+                } else null
             }
             text.contains("어제") -> today.minusDays(1)
             text.contains("내일") -> today.plusDays(1)
@@ -49,7 +62,7 @@ object ShiftTextParser {
             else -> null
         }
 
-        // Time range
+        // Time range (accepts 24:00 as end time)
         var startMin: Int? = null
         var endMin: Int? = null
         val tm = timeRangeRegex.find(text)
@@ -58,7 +71,9 @@ object ShiftTextParser {
             val sm = tm.groupValues[2].toInt()
             val eh = tm.groupValues[3].toInt()
             val em = tm.groupValues[4].toInt()
-            if (sh in 0..23 && sm in 0..59 && eh in 0..23 && em in 0..59) {
+            val validStart = sh in 0..23 && sm in 0..59
+            val validEnd = (eh in 0..23 && em in 0..59) || (eh == 24 && em == 0)
+            if (validStart && validEnd) {
                 startMin = sh * 60 + sm
                 endMin = eh * 60 + em
             }
@@ -74,7 +89,7 @@ object ShiftTextParser {
         val wonMatch = wonRegex.find(text)
         when {
             manMatch != null -> {
-                amount = (manMatch.groupValues[1].toDouble() * 10_000.0).toLong()
+                amount = (manMatch.groupValues[1].toDouble() * 10_000.0).roundToLong()
                 payType = if (explicitHourly) PayType.HOURLY else PayType.DAILY
             }
             wonMatch != null -> {

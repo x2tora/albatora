@@ -3,7 +3,6 @@ package dev.irisui.effects
 import android.graphics.BlendModeColorFilter
 import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.BlendMode
@@ -23,9 +22,7 @@ data class GlassLayer(val color: Color, val blendMode: BlendMode)
 /**
  * The recipe of every glass surface of ColorOS 17, matched on a OnePlus 15: the backdrop is blurred with a Gaussian of
  * [blur], then passed through [layers], each one a
- * colour blended with its own blend mode. Nothing else is involved, in particular there is no flat translucent tint:
- * Overlay / ColorDodge keep the colours of what is behind the glass, Luminosity keeps its hue but takes the colour's
- * brightness.
+ * colour blended with its own blend mode.
  */
 @Immutable
 data class GlassMaterial(
@@ -40,7 +37,7 @@ data class GlassMaterial(
 ) {
     /**
      * The colour this material produces over a uniform, opaque background. Used as the stand-in where blur effects
-     * are not available (API < 31) and by the catalog's blur lab.
+     * are not available (API < 31).
      */
     fun over(background: Color): Color {
         var r = background.red
@@ -70,7 +67,6 @@ private fun blend(src: Color, mode: BlendMode, dr: Float, dg: Float, db: Float):
         BlendMode.Overlay -> for (i in 0..2) x[i] = if (d[i] < 0.5f) 2f * s[i] * d[i] else 1f - 2f * (1f - s[i]) * (1f - d[i])
         BlendMode.ColorDodge -> for (i in 0..2) x[i] = if (d[i] <= 0f) 0f else if (s[i] >= 1f) 1f else minOf(1f, d[i] / (1f - s[i]))
         BlendMode.Luminosity -> {
-            // W3C non-separable blend (SetLum / ClipColor, weights 0.30 / 0.59 / 0.11).
             val sl = 0.3f * s[0] + 0.59f * s[1] + 0.11f * s[2]
             val dl = 0.3f * d[0] + 0.59f * d[1] + 0.11f * d[2]
             val c = floatArrayOf(d[0] + sl - dl, d[1] + sl - dl, d[2] + sl - dl)
@@ -105,8 +101,7 @@ private fun BlendMode.toAndroid(): android.graphics.BlendMode = when (this) {
 
 /**
  * Builds the render effect chain of the material (`RenderEffect.createBlurEffect(r, r, MIRROR)` followed by one
- * `BlendModeColorFilter` per layer). The blur mirrors at the edges of the glass, so only the content behind the glass
- * itself shows up in it, exactly like the real thing.
+ * `BlendModeColorFilter` per layer).
  */
 @RequiresApi(31)
 internal fun GlassMaterial.buildRenderEffect(blurPx: Float): androidx.compose.ui.graphics.RenderEffect {
@@ -123,83 +118,73 @@ internal fun GlassMaterial.buildRenderEffect(blurPx: Float): androidx.compose.ui
 }
 
 /**
- * The materials of ColorOS 17, matched on a OnePlus 15: view level materials (bars, buttons) and window level
- * materials (popup menu, dialog, bottom sheet).
- *
- * All blur values are pixels at 480 dpi in the system, converted to dp here (3 px = 1 dp). The window level radius
- * units of the system (160 popup, 200 dialog, 400 sheet) are 6 units per pixel of Gaussian sigma.
+ * Cached static [GlassMaterial] presets matched to ColorOS 17.
+ * Reusing singleton instances avoids per-recomposition allocations and preserves structural equality.
  */
 object GlassMaterials {
     private fun px(v: Float): Dp = (v / 3f).dp
     private fun c(argb: Long) = Color(argb)
 
-    /** Floating bottom navigation pill. Over black it is #1B1B1B (dark) and keeps the hue of the page behind it. */
-    fun bottomBar(dark: Boolean) = if (dark) {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0x80666666), BlendMode.Overlay), GlassLayer(c(0xB3262626), BlendMode.Luminosity)))
-    } else {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0xB3666666), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
+    private val bottomBarDark = GlassMaterial(px(25f), listOf(GlassLayer(c(0x80666666), BlendMode.Overlay), GlassLayer(c(0xB3262626), BlendMode.Luminosity)))
+    private val bottomBarLight = GlassMaterial(px(25f), listOf(GlassLayer(c(0xB3666666), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
+
+    private val topBarDark = GlassMaterial(px(20f), listOf(GlassLayer(c(0xCC262626), BlendMode.SrcOver), GlassLayer(c(0xB37F7F7F), BlendMode.Overlay)))
+    private val topBarLight = GlassMaterial(px(20f), listOf(GlassLayer(c(0x66333333), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
+
+    private val topBarNoBlurDark = GlassMaterial(0.dp, listOf(GlassLayer(c(0xCC262626), BlendMode.SrcOver), GlassLayer(c(0xB37F7F7F), BlendMode.Overlay)))
+    private val topBarNoBlurLight = GlassMaterial(0.dp, listOf(GlassLayer(c(0x66333333), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
+
+    private val searchBarLight = GlassMaterial(0.dp, listOf(GlassLayer(c(0xD6333333), BlendMode.ColorDodge), GlassLayer(c(0x66F5F5F5), BlendMode.Luminosity)))
+
+    private val secondaryButtonDark = GlassMaterial(px(25f), listOf(GlassLayer(c(0x33FFFFFF), BlendMode.SrcOver), GlassLayer(c(0x00FFFFFF), BlendMode.SrcOver)))
+    private val secondaryButtonLight = GlassMaterial(px(25f), listOf(GlassLayer(c(0xCCFFFFFF), BlendMode.SrcOver), GlassLayer(c(0x00FFFFFF), BlendMode.SrcOver)))
+
+    private val transparentButtonPreset = GlassMaterial(px(25f), listOf(GlassLayer(c(0x3F333333), BlendMode.Overlay), GlassLayer(c(0x3FFFFFFF), BlendMode.Luminosity)))
+
+    private val segmentButtonDark = GlassMaterial(px(25f), listOf(GlassLayer(c(0x7F7F7F7F), BlendMode.Overlay), GlassLayer(c(0x99262626), BlendMode.Luminosity)))
+    private val segmentButtonLight = GlassMaterial(px(25f), listOf(GlassLayer(c(0x7F333333), BlendMode.ColorDodge), GlassLayer(c(0x99EFEFEF), BlendMode.Luminosity)))
+
+    private val chipTabDarkSelected = GlassMaterial(px(40f), listOf(GlassLayer(c(0xA6505050), BlendMode.Luminosity), GlassLayer(c(0x4CA7A7A7), BlendMode.Overlay)))
+    private val chipTabDarkUnselected = GlassMaterial(px(40f), listOf(GlassLayer(c(0x33B2B2B2), BlendMode.Luminosity), GlassLayer(c(0x33303030), BlendMode.Overlay)))
+    private val chipTabLightSelected = GlassMaterial(px(40f), listOf(GlassLayer(c(0x66A3A1A1), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
+    private val chipTabLightUnselected = GlassMaterial(px(40f), listOf(GlassLayer(c(0x144E4E4E), BlendMode.ColorDodge), GlassLayer(c(0x14606060), BlendMode.Luminosity)))
+
+    private val popupDark = GlassMaterial(px(160f / 6f), listOf(GlassLayer(c(0xCC221E36), BlendMode.SrcOver)), sampleOutside = true)
+    private val popupLight = GlassMaterial(px(160f / 6f), listOf(GlassLayer(c(0x99CDCDCD), BlendMode.Luminosity), GlassLayer(c(0xBFEEEEEE), BlendMode.ColorDodge)), sampleOutside = true)
+
+    private val dialogDark = GlassMaterial(px(200f / 6f), listOf(GlassLayer(c(0xD9231F38), BlendMode.SrcOver)), sampleOutside = true)
+    private val dialogLight = GlassMaterial(px(200f / 6f), listOf(GlassLayer(c(0xF5FFFFFF), BlendMode.SrcOver)), sampleOutside = true)
+
+    private val bottomSheetDark = GlassMaterial(px(400f / 6f), listOf(GlassLayer(c(0xE0211D34), BlendMode.SrcOver)), sampleOutside = true)
+    private val bottomSheetLight = GlassMaterial(px(400f / 6f), listOf(GlassLayer(c(0xF2FFFFFF), BlendMode.SrcOver)), sampleOutside = true)
+
+    fun bottomBar(dark: Boolean) = if (dark) bottomBarDark else bottomBarLight
+
+    fun topBar(dark: Boolean, blur: Boolean = true) = when {
+        dark && blur -> topBarDark
+        dark -> topBarNoBlurDark
+        blur -> topBarLight
+        else -> topBarNoBlurLight
     }
 
-    /** Top bar, toolbar buttons and the search bar (which uses it without blur). Over black it is #1E1E1E (dark). */
-    fun topBar(dark: Boolean, blur: Boolean = true) = if (dark) {
-        GlassMaterial(if (blur) px(20f) else 0.dp, listOf(GlassLayer(c(0xCC262626), BlendMode.SrcOver), GlassLayer(c(0xB37F7F7F), BlendMode.Overlay)))
-    } else {
-        GlassMaterial(if (blur) px(20f) else 0.dp, listOf(GlassLayer(c(0x66333333), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
-    }
+    fun searchBar(dark: Boolean) = if (dark) topBarNoBlurDark else searchBarLight
 
-    /** Search bar: the top bar colours without blur (light uses slightly stronger layers). */
-    fun searchBar(dark: Boolean) = if (dark) {
-        topBar(true, blur = false)
-    } else {
-        GlassMaterial(0.dp, listOf(GlassLayer(c(0xD6333333), BlendMode.ColorDodge), GlassLayer(c(0x66F5F5F5), BlendMode.Luminosity)))
-    }
+    fun secondaryButton(dark: Boolean) = if (dark) secondaryButtonDark else secondaryButtonLight
 
-    /** Secondary button on top of blurred content: a plain white veil. */
-    fun secondaryButton(dark: Boolean) = if (dark) {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0x33FFFFFF), BlendMode.SrcOver), GlassLayer(c(0x00FFFFFF), BlendMode.SrcOver)))
-    } else {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0xCCFFFFFF), BlendMode.SrcOver), GlassLayer(c(0x00FFFFFF), BlendMode.SrcOver)))
-    }
+    fun transparentButton() = transparentButtonPreset
 
-    fun transparentButton() =
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0x3F333333), BlendMode.Overlay), GlassLayer(c(0x3FFFFFFF), BlendMode.Luminosity)))
-
-    fun segmentButton(dark: Boolean) = if (dark) {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0x7F7F7F7F), BlendMode.Overlay), GlassLayer(c(0x99262626), BlendMode.Luminosity)))
-    } else {
-        GlassMaterial(px(25f), listOf(GlassLayer(c(0x7F333333), BlendMode.ColorDodge), GlassLayer(c(0x99EFEFEF), BlendMode.Luminosity)))
-    }
+    fun segmentButton(dark: Boolean) = if (dark) segmentButtonDark else segmentButtonLight
 
     fun chipTab(dark: Boolean, selected: Boolean) = when {
-        dark && selected -> GlassMaterial(px(40f), listOf(GlassLayer(c(0xA6505050), BlendMode.Luminosity), GlassLayer(c(0x4CA7A7A7), BlendMode.Overlay)))
-        dark -> GlassMaterial(px(40f), listOf(GlassLayer(c(0x33B2B2B2), BlendMode.Luminosity), GlassLayer(c(0x33303030), BlendMode.Overlay)))
-        selected -> GlassMaterial(px(40f), listOf(GlassLayer(c(0x66A3A1A1), BlendMode.ColorDodge), GlassLayer(c(0x99F5F5F5), BlendMode.Luminosity)))
-        else -> GlassMaterial(px(40f), listOf(GlassLayer(c(0x144E4E4E), BlendMode.ColorDodge), GlassLayer(c(0x14606060), BlendMode.Luminosity)))
+        dark && selected -> chipTabDarkSelected
+        dark -> chipTabDarkUnselected
+        selected -> chipTabLightSelected
+        else -> chipTabLightUnselected
     }
 
-    /**
-     * Popup menu (system blur radius 160, blend mode "glow overlay"): the mix colour is blended with Luminosity, so the
-     * colours behind the popup stay vivid, then the second colour is laid over it with Overlay.
-     */
-    fun popup(dark: Boolean) = if (dark) {
-        GlassMaterial(px(160f / 6f), listOf(GlassLayer(c(0xCC221E36), BlendMode.SrcOver)), sampleOutside = true)
-    } else {
-        GlassMaterial(px(160f / 6f), listOf(GlassLayer(c(0x99CDCDCD), BlendMode.Luminosity), GlassLayer(c(0xBFEEEEEE), BlendMode.ColorDodge)), sampleOutside = true)
-    }
+    fun popup(dark: Boolean) = if (dark) popupDark else popupLight
 
-    /** Dialog (system blur radius 200): dark violet-tinted glass in dark/AMOLED, crisp white veil in light. */
-    fun dialog(dark: Boolean) = if (dark) {
-        GlassMaterial(px(200f / 6f), listOf(GlassLayer(c(0xD9231F38), BlendMode.SrcOver)), sampleOutside = true)
-    } else {
-        GlassMaterial(px(200f / 6f), listOf(GlassLayer(c(0xF5FFFFFF), BlendMode.SrcOver)), sampleOutside = true)
-    }
+    fun dialog(dark: Boolean) = if (dark) dialogDark else dialogLight
 
-    /** Bottom sheet (system blur radius 400, the strongest blur in the system). */
-    fun bottomSheet(dark: Boolean) = if (dark) {
-        GlassMaterial(px(400f / 6f), listOf(GlassLayer(c(0xE0211D34), BlendMode.SrcOver)), sampleOutside = true)
-    } else {
-        GlassMaterial(px(400f / 6f), listOf(GlassLayer(c(0xF2FFFFFF), BlendMode.SrcOver)), sampleOutside = true)
-    }
+    fun bottomSheet(dark: Boolean) = if (dark) bottomSheetDark else bottomSheetLight
 }
-
-internal val ApiForRenderEffect: Boolean get() = Build.VERSION.SDK_INT >= 31

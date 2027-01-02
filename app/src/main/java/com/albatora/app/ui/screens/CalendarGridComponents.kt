@@ -1,6 +1,8 @@
 package com.albatora.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,17 +47,22 @@ import dev.irisui.core.IrisIcons
 import dev.irisui.core.IrisText
 import dev.irisui.core.IrisTheme
 import dev.irisui.effects.IrisHaptic
+import dev.irisui.effects.LocalColorOSHaptics
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
+private val MEDIUM_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+
 @Composable
 internal fun CalendarMonthGridCard(
     visibleMonth: YearMonth,
     today: LocalDate,
     selectedDate: LocalDate,
+    multiSelectedDates: Set<LocalDate> = emptySet(),
+    multiSelectMode: Boolean = false,
     pagerState: PagerState,
     baseMonth: YearMonth,
     basePageIndex: Int,
@@ -115,7 +122,7 @@ internal fun CalendarMonthGridCard(
                                     CalendarDayCell(
                                         cellDate = cellDate,
                                         dayOfWeekColumn = i,
-                                        isSelected = cellDate == selectedDate,
+                                        isSelected = if (multiSelectMode) cellDate in multiSelectedDates else cellDate == selectedDate,
                                         isToday = cellDate == today,
                                         items = pageDayItems[cellDate].orEmpty().filter { it.status != ShiftStatus.ABSENT },
                                         onClick = { onSelectDate(cellDate) },
@@ -235,6 +242,7 @@ private fun CalendarDayCell(
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
+    val haptics = LocalColorOSHaptics.current
     val dayNet = items.sumOf { it.estimatedNetPay }
     val hasUnpaid = items.any { it.paymentStatus == PaymentStatus.UNPAID && !it.isVirtualFuture }
     val virtualCount = items.count { it.isVirtualSchedule }
@@ -245,9 +253,7 @@ private fun CalendarDayCell(
     val labelRecorded = if (recordedCount > 0) stringResource(R.string.calendar_day_shift_count, recordedCount) else null
     val labelVirtual = if (virtualCount > 0) stringResource(R.string.calendar_day_virtual_count, virtualCount) else null
     val labelUnpaid = if (hasUnpaid) stringResource(R.string.calendar_day_unpaid_flag) else null
-    val formattedDate = remember(cellDate) {
-        cellDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-    }
+    val formattedDate = remember(cellDate) { cellDate.format(MEDIUM_DATE_FMT) }
     val cellContentDescription = remember(formattedDate, labelRecorded, labelVirtual, labelNoShifts, dayNet, labelUnpaid) {
         buildList {
             add(formattedDate)
@@ -272,28 +278,31 @@ private fun CalendarDayCell(
         6 -> colors.accentText
         else -> colors.content
     }
+    // Lightweight clickable cell (avoids allocating touchMotion drag controllers on all 42 cells per page).
     Box(
         modifier = modifier
             .height(52.dp)
+            .clip(AlbaIris.shapes.xs)
+            .background(
+                when {
+                    isSelected -> colors.accent
+                    isToday -> colors.surfaceVariant
+                    else -> Color.Transparent
+                }
+            )
             .semantics(mergeDescendants = true) {
                 contentDescription = cellContentDescription
                 if (cellStateDescription != null) {
                     stateDescription = cellStateDescription
                 }
             }
-            .albaPressable(
-                shape = AlbaIris.shapes.xs,
-                pressedScale = 0.96f,
-                haptic = IrisHaptic.Tick,
-                highlightAlpha = 0f,
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 role = Role.Button,
-                onClick = onClick
-            )
-            .background(
-                when {
-                    isSelected -> colors.accent
-                    isToday -> colors.surfaceVariant
-                    else -> Color.Transparent
+                onClick = {
+                    haptics.perform(IrisHaptic.Tick)
+                    onClick()
                 }
             )
             .padding(vertical = AlbaIris.spacing.xxs, horizontal = 2.dp)

@@ -6,8 +6,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -44,6 +47,9 @@ enum class InstallLaunchOutcome {
 object AppUpdater {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/x2tora/albatora/releases/latest"
+    private const val PREFS_NAME = "albatora_updater_prefs"
+    private const val KEY_ETAG = "latest_release_etag"
+    private const val KEY_LAST_BODY = "latest_release_body"
 
     /**
      * Parses a version string such as "v1.0.3" or "1.0.2-beta" into numeric segments.
@@ -58,10 +64,6 @@ object AppUpdater {
         }
     }
 
-    /**
-     * Parses a trailing hotfix level such as "_hotfix" (-> 1) or "_hotfix2" (-> 2).
-     * Returns 0 when no hotfix suffix is present.
-     */
     private fun parseHotfixLevel(version: String): Int {
         val cleaned = version.trim().removePrefix("v").removePrefix("V")
             .substringBefore('+')
@@ -70,10 +72,6 @@ object AppUpdater {
         return match.groupValues[1].toIntOrNull() ?: 1
     }
 
-    /**
-     * Normalizes version segments so a 3-part "_hotfix" release (e.g. "1.1.4_hotfix")
-     * aligns with 4-part hotfix tags (e.g. "1.1.4.1_hotfix") used for legacy client compatibility.
-     */
     private fun parseComparableSegments(version: String): List<Int> {
         val base = parseVersionSegments(version)
         if (base.isEmpty()) return emptyList()
@@ -85,9 +83,6 @@ object AppUpdater {
         }
     }
 
-    /**
-     * Returns true strictly when remoteVersion represents a newer version than currentVersion.
-     */
     fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
         val remote = parseComparableSegments(remoteVersion)
         val current = parseComparableSegments(currentVersion)
@@ -102,9 +97,6 @@ object AppUpdater {
         return false
     }
 
-    /**
-     * Picks the best matching APK asset for the device's supported ABIs, falling back to universal.
-     */
     fun selectBestApkAsset(
         assets: List<ReleaseApkAsset>,
         supportedAbis: List<String>
@@ -131,11 +123,71 @@ object AppUpdater {
         return apkAssets.first() to "apk"
     }
 
+    internal fun isHttpsUrl(rawUrl: String): Boolean =
+        rawUrl.trim().startsWith("https://", ignoreCase = true)
+
+    private fun parseReleaseBody(
+        bodyText: String,
+        currentVersionName: String,
+        supportedAbis: List<String>
+    ): UpdateCheckOutcome {
+        val json = JSONObject(bodyText)
+        if (json.optBoolean("draft", false)) {
+            return UpdateCheckOutcome.UpToDate(currentVersionName)
+        }
+
+        val tagName = json.optString("tag_name", "").trim()
+        val remoteClean = tagName.removePrefix("v").removePrefix("V")
+        if (!isNewerVersion(remoteClean, currentVersionName)) {
+            return UpdateCheckOutcome.UpToDate(
+                remoteClean.ifBlank { currentVersionName }
+            )
+        }
+
+        val assetsJson = json.optJSONArray("assets")
+        val parsedAssets = buildList {
+            if (assetsJson != null) {
+                for (i in 0 until assetsJson.length()) {
+                    val item = assetsJson.optJSONObject(i) ?: continue
+                    val name = item.optString("name", "")
+                    val downloadUrl = item.optString("browser_download_url", "")
+                    val size = item.optLong("size", 0L)
+                    if (name.isNotBlank() && isHttpsUrl(downloadUrl)) {
+                        add(ReleaseApkAsset(name = name, downloadUrl = downloadUrl, sizeBytes = size))
+                    }
+                }
+            }
+        }
+
+        val (selectedAsset, abiLabel) = selectBestApkAsset(parsedAssets, supportedAbis)
+            ?: return UpdateCheckOutcome.Failed("설치 가능한 APK 파일을 찾지 못했습니다.")
+
+        val title = json.optString("name", tagName).ifBlank { tagName }
+        val notes = json.optString("body", "").trim()
+        val htmlUrl = json.optString("html_url", "")
+
+        return UpdateCheckOutcome.UpdateAvailable(
+            RemoteReleaseInfo(
+                versionName = remoteClean.ifBlank { tagName },
+                releaseTitle = title,
+                releaseNotes = notes,
+                htmlUrl = htmlUrl,
+                selectedAsset = selectedAsset,
+                matchedAbiLabel = abiLabel
+            )
+        )
+    }
+
     suspend fun checkLatestRelease(
         currentVersionName: String,
-        supportedAbis: List<String> = Build.SUPPORTED_ABIS.toList()
+        supportedAbis: List<String> = Build.SUPPORTED_ABIS.toList(),
+        context: Context? = null,
+        bypassCache: Boolean = false
     ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
+        val prefs = context?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedEtag = if (!bypassCache) prefs?.getString(KEY_ETAG, null) else null
+        val savedBody = if (!bypassCache) prefs?.getString(KEY_LAST_BODY, null) else null
         try {
             val url = URL(LATEST_RELEASE_API)
             conn = (url.openConnection() as HttpURLConnection).apply {
@@ -144,59 +196,36 @@ object AppUpdater {
                 readTimeout = 8000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "AlbaTora-Android/$currentVersionName")
+                if (!savedEtag.isNullOrBlank()) {
+                    setRequestProperty("If-None-Match", savedEtag)
+                }
             }
 
             val status = conn.responseCode
+            if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return@withContext if (!savedBody.isNullOrBlank()) {
+                    runCatching { parseReleaseBody(savedBody, currentVersionName, supportedAbis) }
+                        .getOrElse { UpdateCheckOutcome.UpToDate(currentVersionName) }
+                } else {
+                    UpdateCheckOutcome.UpToDate(currentVersionName)
+                }
+            }
             if (status !in 200..299) {
                 return@withContext UpdateCheckOutcome.Failed("서버 응답 오류 (HTTP $status)")
             }
 
             val bodyText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = JSONObject(bodyText)
-            if (json.optBoolean("draft", false)) {
-                return@withContext UpdateCheckOutcome.UpToDate(currentVersionName)
+            val etag = conn.getHeaderField("ETag")
+            if (prefs != null && !etag.isNullOrBlank()) {
+                prefs.edit()
+                    .putString(KEY_ETAG, etag)
+                    .putString(KEY_LAST_BODY, bodyText)
+                    .apply()
             }
 
-            val tagName = json.optString("tag_name", "").trim()
-            val remoteClean = tagName.removePrefix("v").removePrefix("V")
-            if (!isNewerVersion(remoteClean, currentVersionName)) {
-                return@withContext UpdateCheckOutcome.UpToDate(
-                    remoteClean.ifBlank { currentVersionName }
-                )
-            }
-
-            val assetsJson = json.optJSONArray("assets")
-            val parsedAssets = buildList {
-                if (assetsJson != null) {
-                    for (i in 0 until assetsJson.length()) {
-                        val item = assetsJson.optJSONObject(i) ?: continue
-                        val name = item.optString("name", "")
-                        val downloadUrl = item.optString("browser_download_url", "")
-                        val size = item.optLong("size", 0L)
-                        if (name.isNotBlank() && downloadUrl.isNotBlank()) {
-                            add(ReleaseApkAsset(name = name, downloadUrl = downloadUrl, sizeBytes = size))
-                        }
-                    }
-                }
-            }
-
-            val (selectedAsset, abiLabel) = selectBestApkAsset(parsedAssets, supportedAbis)
-                ?: return@withContext UpdateCheckOutcome.Failed("설치 가능한 APK 파일을 찾지 못했습니다.")
-
-            val title = json.optString("name", tagName).ifBlank { tagName }
-            val notes = json.optString("body", "").trim()
-            val htmlUrl = json.optString("html_url", "")
-
-            UpdateCheckOutcome.UpdateAvailable(
-                RemoteReleaseInfo(
-                    versionName = remoteClean.ifBlank { tagName },
-                    releaseTitle = title,
-                    releaseNotes = notes,
-                    htmlUrl = htmlUrl,
-                    selectedAsset = selectedAsset,
-                    matchedAbiLabel = abiLabel
-                )
-            )
+            parseReleaseBody(bodyText, currentVersionName, supportedAbis)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UpdateCheckOutcome.Failed(e.localizedMessage ?: "네트워크 연결을 확인해 주세요.")
         } finally {
@@ -210,16 +239,19 @@ object AppUpdater {
         onProgress: (Float, Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val targetFile = File(updatesDir, "albatora-update.apk")
+        val tempFile = File(updatesDir, "albatora-update.apk.part")
         try {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             updatesDir.listFiles()?.forEach { old -> old.delete() }
 
-            val targetFile = File(updatesDir, "albatora-update.apk")
-            val tempFile = File(updatesDir, "albatora-update.apk.part")
-
             var activeUrl = asset.downloadUrl
+            if (!isHttpsUrl(activeUrl)) {
+                error("보안상 HTTPS 다운로드 URL만 허용됩니다.")
+            }
             var redirects = 0
             while (true) {
+                coroutineContext.ensureActive()
                 conn?.disconnect()
                 conn = (URL(activeUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
@@ -232,7 +264,11 @@ object AppUpdater {
                     val loc = conn.getHeaderField("Location")
                         ?: error("다운로드 리다이렉트 경로가 비어 있습니다.")
                     if (++redirects > 6) error("리다이렉트 횟수를 초과했습니다.")
-                    activeUrl = URL(URL(activeUrl), loc).toString()
+                    val resolved = URL(URL(activeUrl), loc).toString()
+                    if (!isHttpsUrl(resolved)) {
+                        error("보안상 HTTP 다운그레이드 리다이렉트를 차단했습니다.")
+                    }
+                    activeUrl = resolved
                     continue
                 }
                 if (code !in 200..299) {
@@ -249,6 +285,7 @@ object AppUpdater {
                     var read: Int
                     var lastEmitMs = 0L
                     while (input.read(buffer).also { read = it } != -1) {
+                        coroutineContext.ensureActive()
                         output.write(buffer, 0, read)
                         downloaded += read
                         val nowMs = System.currentTimeMillis()
@@ -266,11 +303,16 @@ object AppUpdater {
                 }
             }
 
+            coroutineContext.ensureActive()
             if (targetFile.exists()) targetFile.delete()
             check(tempFile.renameTo(targetFile)) { "다운로드한 APK 파일을 준비할 수 없습니다." }
             onProgress(1f, downloaded, maxOf(totalBytes, downloaded))
             Result.success(targetFile)
+        } catch (ce: CancellationException) {
+            tempFile.delete()
+            throw ce
         } catch (e: Exception) {
+            tempFile.delete()
             Result.failure(e)
         } finally {
             conn?.disconnect()

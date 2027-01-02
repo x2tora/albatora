@@ -1,11 +1,13 @@
 package com.albatora.app.domain
 
+import androidx.compose.runtime.Immutable
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.ShiftStatus
 import com.albatora.app.model.TaxMode
 import java.time.YearMonth
 import kotlin.math.roundToLong
 
+@Immutable
 data class MonthlyTrendPoint(
     val month: YearMonth,
     val label: String,
@@ -16,6 +18,7 @@ data class MonthlyTrendPoint(
     val shiftCount: Int
 )
 
+@Immutable
 data class WorkplaceShare(
     val key: String,
     val title: String,
@@ -26,6 +29,7 @@ data class WorkplaceShare(
     val effectiveHourlyWon: Long
 )
 
+@Immutable
 data class PayBreakdownSummary(
     val basePay: Long,
     val weeklyHolidayPay: Long,
@@ -34,9 +38,11 @@ data class PayBreakdownSummary(
     val taxAndFeeDeductions: Long,
     val expenses: Long,
     val netPay: Long,
-    val extraDeductions: Long = 0L
+    val extraDeductions: Long = 0L,
+    val nonTaxableAllowance: Long = 0L
 )
 
+@Immutable
 data class GoalAndThresholdInsight(
     val monthTargetWon: Long,
     val monthCurrentWon: Long,
@@ -48,6 +54,7 @@ data class GoalAndThresholdInsight(
     val annualThresholdFraction: Float
 )
 
+@Immutable
 data class AnalyticsDashboardSnapshot(
     val months: List<MonthlyTrendPoint>,
     val workplaceShares: List<WorkplaceShare>,
@@ -78,6 +85,7 @@ object AnalyticsCalculator {
         var totalDeductions = 0L
         var totalExpenses = 0L
         var totalExtraDeductions = 0L
+        var totalNonTaxable = 0L
         var totalNet = 0L
         var totalMinutes = 0
 
@@ -109,6 +117,7 @@ object AnalyticsCalculator {
             totalDeductions += (summary.totalTaxAmount + summary.totalAgencyFee)
             totalExpenses += summary.totalExpenses
             totalExtraDeductions += summary.totalExtraDeduction
+            totalNonTaxable += summary.totalNonTaxableAllowance
             totalNet += summary.totalNetPay
             totalMinutes += summary.totalWorkMinutes
 
@@ -147,7 +156,8 @@ object AnalyticsCalculator {
                         taxableGross = wh.weeklyHolidayPay,
                         taxMode = job.taxMode,
                         customTaxRatePercent = job.customTaxRatePercent,
-                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
+                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                        insuranceComponents = job.insuranceComponents
                     )
                 }
                 acc.netPay += (wh.weeklyHolidayPay - whTax)
@@ -221,7 +231,8 @@ object AnalyticsCalculator {
                 taxAndFeeDeductions = totalDeductions,
                 expenses = totalExpenses,
                 netPay = totalNet,
-                extraDeductions = totalExtraDeductions
+                extraDeductions = totalExtraDeductions,
+                nonTaxableAllowance = totalNonTaxable
             ),
             goalInsight = GoalAndThresholdInsight(
                 monthTargetWon = monthGoal,

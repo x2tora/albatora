@@ -35,8 +35,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.R
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.ShiftConflictDetector
+import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.AllowanceSettings
 import com.albatora.app.model.BreakPayType
+import com.albatora.app.model.FourMajorInsuranceSelection
 import com.albatora.app.model.Job
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
@@ -44,6 +47,7 @@ import com.albatora.app.model.PaydayHolidayRule
 import com.albatora.app.model.ScheduleSlot
 import com.albatora.app.model.SettlementPeriodMode
 import com.albatora.app.model.TaxMode
+import com.albatora.app.model.WageRevision
 import com.albatora.app.model.WeeklyHolidayRule
 import com.albatora.app.ui.theme.AlbaColorPickerDialog
 import com.albatora.app.ui.theme.AlbaDatePickerDialog
@@ -83,6 +87,7 @@ fun AddEditRegularJobScreen(
     existingJob: Job?,
     defaultMinWage: Long,
     prefillHourlyWage: Long? = null,
+    allState: AlbaToraDataState = AlbaToraDataState(),
     onBack: () -> Unit,
     onSave: (Job) -> Unit,
     onDelete: ((String) -> Unit)? = null,
@@ -122,10 +127,28 @@ fun AddEditRegularJobScreen(
         mutableStateOf((existingJob?.baseAmount ?: prefillHourlyWage ?: defaultMinWage).toString())
     }
     var taxMode by remember { mutableStateOf(existingJob?.taxMode ?: TaxMode.NONE) }
+    var customTaxRateText by remember { mutableStateOf(existingJob?.customTaxRatePercent?.takeIf { it > 0.0 }?.toString().orEmpty()) }
+    var dailyWorkerLocalTax by remember { mutableStateOf(existingJob?.dailyWorkerIncludeLocalTax ?: true) }
+    var insuranceComponents by remember { mutableStateOf(existingJob?.insuranceComponents ?: FourMajorInsuranceSelection()) }
+    var nonTaxableMealText by remember { mutableStateOf(existingJob?.employerNonTaxableMealPerShift?.takeIf { it > 0L }?.toString().orEmpty()) }
+    var nonTaxableTransportText by remember { mutableStateOf(existingJob?.employerNonTaxableTransportPerShift?.takeIf { it > 0L }?.toString().orEmpty()) }
     var nightEnabled by remember { mutableStateOf(existingJob?.allowance?.nightAllowanceEnabled ?: false) }
     var overtimeEnabled by remember { mutableStateOf(existingJob?.allowance?.overtimeAllowanceEnabled ?: false) }
     var holidayEnabled by remember { mutableStateOf(existingJob?.allowance?.holidayAllowanceEnabled ?: false) }
+    var holidayIncludesWeekends by remember { mutableStateOf(existingJob?.allowance?.holidayIncludesWeekends ?: true) }
     var weeklyHolidayEnabled by remember { mutableStateOf(existingJob?.weeklyHoliday?.enabled ?: true) }
+    var excludeOnAbsence by remember { mutableStateOf(existingJob?.weeklyHoliday?.excludeOnAbsenceOrEarlyLeave ?: true) }
+    var forceIncludeUnder15h by remember { mutableStateOf(existingJob?.weeklyHoliday?.forceIncludeUnder15h ?: false) }
+    var settlementMode by remember { mutableStateOf(existingJob?.settlementMode ?: SettlementPeriodMode.FIRST_TO_END) }
+    var settlementCutoffText by remember { mutableStateOf((existingJob?.settlementCutoffDay ?: 25).toString()) }
+    var settlementCustomStartText by remember { mutableStateOf((existingJob?.settlementCustomStartDay ?: 1).toString()) }
+    var settlementCustomEndText by remember { mutableStateOf((existingJob?.settlementCustomEndDay ?: 31).toString()) }
+    var settlementPrevMonthCycle by remember { mutableStateOf(existingJob?.settlementPrevMonthCycle ?: true) }
+    var wageHistory by remember { mutableStateOf(existingJob?.wageHistory.orEmpty()) }
+    var showAddWageRevision by remember { mutableStateOf(false) }
+    var revDateIso by remember { mutableStateOf(PayrollCalculator.formatDate(LocalDate.now())) }
+    var revAmountText by remember { mutableStateOf(defaultMinWage.toString()) }
+    var showRevDatePicker by remember { mutableStateOf(false) }
     var paydayText by remember { mutableStateOf((existingJob?.paydayDay ?: 10).toString()) }
     var paydayRule by remember { mutableStateOf(existingJob?.paydayHolidayRule ?: PaydayHolidayRule.PREV_BUSINESS_DAY) }
     var selectedDays by remember {
@@ -182,6 +205,23 @@ fun AddEditRegularJobScreen(
         daySlots = daySlots + (dow to transform(current))
     }
 
+    val draftSlots = remember(selectedDays, perDayScheduleEnabled, daySlots, defaultStart, defaultEnd, defaultFixedBreakEnabled, defaultFixedBreakStart, defaultFixedBreakEnd, defaultAutoBreak, defaultBreakMinutesText, defaultBreakPayType) {
+        selectedDays.sorted().map { dow ->
+            if (perDayScheduleEnabled) (daySlots[dow] ?: buildDefaultSlot(dow)).copy(dayOfWeek = dow)
+            else buildDefaultSlot(dow)
+        }
+    }
+    val overlapConflicts = remember(allState.jobs, existingJob, isArchived, draftSlots) {
+        if (allState.jobs.isEmpty() || isArchived || draftSlots.isEmpty()) emptyList()
+        else ShiftConflictDetector.findConflictsForJob(
+            state = allState,
+            candidate = (existingJob ?: Job(id = "__draft__", name = name)).copy(
+                schedules = draftSlots,
+                isArchived = isArchived
+            )
+        )
+    }
+
     IrisLargeTitleScaffold(
         title = if (isEditing) "고정 근무 수정" else "고정 근무 등록",
         scrollOffset = listState.titleScrollOffset(),
@@ -222,12 +262,31 @@ fun AddEditRegularJobScreen(
                         colorHex = colorHex,
                         payType = payType,
                         baseAmount = wage,
+                        wageHistory = wageHistory.sortedBy { it.effectiveFromDate },
                         scheduleStartDate = scheduleStartDate,
                         schedules = slots,
                         taxMode = taxMode,
-                        allowance = AllowanceSettings(nightEnabled, overtimeEnabled, holidayEnabled),
-                        weeklyHoliday = WeeklyHolidayRule(enabled = weeklyHolidayEnabled),
-                        settlementMode = existingJob?.settlementMode ?: SettlementPeriodMode.FIRST_TO_END,
+                        customTaxRatePercent = customTaxRateText.toDoubleOrNull()?.coerceIn(0.0, 99.0) ?: 0.0,
+                        dailyWorkerIncludeLocalTax = dailyWorkerLocalTax,
+                        insuranceComponents = insuranceComponents,
+                        employerNonTaxableMealPerShift = nonTaxableMealText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                        employerNonTaxableTransportPerShift = nonTaxableTransportText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                        allowance = (existingJob?.allowance ?: AllowanceSettings()).copy(
+                            nightAllowanceEnabled = nightEnabled,
+                            overtimeAllowanceEnabled = overtimeEnabled,
+                            holidayAllowanceEnabled = holidayEnabled,
+                            holidayIncludesWeekends = holidayIncludesWeekends
+                        ),
+                        weeklyHoliday = (existingJob?.weeklyHoliday ?: WeeklyHolidayRule()).copy(
+                            enabled = weeklyHolidayEnabled,
+                            excludeOnAbsenceOrEarlyLeave = excludeOnAbsence,
+                            forceIncludeUnder15h = forceIncludeUnder15h
+                        ),
+                        settlementMode = settlementMode,
+                        settlementCutoffDay = (settlementCutoffText.toIntOrNull() ?: 25).coerceIn(1, 28),
+                        settlementCustomStartDay = (settlementCustomStartText.toIntOrNull() ?: 1).coerceIn(1, 31),
+                        settlementCustomEndDay = (settlementCustomEndText.toIntOrNull() ?: 31).coerceIn(1, 31),
+                        settlementPrevMonthCycle = settlementPrevMonthCycle,
                         paydayDay = (paydayText.toIntOrNull() ?: 10).coerceIn(1, 31),
                         paydayHolidayRule = paydayRule,
                         memo = memo.trim(),
@@ -265,7 +324,7 @@ fun AddEditRegularJobScreen(
                             horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(AlbaIcons.WorkplaceCatalog) { spec ->
+                            items(AlbaIcons.WorkplaceCatalog, key = { it.id }, contentType = { "workplace_icon" }) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
                                     modifier = Modifier
@@ -323,6 +382,50 @@ fun AddEditRegularJobScreen(
                             textStyle = IrisTheme.typography.body.tnum(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IrisText(
+                                text = "시급 변동 이력 (${wageHistory.size}건)",
+                                style = IrisTheme.typography.sectionHeader,
+                                color = colors.contentSecondary
+                            )
+                            AlbaStatusPill(
+                                text = "+ 이력 추가",
+                                backgroundColor = semantic.infoSoft,
+                                contentColor = colors.accentText,
+                                onClick = {
+                                    revAmountText = wageText.ifBlank { defaultMinWage.toString() }
+                                    showAddWageRevision = true
+                                }
+                            )
+                        }
+                        wageHistory.sortedBy { it.effectiveFromDate }.forEach { rev ->
+                            AlbaMetricTile(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IrisText(
+                                        text = "${rev.effectiveFromDate} ~  ${PayrollCalculator.formatWon(rev.hourlyOrBaseAmount)}",
+                                        style = IrisTheme.typography.caption.tnum(),
+                                        color = colors.content
+                                    )
+                                    AlbaStatusPill(
+                                        text = "삭제",
+                                        backgroundColor = semantic.dangerSoft,
+                                        contentColor = semantic.onDangerSoft,
+                                        onClick = { wageHistory = wageHistory.filterNot { it == rev } }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -635,6 +738,7 @@ fun AddEditRegularJobScreen(
                             onClick = { showStartDatePicker = true },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        ShiftOverlapWarningBanner(conflicts = overlapConflicts)
                     }
                 }
             }
@@ -664,10 +768,44 @@ fun AddEditRegularJobScreen(
                             )
                             IrisSwitch(weeklyHolidayEnabled, { weeklyHolidayEnabled = it })
                         }
+                        if (weeklyHolidayEnabled) {
+                            IrisChipRow(contentPadding = PaddingValues(0.dp)) {
+                                item { IrisChip("결근 시 제외", excludeOnAbsence, { excludeOnAbsence = !excludeOnAbsence }) }
+                                item { IrisChip("15h 미만 강제 포함", forceIncludeUnder15h, { forceIncludeUnder15h = !forceIncludeUnder15h }) }
+                            }
+                        }
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
                             item { IrisChip("야간 1.5x", nightEnabled, { nightEnabled = !nightEnabled }) }
                             item { IrisChip("연장 1.5x", overtimeEnabled, { overtimeEnabled = !overtimeEnabled }) }
                             item { IrisChip("휴일 1.5x", holidayEnabled, { holidayEnabled = !holidayEnabled }) }
+                            if (holidayEnabled) {
+                                item { IrisChip("주말 포함", holidayIncludesWeekends, { holidayIncludesWeekends = !holidayIncludesWeekends }) }
+                            }
+                        }
+                        IrisText(
+                            text = "비과세 식대 · 교통비 (회당 지급, 과세 제외)",
+                            style = IrisTheme.typography.sectionHeader,
+                            color = colors.contentSecondary
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IrisTextField(
+                                value = nonTaxableMealText,
+                                onValueChange = { nonTaxableMealText = it.filter(Char::isDigit).take(7) },
+                                placeholder = "0",
+                                label = "비과세 식대 (원)",
+                                textStyle = IrisTheme.typography.body.tnum(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            IrisTextField(
+                                value = nonTaxableTransportText,
+                                onValueChange = { nonTaxableTransportText = it.filter(Char::isDigit).take(7) },
+                                placeholder = "0",
+                                label = "비과세 교통비 (원)",
+                                textStyle = IrisTheme.typography.body.tnum(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         IrisText(
                             text = "세금 유형",
@@ -676,9 +814,84 @@ fun AddEditRegularJobScreen(
                             modifier = Modifier.padding(top = AlbaIris.spacing.xxs)
                         )
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
-                            items(listOf(TaxMode.NONE, TaxMode.FREELANCE_3_3, TaxMode.INSURANCE_4, TaxMode.DAILY_WORKER)) { mode ->
+                            items(TaxMode.entries, key = { it.name }) { mode ->
                                 IrisChip(mode.shortLabel, taxMode == mode, { taxMode = mode })
                             }
+                        }
+                        TaxParityDetailsSection(
+                            taxMode = taxMode,
+                            customTaxRateText = customTaxRateText,
+                            onCustomTaxRateChange = { customTaxRateText = it },
+                            dailyWorkerIncludeLocalTax = dailyWorkerLocalTax,
+                            onDailyWorkerLocalTaxChange = { dailyWorkerLocalTax = it },
+                            insuranceComponents = insuranceComponents,
+                            onInsuranceComponentsChange = { insuranceComponents = it }
+                        )
+                        IrisText(
+                            text = "정산 기간 기준",
+                            style = IrisTheme.typography.sectionHeader,
+                            color = colors.contentSecondary,
+                            modifier = Modifier.padding(top = AlbaIris.spacing.xxs)
+                        )
+                        IrisChipRow(contentPadding = PaddingValues(0.dp)) {
+                            items(SettlementPeriodMode.entries, key = { it.name }) { mode ->
+                                IrisChip(
+                                    text = when (mode) {
+                                        SettlementPeriodMode.FIRST_TO_END -> "1일~말일"
+                                        SettlementPeriodMode.PREV_N_PLUS_1_TO_N -> "N+1일~N일"
+                                        SettlementPeriodMode.CUSTOM_RANGE -> "직접 구간"
+                                    },
+                                    selected = settlementMode == mode,
+                                    onClick = { settlementMode = mode }
+                                )
+                            }
+                        }
+                        when (settlementMode) {
+                            SettlementPeriodMode.PREV_N_PLUS_1_TO_N -> {
+                                IrisTextField(
+                                    value = settlementCutoffText,
+                                    onValueChange = { settlementCutoffText = it.filter(Char::isDigit).take(2) },
+                                    placeholder = "25",
+                                    label = "정산 마감일 N (1~28)",
+                                    textStyle = IrisTheme.typography.body.tnum(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+                            SettlementPeriodMode.CUSTOM_RANGE -> {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    IrisTextField(
+                                        value = settlementCustomStartText,
+                                        onValueChange = { settlementCustomStartText = it.filter(Char::isDigit).take(2) },
+                                        placeholder = "1",
+                                        label = "시작일 (1~31)",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IrisTextField(
+                                        value = settlementCustomEndText,
+                                        onValueChange = { settlementCustomEndText = it.filter(Char::isDigit).take(2) },
+                                        placeholder = "31",
+                                        label = "종료일 (1~31)",
+                                        textStyle = IrisTheme.typography.body.tnum(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            SettlementPeriodMode.FIRST_TO_END -> Unit
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IrisText(
+                                text = "전월 근무분 → 익월 월급날 정산",
+                                style = IrisTheme.typography.bodySmall,
+                                color = colors.contentSecondary
+                            )
+                            IrisSwitch(settlementPrevMonthCycle, { settlementPrevMonthCycle = it })
                         }
                         IrisTextField(
                             value = paydayText,
@@ -830,6 +1043,56 @@ fun AddEditRegularJobScreen(
         initialColorHex = colorHex,
         onDismiss = { showColorPicker = false },
         onSelect = { colorHex = it }
+    )
+
+    IrisDialog(
+        visible = showAddWageRevision,
+        onDismissRequest = { showAddWageRevision = false },
+        title = "시급 변동 이력 추가",
+        confirmText = "추가",
+        dismissText = "취소",
+        onConfirm = {
+            val amount = revAmountText.toLongOrNull()?.coerceAtLeast(1L)
+            if (amount != null) {
+                wageHistory = (wageHistory.filterNot { it.effectiveFromDate == revDateIso } +
+                    WageRevision(effectiveFromDate = revDateIso, hourlyOrBaseAmount = amount))
+                    .sortedBy { it.effectiveFromDate }
+            }
+            showAddWageRevision = false
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IrisSecondaryButton(
+                    text = "적용 시작일: $revDateIso",
+                    onClick = { showRevDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                IrisTextField(
+                    value = revAmountText,
+                    onValueChange = { revAmountText = it.filter(Char::isDigit).take(7) },
+                    placeholder = defaultMinWage.toString(),
+                    label = "적용 금액 (원)",
+                    textStyle = IrisTheme.typography.body.tnum(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        }
+    )
+
+    AlbaDatePickerDialog(
+        visible = showRevDatePicker,
+        title = "시급 적용 시작일",
+        initialDate = PayrollCalculator.parseDate(revDateIso),
+        onDismiss = { showRevDatePicker = false },
+        onConfirm = { picked ->
+            revDateIso = PayrollCalculator.formatDate(picked)
+            showRevDatePicker = false
+        }
     )
 
     IrisDialog(

@@ -22,7 +22,7 @@ fun Modifier.irisClickable(
     haptic: IrisHaptic? = null,
     indication: Indication? = null,
     role: Role? = Role.Button,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    interactionSource: MutableInteractionSource? = if (indication != null) remember { MutableInteractionSource() } else null,
 ): Modifier {
     val haptics = LocalColorOSHaptics.current
     return this.clickable(

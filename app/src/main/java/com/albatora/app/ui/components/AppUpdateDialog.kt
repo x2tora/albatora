@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,18 +42,24 @@ import dev.irisui.inputs.IrisProgressBar
 import dev.irisui.popups.IrisDialogContainer
 import java.util.Locale
 
+@Immutable
 sealed interface AppUpdatePhase {
+    @Immutable
     data class Available(val release: RemoteReleaseInfo) : AppUpdatePhase
+    @Immutable
     data class Downloading(
         val release: RemoteReleaseInfo,
         val progress: Float,
         val downloadedBytes: Long,
         val totalBytes: Long
     ) : AppUpdatePhase
+    @Immutable
     data class ReadyToInstall(val release: RemoteReleaseInfo, val needsPermission: Boolean = false) : AppUpdatePhase
+    @Immutable
     data class Error(val release: RemoteReleaseInfo?, val message: String) : AppUpdatePhase
 }
 
+@Immutable
 data class AppUpdateUiState(
     val currentVersionName: String,
     val isChecking: Boolean = false,
@@ -71,6 +78,7 @@ fun AppUpdateDialog(
     uiState: AppUpdateUiState,
     onDismiss: () -> Unit,
     onStartDownload: () -> Unit,
+    onCancelDownload: () -> Unit = {},
     onInstallReadyApk: () -> Unit,
     onOpenPermissionSettings: () -> Unit = {}
 ) {
@@ -209,6 +217,12 @@ fun AppUpdateDialog(
                                 style = IrisTheme.typography.caption.tnum(),
                                 color = colors.contentSecondary,
                                 textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            IrisSecondaryButton(
+                                text = "다운로드 취소",
+                                onClick = onCancelDownload,
+                                compact = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

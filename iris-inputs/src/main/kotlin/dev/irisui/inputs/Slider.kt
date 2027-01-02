@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -15,6 +14,7 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -29,12 +29,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
@@ -42,7 +41,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -399,77 +397,101 @@ fun IrisSlider(
                     }
                 },
         ) {
-            Canvas(
+            val shadowColorArgb = if (colors.isDark) 0x40000000 else 0x1A000000
+            val needsOffscreen = light.value > 0.003f
+            Spacer(
                 Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-            ) {
-                // The real seek bar is a 28 dp high view whose 20 dp bar is inset by 4 dp on both sides.
-                val inset = 4.dp.toPx()
-                val h = 20.dp.toPx()
-                val top = (size.height - h) / 2f
-                val centerY = size.height / 2f
-                val barLeft = inset
-                val barRight = size.width - inset
-                val travelLeft = barLeft + h / 2f
-                val travelRight = barRight - h / 2f
-                val thumbX = travelLeft + thumb.value.coerceIn(-0.05f, 1.05f) * (travelRight - travelLeft)
-                val fillEnd = min(barRight, thumbX + h / 2f)
-                val corner = CornerRadius(h / 2f)
-                val barSize = Size(barRight - barLeft, h)
-
-                drawRoundRect(colors.trackEmpty, Offset(barLeft, top), barSize, corner)
-                val markRadius = 3.dp.toPx()
-                val marks = if (stepped && showMarks) (0..gaps).map { travelLeft + it / gaps.toFloat() * (travelRight - travelLeft) } else emptyList()
-                // marks on the empty part of the bar
-                marks.forEach { x -> if (x >= fillEnd - markRadius) drawCircle(colors.contentTertiary, markRadius, Offset(x, centerY)) }
-                drawRoundRect(colors.accent, Offset(barLeft, top), Size(fillEnd - barLeft, h), corner)
-                // marks on the fill
-                marks.forEach { x -> if (x < fillEnd - markRadius) drawCircle(Color.White, markRadius, Offset(x, centerY)) }
-
-                // The light spot: a color dodge that is strongest at the thumb and falls off like a gaussian.
-                val spot = light.value
-                if (spot > 0.003f) {
-                    val radius = 160.dp.toPx()
-                    val dodge = Color(0xFF595959)
-                    val bar = Path().apply { addRoundRect(RoundRect(barLeft, top, barRight, top + h, corner)) }
-                    clipPath(bar) {
-                        drawRect(
-                            Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0f to dodge.copy(alpha = 1f),
-                                    0.125f to dodge.copy(alpha = 0.95f),
-                                    0.25f to dodge.copy(alpha = 0.81f),
-                                    0.375f to dodge.copy(alpha = 0.62f),
-                                    0.5f to dodge.copy(alpha = 0.43f),
-                                    0.625f to dodge.copy(alpha = 0.27f),
-                                    0.78f to dodge.copy(alpha = 0.13f),
-                                    0.94f to dodge.copy(alpha = 0.04f),
-                                    1f to dodge.copy(alpha = 0f),
-                                ),
-                                center = Offset(thumbX, centerY),
-                                radius = radius,
-                            ),
-                            alpha = spot,
-                            blendMode = BlendMode.ColorDodge,
+                    .graphicsLayer {
+                        compositingStrategy = if (needsOffscreen) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    }
+                    .drawWithCache {
+                        val inset = 4.dp.toPx()
+                        val h = 20.dp.toPx()
+                        val top = (size.height - h) / 2f
+                        val centerY = size.height / 2f
+                        val barLeft = inset
+                        val barRight = size.width - inset
+                        val travelLeft = barLeft + h / 2f
+                        val travelRight = barRight - h / 2f
+                        val corner = CornerRadius(h / 2f)
+                        val barSize = Size(barRight - barLeft, h)
+                        val barTopLeft = Offset(barLeft, top)
+                        val barPath = Path().apply { addRoundRect(RoundRect(barLeft, top, barRight, top + h, corner)) }
+                        val markRadius = 3.dp.toPx()
+                        val marks = if (stepped && showMarks) {
+                            FloatArray(gaps + 1) { travelLeft + it / gaps.toFloat() * (travelRight - travelLeft) }
+                        } else {
+                            FloatArray(0)
+                        }
+                        val spotRadius = 160.dp.toPx()
+                        val spotShader = android.graphics.RadialGradient(
+                            0f, 0f, spotRadius,
+                            SliderSpotColors, SliderSpotStops,
+                            android.graphics.Shader.TileMode.CLAMP,
                         )
-                    }
-                }
+                        val spotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            shader = spotShader
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                blendMode = android.graphics.BlendMode.COLOR_DODGE
+                            }
+                        }
+                        val thumbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.WHITE
+                            setShadowLayer(2.dp.toPx(), 0f, 2.dp.toPx(), shadowColorArgb)
+                        }
+                        val dotBase = 6.dp.toPx()
+                        onDrawBehind {
+                            val thumbX = travelLeft + thumb.value.coerceIn(-0.05f, 1.05f) * (travelRight - travelLeft)
+                            val fillEnd = min(barRight, thumbX + h / 2f)
 
-                // 12 dp white dot, 16 dp while held (diameter x1.33), with the thumb shadow of the stock sliders.
-                val dot = 6.dp.toPx() * (1f + 0.333f * dotGrowth)
-                val shadowColor = if (colors.isDark) Color(0x40000000) else Color(0x1A000000)
-                drawIntoCanvas { canvas ->
-                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        color = android.graphics.Color.WHITE
-                        // thumb shadow: 2 dp blur, 2 dp down
-                        setShadowLayer(2.dp.toPx(), 0f, 2.dp.toPx(), shadowColor.toArgb())
-                    }
-                    canvas.nativeCanvas.drawCircle(thumbX, centerY, dot, paint)
-                }
-            }
+                            drawRoundRect(colors.trackEmpty, barTopLeft, barSize, corner)
+                            for (i in marks.indices) {
+                                val x = marks[i]
+                                if (x >= fillEnd - markRadius) drawCircle(colors.contentTertiary, markRadius, Offset(x, centerY))
+                            }
+                            drawRoundRect(colors.accent, barTopLeft, Size(fillEnd - barLeft, h), corner)
+                            for (i in marks.indices) {
+                                val x = marks[i]
+                                if (x < fillEnd - markRadius) drawCircle(Color.White, markRadius, Offset(x, centerY))
+                            }
+
+                            val spot = light.value
+                            if (spot > 0.003f) {
+                                spotPaint.alpha = (spot * 255f + 0.5f).toInt().coerceIn(0, 255)
+                                clipPath(barPath) {
+                                    drawIntoCanvas { canvas ->
+                                        val native = canvas.nativeCanvas
+                                        native.save()
+                                        native.translate(thumbX, centerY)
+                                        native.drawCircle(0f, 0f, spotRadius, spotPaint)
+                                        native.restore()
+                                    }
+                                }
+                            }
+
+                            val dot = dotBase * (1f + 0.333f * dotGrowth)
+                            drawIntoCanvas { canvas ->
+                                canvas.nativeCanvas.drawCircle(thumbX, centerY, dot, thumbPaint)
+                            }
+                        }
+                    },
+            )
         }
         if (endIcon != null) IrisIcon(endIcon, null, tint = colors.contentSecondary, size = 24.dp)
     }
 }
+
+private val SliderSpotStops = floatArrayOf(0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.78f, 0.94f, 1f)
+private val SliderSpotColors = intArrayOf(
+    0xFF595959.toInt(),
+    0xF2595959.toInt(),
+    0xCF595959.toInt(),
+    0x9E595959.toInt(),
+    0x6E595959.toInt(),
+    0x45595959.toInt(),
+    0x21595959.toInt(),
+    0x0A595959.toInt(),
+    0x00595959,
+)

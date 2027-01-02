@@ -2,7 +2,6 @@ package com.albatora.app
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -30,7 +29,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.albatora.app.model.ThemeOption
 import com.albatora.app.ui.screens.MainScaffoldScreen
 import com.albatora.app.ui.theme.AlbaIrisApp
-import com.albatora.app.util.AppLocaleHelper
 import com.albatora.app.viewmodel.AlbaToraViewModel
 import com.albatora.app.widget.AlbaToraWidgetUpdater
 
@@ -56,10 +54,6 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) {
             applySystemBarAppearance(currentEffectiveDark)
         }
-    }
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLocaleHelper.wrapContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,8 +136,7 @@ class MainActivity : ComponentActivity() {
 
             AlbaIrisApp(
                 themeOption = state.settings.themeOption,
-                amoledBlack = state.settings.amoledBlackEnabled,
-                wideDualLayoutEnabled = state.settings.wideDualLayoutEnabled
+                amoledBlack = state.settings.amoledBlackEnabled
             ) {
                 MainScaffoldScreen(
                     viewModel = viewModel,

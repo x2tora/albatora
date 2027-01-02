@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,30 @@ class ToolbarAction(
     /** Shown in the warning colour (a delete action). */
     val destructive: Boolean = false,
     val tint: Color = Color.Unspecified,
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is ToolbarAction &&
+                label == other.label &&
+                icon == other.icon &&
+                onClick === other.onClick &&
+                enabled == other.enabled &&
+                destructive == other.destructive &&
+                tint == other.tint
+            )
 
+    override fun hashCode(): Int {
+        var r = label.hashCode()
+        r = 31 * r + icon.hashCode()
+        r = 31 * r + System.identityHashCode(onClick)
+        r = 31 * r + enabled.hashCode()
+        r = 31 * r + destructive.hashCode()
+        r = 31 * r + tint.hashCode()
+        return r
+    }
+}
+
+private val ToolbarShowSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
 private val ItemWidth = 72.dp
 private val ToolbarMargin = 16.dp
 private val ToolbarInset = 8.dp
@@ -70,16 +93,17 @@ fun IrisFloatingToolbar(
     visible: Boolean = true,
     backdrop: Backdrop? = LocalBackdrop.current,
 ) {
-    val show by animateFloatAsState(if (visible) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 420f), label = "toolbarShow")
-    if (!visible && show < 0.01f) return
+    val showState = animateFloatAsState(if (visible) 1f else 0f, ToolbarShowSpring, label = "toolbarShow")
+    val isShown by remember(visible) { derivedStateOf { visible || showState.value >= 0.01f } }
+    if (!isShown) return
     val shape = IrisTheme.shapes.pill
-    val colors = IrisTheme.colors
     var moreOpen by remember { mutableStateOf(false) }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .padding(horizontal = ToolbarMargin)
             .graphicsLayer {
+                val show = showState.value
                 alpha = show.coerceIn(0f, 1f)
                 val s = 0.85f + 0.15f * show
                 scaleX = s

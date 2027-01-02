@@ -42,6 +42,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
     private val _loadError = MutableStateFlow<String?>(null)
     val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
+    private val bootPrefs = appContext.getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE)
     private var lastAutoSnapshotMs: Long = 0L
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,7 +73,13 @@ class AlbaToraStateHolder private constructor(context: Context) {
     init {
         persistScope.launch {
             val loaded = loadStateSync()
-            AutoBackupWorker.syncSchedule(appContext, !loaded.settings.autoBackupTreeUri.isNullOrBlank())
+            val backupEnabled = !loaded.settings.autoBackupTreeUri.isNullOrBlank()
+            val wasScheduled = bootPrefs.getBoolean(KEY_AUTO_BACKUP_SCHEDULED, false)
+            // Avoid waking WorkManager + Room on cold start when auto-backup was never enabled.
+            if (backupEnabled || wasScheduled) {
+                AutoBackupWorker.syncSchedule(appContext, backupEnabled)
+                bootPrefs.edit().putBoolean(KEY_AUTO_BACKUP_SCHEDULED, backupEnabled).apply()
+            }
         }
     }
 
@@ -117,18 +124,40 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     private fun enqueueDbWrite(
         nextStateForSync: AlbaToraDataState,
+        syncService: Boolean = true,
+        syncReminders: Boolean = true,
+        syncWidgets: Boolean = true,
         dbAction: () -> Unit
     ) {
         val seq = persistSeq.incrementAndGet()
         persistScope.launch {
             dbAction()
             if (seq == persistSeq.get()) {
-                syncForegroundService(nextStateForSync)
-                ShiftReminderScheduler.sync(appContext, nextStateForSync)
-                AlbaToraWidgetUpdater.updateAll(appContext)
+                if (syncService) syncForegroundService(nextStateForSync)
+                if (syncReminders) ShiftReminderScheduler.sync(appContext, nextStateForSync)
+                if (syncWidgets) AlbaToraWidgetUpdater.updateAll(appContext)
             }
         }
     }
+
+    private fun remindersSettingsChanged(a: AppSettings, b: AppSettings): Boolean =
+        a.preShiftReminderEnabled != b.preShiftReminderEnabled ||
+            a.preShiftReminderMinutes != b.preShiftReminderMinutes ||
+            a.postShiftReminderEnabled != b.postShiftReminderEnabled ||
+            a.paydayReminderEnabled != b.paydayReminderEnabled
+
+    private fun serviceSettingsChanged(a: AppSettings, b: AppSettings): Boolean =
+        a.ongoingNotificationEnabled != b.ongoingNotificationEnabled ||
+            a.autoDndEnabled != b.autoDndEnabled
+
+    private fun widgetSliceChanged(before: AlbaToraDataState, next: AlbaToraDataState): Boolean =
+        before.jobs != next.jobs ||
+            before.records != next.records ||
+            before.activeStopwatches != next.activeStopwatches ||
+            before.scheduledRuntimes != next.scheduledRuntimes ||
+            before.tangibleItems != next.tangibleItems ||
+            before.settings.widgetConfig != next.settings.widgetConfig ||
+            before.settings.selectedTangibleItemId != next.settings.selectedTangibleItemId
 
     private fun mutateAndEnqueue(
         transform: (AlbaToraDataState) -> AlbaToraDataState,
@@ -147,11 +176,24 @@ class AlbaToraStateHolder private constructor(context: Context) {
         val next = nextState ?: return
         if (before != next) {
             if (before.settings.autoBackupTreeUri != next.settings.autoBackupTreeUri) {
+                val enabled = !next.settings.autoBackupTreeUri.isNullOrBlank()
                 autoBackupScope.launch {
-                    AutoBackupWorker.syncSchedule(appContext, !next.settings.autoBackupTreeUri.isNullOrBlank())
+                    AutoBackupWorker.syncSchedule(appContext, enabled)
+                    bootPrefs.edit().putBoolean(KEY_AUTO_BACKUP_SCHEDULED, enabled).apply()
                 }
             }
-            enqueueDbWrite(next) { dbAction(before, next) }
+            val liveSliceChanged = before.jobs != next.jobs ||
+                before.records != next.records ||
+                before.activeStopwatches != next.activeStopwatches ||
+                before.scheduledRuntimes != next.scheduledRuntimes
+            enqueueDbWrite(
+                nextStateForSync = next,
+                syncService = liveSliceChanged || serviceSettingsChanged(before.settings, next.settings),
+                syncReminders = before.jobs != next.jobs ||
+                    before.records != next.records ||
+                    remindersSettingsChanged(before.settings, next.settings),
+                syncWidgets = widgetSliceChanged(before, next)
+            ) { dbAction(before, next) }
             if (triggerAutoBackup) {
                 scheduleDebouncedAutoBackup(next)
             }
@@ -407,8 +449,13 @@ class AlbaToraStateHolder private constructor(context: Context) {
         mutateAndEnqueue(
             transform = { st ->
                 val job = st.jobs.find { it.id == jobId } ?: return@mutateAndEnqueue st
-                val alreadyExists = st.records.any { it.jobId == jobId && it.date == dateIso }
-                if (alreadyExists) return@mutateAndEnqueue st
+                val daySlotsCount = job.schedules.count {
+                    it.dayOfWeek == PayrollCalculator.parseDate(dateIso).dayOfWeek.value
+                }
+                val explicitForDay = st.records.filter { it.jobId == jobId && it.date == dateIso }
+                if (PayrollCalculator.isSlotOverriddenByExplicit(slot.startMinute, daySlotsCount, explicitForDay)) {
+                    return@mutateAndEnqueue st
+                }
                 val shiftDate = PayrollCalculator.parseDate(dateIso)
                 val wage = PayrollCalculator.effectiveJobWage(job, shiftDate)
                 val rawDur = PayrollCalculator.rawDurationMinutes(slot.startMinute, slot.endMinute)
@@ -417,6 +464,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
                 } else {
                     slot.breakMinutes
                 }
+                val nonTaxable = (job.employerNonTaxableMealPerShift + job.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
                 val newRec = WorkRecord(
                     id = "rec_confirmed_${UUID.randomUUID()}",
                     jobId = job.id,
@@ -434,12 +482,15 @@ class AlbaToraStateHolder private constructor(context: Context) {
                     breakPayType = slot.breakPayType,
                     fixedBreakStartMinute = slot.fixedBreakStartMinute,
                     fixedBreakEndMinute = slot.fixedBreakEndMinute,
+                    employerNonTaxableAllowance = nonTaxable,
                     taxMode = job.taxMode,
                     customTaxRatePercent = job.customTaxRatePercent,
                     dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                    insuranceComponents = job.insuranceComponents,
                     allowance = job.allowance,
                     paymentStatus = PaymentStatus.UNPAID,
-                    isScheduledOverride = true
+                    isScheduledOverride = true,
+                    slotStartMinute = slot.startMinute
                 )
                 created = newRec
                 st.copy(records = st.records + newRec)
@@ -505,17 +556,32 @@ class AlbaToraStateHolder private constructor(context: Context) {
         )
     }
 
-    // Calendar quick actions
+    // Calendar & Detail quick actions (partial overtime / late tracking without wrapping endMinute or tainting whole shift)
     fun applyExtendOneHour(baseRecord: WorkRecord) {
-        val dur = PayrollCalculator.rawDurationMinutes(baseRecord.startMinute, baseRecord.endMinute)
-        val newDur = dur + 60
-        val newEndMinute = (baseRecord.startMinute + newDur) % 1440
+        applyQuickShiftAdjustment(baseRecord = baseRecord, addOvertimeMinutes = 60, addLateMinutes = 0)
+    }
+
+    fun applyQuickShiftAdjustment(
+        baseRecord: WorkRecord,
+        addOvertimeMinutes: Int = 0,
+        addLateMinutes: Int = 0
+    ) {
         val nextId = resolveActionRecordId(baseRecord.id)
+        val nextOvertime = (baseRecord.overtimeMinutes + addOvertimeMinutes).coerceAtLeast(0)
+        val maxLate = (PayrollCalculator.rawDurationMinutes(baseRecord.startMinute, baseRecord.endMinute) - 15).coerceAtLeast(0)
+        val nextLate = (baseRecord.lateMinutes + addLateMinutes).coerceIn(0, maxLate)
+        val preservedStatus = if (baseRecord.status == ShiftStatus.OVERTIME && nextOvertime > 0) {
+            ShiftStatus.NORMAL
+        } else {
+            baseRecord.status
+        }
         upsertRecord(
             baseRecord.copy(
                 id = nextId,
-                endMinute = newEndMinute,
-                status = ShiftStatus.OVERTIME,
+                overtimeMinutes = nextOvertime,
+                lateMinutes = nextLate,
+                status = preservedStatus,
+                slotStartMinute = baseRecord.slotStartMinute ?: if (baseRecord.jobId != null) baseRecord.startMinute else null,
                 isScheduledOverride = true
             )
         )
@@ -537,6 +603,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
                 endMinute = newEndMinute,
                 breakMinutes = clampedBreak,
                 status = ShiftStatus.EARLY_LEAVE,
+                slotStartMinute = baseRecord.slotStartMinute ?: if (baseRecord.jobId != null) baseRecord.startMinute else null,
                 isScheduledOverride = true
             )
         )
@@ -548,6 +615,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
             baseRecord.copy(
                 id = nextId,
                 status = ShiftStatus.ABSENT,
+                slotStartMinute = baseRecord.slotStartMinute ?: if (baseRecord.jobId != null) baseRecord.startMinute else null,
                 isScheduledOverride = true
             )
         )
@@ -629,6 +697,39 @@ class AlbaToraStateHolder private constructor(context: Context) {
         return newId
     }
 
+    fun stampTemplateOnDates(template: ShortTermTemplate, dates: Collection<LocalDate>): List<String> {
+        if (dates.isEmpty()) return emptyList()
+        val created = dates.sorted().map { d -> stampTemplateRecord(template, d, UUID.randomUUID().toString()) }
+        mutateAndEnqueue(
+            transform = { st -> st.copy(records = st.records + created) },
+            dbAction = { _, _ -> repository.upsertRecords(created) }
+        )
+        return created.map { it.id }
+    }
+
+    // Actual settlement discrepancy records
+    fun upsertActualSettlement(record: ActualSettlementRecord) {
+        mutateAndEnqueue(
+            transform = { st ->
+                val exists = st.actualSettlements.any { it.id == record.id }
+                val next = if (exists) {
+                    st.actualSettlements.map { if (it.id == record.id) record else it }
+                } else {
+                    listOf(record) + st.actualSettlements
+                }
+                st.copy(actualSettlements = next)
+            },
+            dbAction = { _, _ -> repository.upsertActualSettlement(record) }
+        )
+    }
+
+    fun deleteActualSettlement(id: String) {
+        mutateAndEnqueue(
+            transform = { st -> st.copy(actualSettlements = st.actualSettlements.filterNot { it.id == id }) },
+            dbAction = { _, _ -> repository.deleteActualSettlementRow(id) }
+        )
+    }
+
     // Live tracker delegates
     fun startManualStopwatch(
         title: String,
@@ -646,7 +747,10 @@ class AlbaToraStateHolder private constructor(context: Context) {
         allowance: AllowanceSettings = AllowanceSettings(),
         taxMode: TaxMode = TaxMode.NONE,
         customTaxRatePercent: Double = 0.0,
-        dailyWorkerIncludeLocalTax: Boolean = true
+        dailyWorkerIncludeLocalTax: Boolean = true,
+        insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
+        employerNonTaxableAllowance: Long = 0L,
+        slotStartMinute: Int? = null
     ) = liveShiftController.startManualStopwatch(
         title = title,
         emoji = emoji,
@@ -663,7 +767,10 @@ class AlbaToraStateHolder private constructor(context: Context) {
         allowance = allowance,
         taxMode = taxMode,
         customTaxRatePercent = customTaxRatePercent,
-        dailyWorkerIncludeLocalTax = dailyWorkerIncludeLocalTax
+        dailyWorkerIncludeLocalTax = dailyWorkerIncludeLocalTax,
+        insuranceComponents = insuranceComponents,
+        employerNonTaxableAllowance = employerNonTaxableAllowance,
+        slotStartMinute = slotStartMinute
     )
 
     fun toggleBreakForShift(runtimeKey: String) = liveShiftController.toggleBreakForShift(runtimeKey)
@@ -967,6 +1074,8 @@ class AlbaToraStateHolder private constructor(context: Context) {
 
     companion object {
         private const val TAG = "AlbaToraStateHolder"
+        private const val BOOT_PREFS_NAME = "albatora_boot_prefs"
+        private const val KEY_AUTO_BACKUP_SCHEDULED = "auto_backup_scheduled"
         private const val AUTO_BACKUP_DEBOUNCE_MS = 10_000L
         const val ACTION_TOGGLE_BREAK = "com.albatora.app.ACTION_TOGGLE_BREAK"
         const val ACTION_CLOCK_OUT = "com.albatora.app.ACTION_CLOCK_OUT"
@@ -1028,6 +1137,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
             breakPayType = template.breakPayType,
             transportExpense = template.transportExpense,
             mealExpense = template.mealExpense,
+            employerNonTaxableAllowance = template.employerNonTaxableAllowance,
             siteBonus = template.siteBonus,
             extraDeduction = template.extraDeduction,
             agencyFeeValue = template.agencyFeeValue,
@@ -1035,6 +1145,7 @@ class AlbaToraStateHolder private constructor(context: Context) {
             taxMode = template.taxMode,
             customTaxRatePercent = template.customTaxRatePercent,
             dailyWorkerIncludeLocalTax = template.dailyWorkerIncludeLocalTax,
+            insuranceComponents = template.insuranceComponents,
             allowance = template.allowance,
             paymentStatus = PaymentStatus.UNPAID,
             memo = template.memo

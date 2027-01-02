@@ -36,7 +36,7 @@ class DatabaseAndMigrationTest {
     }
 
     @Test
-    fun mergeStatesPreservesPinnedAndTagsWithoutDuplicates() {
+    fun mergeStatesAppliesImportedUpdatesWithoutDuplicates() {
         val r1 = WorkRecord(
             id = "r1",
             title = "카페",
@@ -59,9 +59,9 @@ class DatabaseAndMigrationTest {
             imported = AlbaToraDataState(records = listOf(r1.copy(isPinned = false), r2))
         )
         assertEquals(2, merged.records.size)
-        assertTrue(merged.records.first { it.id == "r1" }.isPinned)
+        assertEquals(false, merged.records.first { it.id == "r1" }.isPinned)
         assertEquals(listOf("단기"), merged.records.first { it.id == "r2" }.tags)
-        assertEquals(2, merged.schemaVersion)
+        assertEquals(3, merged.schemaVersion)
     }
 
     @Test

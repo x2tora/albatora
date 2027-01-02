@@ -32,9 +32,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.albatora.app.domain.PayrollCalculator
+import com.albatora.app.domain.ShiftConflictDetector
+import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.AllowanceSettings
 import com.albatora.app.model.BreakPayType
 import com.albatora.app.model.FeeType
+import com.albatora.app.model.FourMajorInsuranceSelection
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
 import com.albatora.app.model.PaymentStatus
@@ -83,6 +86,7 @@ fun QuickAddShortTermScreen(
     templates: List<ShortTermTemplate>,
     defaultMinWage: Long,
     userPersona: UserPersona = UserPersona.MULTI_JOB,
+    allState: AlbaToraDataState = AlbaToraDataState(),
     onBack: () -> Unit,
     onSave: (WorkRecord, ShortTermTemplate?) -> Unit,
     onDelete: ((String) -> Unit)? = null,
@@ -122,9 +126,17 @@ fun QuickAddShortTermScreen(
     var memo by remember { mutableStateOf(existingRecord?.memo ?: "") }
     var transportText by remember { mutableStateOf(existingRecord?.transportExpense?.takeIf { it > 0 }?.toString() ?: "") }
     var mealText by remember { mutableStateOf(existingRecord?.mealExpense?.takeIf { it > 0 }?.toString() ?: "") }
+    var nonTaxableText by remember { mutableStateOf(existingRecord?.employerNonTaxableAllowance?.takeIf { it > 0 }?.toString() ?: "") }
     var siteBonusText by remember { mutableStateOf(existingRecord?.siteBonus?.takeIf { it > 0 }?.toString() ?: "") }
     var extraDeductionText by remember { mutableStateOf(existingRecord?.extraDeduction?.takeIf { it > 0 }?.toString() ?: "") }
+    var overtimeMinText by remember { mutableStateOf(existingRecord?.overtimeMinutes?.takeIf { it > 0 }?.toString() ?: "") }
+    var lateMinText by remember { mutableStateOf(existingRecord?.lateMinutes?.takeIf { it > 0 }?.toString() ?: "") }
+    var agencyFeeText by remember { mutableStateOf(existingRecord?.agencyFeeValue?.takeIf { it > 0.0 }?.toString() ?: "") }
+    var agencyFeeType by remember { mutableStateOf(existingRecord?.agencyFeeType ?: FeeType.PERCENT) }
     var taxMode by remember { mutableStateOf(existingRecord?.taxMode ?: TaxMode.DAILY_WORKER) }
+    var customTaxRateText by remember { mutableStateOf(existingRecord?.customTaxRatePercent?.takeIf { it > 0.0 }?.toString() ?: "") }
+    var dailyWorkerLocalTax by remember { mutableStateOf(existingRecord?.dailyWorkerIncludeLocalTax ?: true) }
+    var insuranceComponents by remember { mutableStateOf(existingRecord?.insuranceComponents ?: FourMajorInsuranceSelection()) }
     var nightEnabled by remember { mutableStateOf(existingRecord?.allowance?.nightAllowanceEnabled ?: false) }
     var overtimeEnabled by remember { mutableStateOf(existingRecord?.allowance?.overtimeAllowanceEnabled ?: false) }
     var holidayEnabled by remember { mutableStateOf(existingRecord?.allowance?.holidayAllowanceEnabled ?: false) }
@@ -135,16 +147,23 @@ fun QuickAddShortTermScreen(
     var showColorPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val draftRecord = WorkRecord(
-        id = existingRecord?.id ?: "rec_${UUID.randomUUID()}",
-        jobId = existingRecord?.jobId,
+    val draftRecord = (existingRecord ?: WorkRecord(
+        id = "rec_${UUID.randomUUID()}",
+        title = "단기 근무",
+        kind = JobKind.SHORT_TERM,
+        date = dateIso,
+        startMinute = startMin,
+        endMinute = endMin,
+        isScheduledOverride = true
+    )).copy(
         title = title.trim().ifBlank { "단기 근무" },
         emoji = iconKey,
-        kind = existingRecord?.kind ?: JobKind.SHORT_TERM,
         colorHex = colorHex,
         date = dateIso,
         startMinute = startMin,
         endMinute = endMin,
+        overtimeMinutes = overtimeMinText.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+        lateMinutes = lateMinText.toIntOrNull()?.coerceAtLeast(0) ?: 0,
         status = status,
         payType = payType,
         unitAmount = unitAmountText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
@@ -152,19 +171,30 @@ fun QuickAddShortTermScreen(
         breakPayType = breakPayType,
         transportExpense = transportText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
         mealExpense = mealText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        employerNonTaxableAllowance = nonTaxableText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
         siteBonus = siteBonusText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
         extraDeduction = extraDeductionText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
-        agencyFeeValue = existingRecord?.agencyFeeValue ?: 0.0,
-        agencyFeeType = existingRecord?.agencyFeeType ?: FeeType.PERCENT,
+        agencyFeeValue = agencyFeeText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+        agencyFeeType = agencyFeeType,
         taxMode = taxMode,
-        allowance = AllowanceSettings(nightEnabled, overtimeEnabled, holidayEnabled),
+        customTaxRatePercent = customTaxRateText.toDoubleOrNull()?.coerceIn(0.0, 99.0) ?: 0.0,
+        dailyWorkerIncludeLocalTax = dailyWorkerLocalTax,
+        insuranceComponents = insuranceComponents,
+        allowance = (existingRecord?.allowance ?: AllowanceSettings()).copy(
+            nightAllowanceEnabled = nightEnabled,
+            overtimeAllowanceEnabled = overtimeEnabled,
+            holidayAllowanceEnabled = holidayEnabled
+        ),
         paymentStatus = paymentStatus,
-        isScheduledOverride = existingRecord?.isScheduledOverride ?: true,
         isPinned = isPinned,
         tags = tagsText.split(Regex("""[\s,]+""")).map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct(),
         memo = memo.trim()
     )
     val preview = PayrollCalculator.calculateShiftFinancials(draftRecord)
+    val overlapConflicts = remember(allState, draftRecord.date, draftRecord.startMinute, draftRecord.endMinute, draftRecord.overtimeMinutes, draftRecord.lateMinutes, draftRecord.status) {
+        if (allState.jobs.isEmpty() && allState.records.isEmpty()) emptyList()
+        else ShiftConflictDetector.findConflictsForRecord(allState, draftRecord)
+    }
 
     IrisLargeTitleScaffold(
         title = if (isEditing) "근무 기록 수정" else "단기 근무 등록",
@@ -201,8 +231,17 @@ fun QuickAddShortTermScreen(
                             breakPayType = breakPayType,
                             transportExpense = draftRecord.transportExpense,
                             mealExpense = draftRecord.mealExpense,
+                            employerNonTaxableAllowance = draftRecord.employerNonTaxableAllowance,
                             siteBonus = draftRecord.siteBonus,
-                            taxMode = taxMode
+                            extraDeduction = draftRecord.extraDeduction,
+                            agencyFeeValue = draftRecord.agencyFeeValue,
+                            agencyFeeType = draftRecord.agencyFeeType,
+                            taxMode = taxMode,
+                            customTaxRatePercent = draftRecord.customTaxRatePercent,
+                            dailyWorkerIncludeLocalTax = draftRecord.dailyWorkerIncludeLocalTax,
+                            insuranceComponents = draftRecord.insuranceComponents,
+                            allowance = draftRecord.allowance,
+                            memo = draftRecord.memo
                         )
                     } else null
                     onSave(draftRecord, tpl)
@@ -250,7 +289,7 @@ fun QuickAddShortTermScreen(
             if (!isEditing && templates.isNotEmpty()) {
                 item(key = "st_presets") {
                     IrisChipRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
-                        items(templates) { tpl ->
+                        items(templates, key = { it.id }) { tpl ->
                             IrisChip(
                                 text = tpl.name,
                                 selected = title == tpl.name,
@@ -266,8 +305,19 @@ fun QuickAddShortTermScreen(
                                     breakPayType = tpl.breakPayType
                                     transportText = tpl.transportExpense.takeIf { it > 0 }?.toString() ?: ""
                                     mealText = tpl.mealExpense.takeIf { it > 0 }?.toString() ?: ""
+                                    nonTaxableText = tpl.employerNonTaxableAllowance.takeIf { it > 0 }?.toString() ?: ""
                                     siteBonusText = tpl.siteBonus.takeIf { it > 0 }?.toString() ?: ""
+                                    extraDeductionText = tpl.extraDeduction.takeIf { it > 0 }?.toString() ?: ""
+                                    agencyFeeText = tpl.agencyFeeValue.takeIf { it > 0.0 }?.toString() ?: ""
+                                    agencyFeeType = tpl.agencyFeeType
                                     taxMode = tpl.taxMode
+                                    customTaxRateText = tpl.customTaxRatePercent.takeIf { it > 0.0 }?.toString() ?: ""
+                                    dailyWorkerLocalTax = tpl.dailyWorkerIncludeLocalTax
+                                    insuranceComponents = tpl.insuranceComponents
+                                    nightEnabled = tpl.allowance.nightAllowanceEnabled
+                                    overtimeEnabled = tpl.allowance.overtimeAllowanceEnabled
+                                    holidayEnabled = tpl.allowance.holidayAllowanceEnabled
+                                    if (tpl.memo.isNotBlank()) memo = tpl.memo
                                 }
                             )
                         }
@@ -288,7 +338,7 @@ fun QuickAddShortTermScreen(
                             horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(AlbaIcons.WorkplaceCatalog) { spec ->
+                            items(AlbaIcons.WorkplaceCatalog, key = { it.id }, contentType = { "workplace_icon" }) { spec ->
                                 val sel = iconKey == spec.id
                                 Box(
                                     modifier = Modifier
@@ -357,6 +407,16 @@ fun QuickAddShortTermScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                             )
                         }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IrisTextField(overtimeMinText, { overtimeMinText = it.filter(Char::isDigit).take(3) }, placeholder = "0", label = "연장 (분)", textStyle = IrisTheme.typography.body.tnum(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                            IrisTextField(lateMinText, { lateMinText = it.filter(Char::isDigit).take(3) }, placeholder = "0", label = "지각 차감 (분)", textStyle = IrisTheme.typography.body.tnum(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        }
+                        IrisChipRow(contentPadding = PaddingValues(0.dp)) {
+                            items(ShiftStatus.entries, key = { it.name }) { st ->
+                                IrisChip(st.label, status == st, { status = st })
+                            }
+                        }
+                        ShiftOverlapWarningBanner(conflicts = overlapConflicts)
                     }
                 }
             }
@@ -430,11 +490,45 @@ fun QuickAddShortTermScreen(
                             IrisTextField(siteBonusText, { siteBonusText = it.filter(Char::isDigit).take(7) }, placeholder = "0", label = "지원금/보너스", textStyle = IrisTheme.typography.body.tnum(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                             IrisTextField(extraDeductionText, { extraDeductionText = it.filter(Char::isDigit).take(7) }, placeholder = "0", label = "추가 공제/가불", textStyle = IrisTheme.typography.body.tnum(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                         }
+                        IrisTextField(
+                            value = nonTaxableText,
+                            onValueChange = { nonTaxableText = it.filter(Char::isDigit).take(7) },
+                            placeholder = "0",
+                            label = "비과세 식대·교통비 (지급, 과세 제외)",
+                            textStyle = IrisTheme.typography.body.tnum(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IrisTextField(
+                                value = agencyFeeText,
+                                onValueChange = { agencyFeeText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) },
+                                placeholder = "0",
+                                label = "소개수수료 (${agencyFeeType.label})",
+                                textStyle = IrisTheme.typography.body.tnum(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            IrisSegmentedTabs(
+                                options = listOf("%", "원"),
+                                selectedIndex = if (agencyFeeType == FeeType.PERCENT) 0 else 1,
+                                onSelectedChange = { agencyFeeType = if (it == 0) FeeType.PERCENT else FeeType.FIXED },
+                                modifier = Modifier.weight(0.65f)
+                            )
+                        }
                         IrisChipRow(contentPadding = PaddingValues(0.dp)) {
-                            items(listOf(TaxMode.NONE, TaxMode.FREELANCE_3_3, TaxMode.DAILY_WORKER, TaxMode.INSURANCE_4)) { mode ->
+                            items(TaxMode.entries, key = { it.name }) { mode ->
                                 IrisChip(mode.shortLabel, taxMode == mode, { taxMode = mode })
                             }
                         }
+                        TaxParityDetailsSection(
+                            taxMode = taxMode,
+                            customTaxRateText = customTaxRateText,
+                            onCustomTaxRateChange = { customTaxRateText = it },
+                            dailyWorkerIncludeLocalTax = dailyWorkerLocalTax,
+                            onDailyWorkerLocalTaxChange = { dailyWorkerLocalTax = it },
+                            insuranceComponents = insuranceComponents,
+                            onInsuranceComponentsChange = { insuranceComponents = it }
+                        )
                     }
                 }
             }

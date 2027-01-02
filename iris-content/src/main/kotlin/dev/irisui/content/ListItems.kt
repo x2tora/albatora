@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Alignment
@@ -83,16 +86,23 @@ fun IrisListItem(
     } else {
         Modifier
     }
-    val anchorColor by animateColorAsState(
-        if (highlighted) colors.anchorHighlight else Color.Transparent,
-        spring(dampingRatio = 1f, stiffness = 1366f),
-        label = "rowAnchor",
-    )
+    var everHighlighted by remember { mutableStateOf(highlighted) }
+    if (highlighted && !everHighlighted) everHighlighted = true
+    val highlightMod = if (everHighlighted) {
+        val anchorColor by animateColorAsState(
+            if (highlighted) colors.anchorHighlight else Color.Transparent,
+            AnchorHighlightSpring,
+            label = "rowAnchor",
+        )
+        Modifier.drawBehind { drawRect(anchorColor) }
+    } else {
+        Modifier
+    }
     Row(
         modifier
             .fillMaxWidth()
             .then(clickable)
-            .drawBehind { drawRect(anchorColor) }
+            .then(highlightMod)
             .alpha(if (enabled) 1f else 0.4f)
             .heightIn(min = 54.dp)
             // Rows with a summary sit 2 px higher in the stock layout (27 px above, 33 px below at 480 dpi).
@@ -138,6 +148,8 @@ fun IrisListItem(
         }
     }
 }
+
+private val AnchorHighlightSpring = spring<Color>(dampingRatio = 1f, stiffness = 1366f)
 
 /** Solar chevron at the end of a navigation row. */
 @Composable

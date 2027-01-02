@@ -3,7 +3,6 @@ package dev.irisui.core
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import kotlin.math.abs
 import kotlin.math.sign
@@ -22,7 +21,7 @@ fun rubberBand(offset: Float, limit: Float, coefficient: Float = 0.55f): Float {
 @Composable
 fun Modifier.plainClickable(
     enabled: Boolean = true,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    interactionSource: MutableInteractionSource? = null,
     onClick: () -> Unit,
 ): Modifier = clickable(
     interactionSource = interactionSource,

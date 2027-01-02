@@ -130,39 +130,65 @@ private class BackdropSourceNode(
     private var lastCaptureW = 0
     private var lastCaptureH = 0
     private var hadReaders = false
+    private var hasRecordedOnce = false
+    private var sourceLayer: GraphicsLayer? = null
+
+    override fun onDetach() {
+        sourceLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
+        sourceLayer = null
+        hadReaders = false
+        hasRecordedOnce = false
+        lastCaptureKey = null
+        lastCaptureW = 0
+        lastCaptureH = 0
+    }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        backdrop.sourcePosition = coordinates.positionInRoot()
+        val p = coordinates.positionInRoot()
+        if (backdrop.sourcePosition != p) {
+            backdrop.sourcePosition = p
+        }
     }
 
     override fun ContentDrawScope.draw() {
-        // Draw the content normally and record a second copy into the backdrop layer only when at
-        // least one glass reader is attached and we are not already inside an outer backdrop capture.
-        drawContent()
         // Always read captureKey before early returns so Compose keeps observing snapshot changes.
         val key = captureKey?.invoke()
         val readers = backdrop.readerCount
         if (readers <= 0) {
             hadReaders = false
+            drawContent()
             return
         }
-        if (Build.VERSION.SDK_INT < 31 || backdropRecordingDepth > 0) return
+        if (Build.VERSION.SDK_INT < 31 || backdropRecordingDepth > 0) {
+            drawContent()
+            return
+        }
         val w = size.width.toInt()
         val h = size.height.toInt()
-        if (w <= 0 || h <= 0) return
+        if (w <= 0 || h <= 0) {
+            drawContent()
+            return
+        }
         val shouldRecord = if (captureKey != null) {
             if (key == null) {
                 lastCaptureKey = null
                 false
             } else {
-                !hadReaders || backdrop.version == 0 || key !== lastCaptureKey || w != lastCaptureW || h != lastCaptureH
+                !hadReaders || !hasRecordedOnce || key !== lastCaptureKey || w != lastCaptureW || h != lastCaptureH
             }
         } else if (backdrop.isModal) {
-            !hadReaders || backdrop.version == 0 || w != lastCaptureW || h != lastCaptureH
+            !hadReaders || !hasRecordedOnce || w != lastCaptureW || h != lastCaptureH
         } else {
             enabled()
         }
-        if (!shouldRecord) return
+        if (!shouldRecord) {
+            drawContent()
+            return
+        }
+        val srcLayer = sourceLayer ?: requireGraphicsContext().createGraphicsLayer().also {
+            it.compositingStrategy = LayerCompositingStrategy.Auto
+            sourceLayer = it
+        }
         val captureScale = 0.5f
         val bw = ceil(size.width * captureScale).toInt().coerceAtLeast(1)
         val bh = ceil(size.height * captureScale).toInt().coerceAtLeast(1)
@@ -170,10 +196,15 @@ private class BackdropSourceNode(
         backdrop.scale = captureScale
         backdropRecordingDepth++
         try {
-            // DrawScope.record retargets this scope's canvas to the layer, so drawContent() lands in it.
+            // Single-pass capture: execute drawContent() ONCE into sourceLayer, then reuse it for
+            // both the screen output and the downscaled backdrop layer.
+            srcLayer.record(IntSize(ceil(size.width).toInt().coerceAtLeast(1), ceil(size.height).toInt().coerceAtLeast(1))) {
+                this@draw.drawContent()
+            }
+            drawLayer(srcLayer)
             backdrop.layer.record(IntSize(bw, bh)) {
                 withTransform({ scale(scaleX = captureScale, scaleY = captureScale, pivot = Offset.Zero) }) {
-                    this@draw.drawContent()
+                    drawLayer(srcLayer)
                 }
             }
         } finally {
@@ -183,31 +214,13 @@ private class BackdropSourceNode(
         lastCaptureW = w
         lastCaptureH = h
         hadReaders = true
+        hasRecordedOnce = true
         backdrop.markDirty()
     }
 }
 
 /** Direction in which a surface fades out (progressive blur for top and bottom bars). */
 enum class GlassFade { TowardsBottom, TowardsTop }
-
-/**
- * Fades the content of this element out along the vertical axis. Put it before [glass] in the
- * modifier chain to get a progressive blur: full strength at the bar, gone at the far edge.
- */
-fun Modifier.verticalFadeMask(fade: GlassFade): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val mask = when (fade) {
-            GlassFade.TowardsBottom -> Brush.verticalGradient(
-                0f to Color.Black, 0.62f to Color.Black.copy(alpha = 0.92f), 1f to Color.Transparent,
-            )
-            GlassFade.TowardsTop -> Brush.verticalGradient(
-                0f to Color.Transparent, 0.38f to Color.Black.copy(alpha = 0.92f), 1f to Color.Black,
-            )
-        }
-        drawRect(brush = mask, blendMode = BlendMode.DstIn)
-    }
 
 /**
  * Everything that makes up a glass surface: the [material] (blur plus colour layers, see [GlassMaterial]) and the edge
@@ -252,7 +265,7 @@ data class GlassStyle(
  * and builders for your own.
  */
 object GlassDefaults {
-    private fun surfaceRim(dark: Boolean, highlight: Color, shade: Color) = GlassStyle(
+    private val baseBorderless = GlassStyle(
         rimHighlight = Color.Transparent,
         rimShade = Color.Transparent,
         rimWidth = 0.dp,
@@ -270,14 +283,18 @@ object GlassDefaults {
     @Composable
     fun surface(blur: Dp = 22.dp, tintAlpha: Float = 0.78f): GlassStyle {
         val c = IrisTheme.colors
-        return surfaceRim(c.isDark, c.rimHighlight, c.rimShade).copy(blur = blur, tint = c.glass.copy(alpha = tintAlpha))
+        return remember(c.glass, blur, tintAlpha) {
+            baseBorderless.copy(blur = blur, tint = c.glass.copy(alpha = tintAlpha))
+        }
     }
 
     /** Any glass surface built from a [GlassMaterial], with the rim of the floating surfaces. */
     @Composable
     fun surface(material: GlassMaterial): GlassStyle {
-        val c = IrisTheme.colors
-        return surfaceRim(c.isDark, c.rimHighlight, c.rimShade).copy(material = material, fallbackBackdrop = c.background)
+        val bg = IrisTheme.colors.background
+        return remember(material, bg) {
+            baseBorderless.copy(material = material, fallbackBackdrop = bg)
+        }
     }
 
     /** The floating bottom navigation pill. */
@@ -286,60 +303,23 @@ object GlassDefaults {
 
     /** Round glass buttons in toolbars. Their rim is fainter than the pill's. */
     @Composable
-    fun toolbarButton(): GlassStyle {
-        val c = IrisTheme.colors
-        return surface(GlassMaterials.topBar(c.isDark)).copy(
-            rimHighlight = Color.Transparent,
-            rimShade = Color.Transparent,
-            rimWidth = 0.dp,
-            outerGlow = Color.Transparent,
-        )
-    }
+    fun toolbarButton(): GlassStyle = surface(GlassMaterials.topBar(IrisTheme.colors.isDark))
 
     /** Popup menus: clean borderless frosted glass panel. */
     @Composable
-    fun popup(): GlassStyle {
-        val c = IrisTheme.colors
-        return GlassStyle(
-            material = GlassMaterials.popup(c.isDark),
-            fallbackBackdrop = c.background,
-            rimHighlight = Color.Transparent,
-            rimShade = Color.Transparent,
-            rimWidth = 0.dp,
-            edgeGlowTop = Color.Transparent,
-            edgeGlowBottom = Color.Transparent,
-            bottomGlow = Color.Transparent,
-            outerGlow = Color.Transparent,
-        )
-    }
+    fun popup(): GlassStyle = surface(GlassMaterials.popup(IrisTheme.colors.isDark))
 
     /** Dialog panel (strong blur, translucent colour layers). */
     @Composable
-    fun dialog(): GlassStyle = surface(GlassMaterials.dialog(IrisTheme.colors.isDark)).copy(outerGlow = Color.Transparent, rimWidth = 0.dp)
+    fun dialog(): GlassStyle = surface(GlassMaterials.dialog(IrisTheme.colors.isDark))
 
     /** Bottom sheet panel: the strongest blur of the system, borderless. */
     @Composable
-    fun bottomSheet(): GlassStyle {
-        val c = IrisTheme.colors
-        return GlassStyle(
-            material = GlassMaterials.bottomSheet(c.isDark),
-            fallbackBackdrop = c.background,
-            rimHighlight = Color.Transparent,
-            rimShade = Color.Transparent,
-            rimWidth = 0.dp,
-            edgeGlowTop = Color.Transparent,
-            edgeGlowBottom = Color.Transparent,
-            bottomGlow = Color.Transparent,
-            outerGlow = Color.Transparent,
-        )
-    }
+    fun bottomSheet(): GlassStyle = surface(GlassMaterials.bottomSheet(IrisTheme.colors.isDark))
 
     /** Search field: the top bar colours without any blur. */
     @Composable
-    fun searchBar(): GlassStyle {
-        val c = IrisTheme.colors
-        return GlassStyle(material = GlassMaterials.searchBar(c.isDark), fallbackBackdrop = c.background, rimWidth = 0.dp)
-    }
+    fun searchBar(): GlassStyle = surface(GlassMaterials.searchBar(IrisTheme.colors.isDark))
 }
 
 /**
@@ -364,6 +344,9 @@ private data class GlassElement(
     override fun create() = GlassNode(backdrop, shape, style, enabled)
     override fun update(node: GlassNode) {
         val backdropChanged = node.backdrop !== backdrop
+        val shapeChanged = node.shape != shape
+        val styleChanged = node.style != style
+        val enabledChanged = node.enabled !== enabled
         node.backdrop = backdrop
         node.shape = shape
         node.style = style
@@ -374,7 +357,9 @@ private data class GlassElement(
         if (node.isAttached) {
             node.syncReaderRegistration(true)
         }
-        node.invalidateDraw()
+        if (backdropChanged || shapeChanged || styleChanged || enabledChanged) {
+            node.invalidateDraw()
+        }
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -393,7 +378,12 @@ private class EdgeLight {
     private var layer: GraphicsLayer? = null
     private var lastSigma = -1f
     private var lastSize = IntSize.Zero
-    private var lastKey: Any? = null
+    private var lastColorTop = Color.Unspecified
+    private var lastColorMid = Color.Unspecified
+    private var lastColorBottom = Color.Unspecified
+    private var lastPos0 = -1f
+    private var lastPos1 = -1f
+    private var lastPos2 = -1f
     private var lastShape: Shape? = null
 
     fun attach(context: GraphicsContext) {
@@ -405,20 +395,30 @@ private class EdgeLight {
         layer = null
         graphicsContext = null
         lastSigma = -1f
-        lastKey = null
+        lastColorTop = Color.Unspecified
+        lastShape = null
     }
 
-    /** [colors] are the gradient colours from the top to the bottom edge, [positions] where they sit (0..1). */
-    fun draw(scope: ContentDrawScope, path: Path, shape: Shape, sigmaPx: Float, colors: List<Color>, positions: List<Float>) {
+    /** Draws vertical gradient edge light across 3 stops without per-frame list/pair allocations. */
+    fun draw(
+        scope: ContentDrawScope,
+        path: Path,
+        shape: Shape,
+        sigmaPx: Float,
+        c0: Color,
+        c1: Color,
+        c2: Color,
+        p0: Float,
+        p1: Float,
+        p2: Float,
+    ) {
         with(scope) {
             val w = ceil(this.size.width).toInt()
             val h = ceil(this.size.height).toInt()
             if (w <= 0 || h <= 0 || sigmaPx <= 0f) return
             if (Build.VERSION.SDK_INT < 31) {
-                // No blur effects before API 31: a plain gradient along the bottom edge stands in for the light.
-                val last = colors.last()
                 clipPath(path) {
-                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to last.copy(alpha = last.alpha * 0.8f)))
+                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to c2.copy(alpha = c2.alpha * 0.8f)))
                 }
                 return
             }
@@ -436,8 +436,10 @@ private class EdgeLight {
             val scaledH = ceil(h * scale).toInt().coerceAtLeast(1)
             val scaledPad = ceil(scaledSigmaPx * 3f).toInt() + 2
             val newSize = IntSize(w, h)
-            val newKey = colors to positions
-            if (sigmaPx != lastSigma || newSize != lastSize || newKey != lastKey || shape != lastShape) {
+            if (sigmaPx != lastSigma || newSize != lastSize ||
+                c0 != lastColorTop || c1 != lastColorMid || c2 != lastColorBottom ||
+                p0 != lastPos0 || p1 != lastPos1 || p2 != lastPos2 || shape != lastShape
+            ) {
                 if (sigmaPx != lastSigma) {
                     layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(scaledSigmaPx, scaledSigmaPx, androidx.compose.ui.graphics.TileMode.Decal)
                 }
@@ -453,7 +455,7 @@ private class EdgeLight {
                             drawPath(
                                 outside,
                                 Brush.verticalGradient(
-                                    colorStops = positions.indices.map { positions[it] to colors[it] }.toTypedArray(),
+                                    p0 to c0, p1 to c1, p2 to c2,
                                     startY = 0f,
                                     endY = h.toFloat(),
                                 ),
@@ -463,7 +465,12 @@ private class EdgeLight {
                 }
                 lastSigma = sigmaPx
                 lastSize = newSize
-                lastKey = newKey
+                lastColorTop = c0
+                lastColorMid = c1
+                lastColorBottom = c2
+                lastPos0 = p0
+                lastPos1 = p1
+                lastPos2 = p2
                 lastShape = shape
             }
             clipPath(path) {
@@ -485,7 +492,10 @@ private class EdgeLight {
 private class OuterLight {
     private var graphicsContext: GraphicsContext? = null
     private var layer: GraphicsLayer? = null
-    private var lastKey: Any? = null
+    private var lastSize = IntSize.Zero
+    private var lastColor = Color.Unspecified
+    private var lastOffsetPx = Float.NaN
+    private var lastShape: Shape? = null
     private var lastSigma = -1f
 
     fun attach(context: GraphicsContext) {
@@ -496,7 +506,10 @@ private class OuterLight {
         layer?.let { context.releaseGraphicsLayer(it) }
         layer = null
         graphicsContext = null
-        lastKey = null
+        lastSize = IntSize.Zero
+        lastColor = Color.Unspecified
+        lastOffsetPx = Float.NaN
+        lastShape = null
         lastSigma = -1f
     }
 
@@ -523,8 +536,8 @@ private class OuterLight {
             val scaledH = ceil(h * scale).toInt().coerceAtLeast(1)
             val scaledExtra = ceil(offsetPx * scale).toInt()
             val scaledPad = ceil(scaledSigmaPx * 3f).toInt() + 2
-            val key = listOf(IntSize(w, h), color, offsetPx, shape)
-            if (key != lastKey || sigmaPx != lastSigma) {
+            val newSize = IntSize(w, h)
+            if (newSize != lastSize || color != lastColor || offsetPx != lastOffsetPx || shape != lastShape || sigmaPx != lastSigma) {
                 if (sigmaPx != lastSigma) {
                     layer.renderEffect = if (scaledSigmaPx > 0f) {
                         androidx.compose.ui.graphics.BlurEffect(scaledSigmaPx, scaledSigmaPx, androidx.compose.ui.graphics.TileMode.Decal)
@@ -539,7 +552,10 @@ private class OuterLight {
                         }
                     }
                 }
-                lastKey = key
+                lastSize = newSize
+                lastColor = color
+                lastOffsetPx = offsetPx
+                lastShape = shape
                 lastSigma = sigmaPx
             }
             val inv = 1f / scale
@@ -574,6 +590,10 @@ private class GlassNode(
     private var lastOutlineShape: Shape? = null
 
     private var cachedRimBrush: Brush? = null
+    private var cachedRimStroke: Stroke? = null
+    private var cachedRimWidthPx = -1f
+    private var cachedFallbackMaterial: GlassMaterial? = null
+    private var cachedFallbackBlur = Dp.Unspecified
     private var lastRimHeight = -1f
     private var lastRimHighlight = Color.Unspecified
     private var lastRimShade = Color.Unspecified
@@ -601,7 +621,6 @@ private class GlassNode(
 
     override fun onAttach() {
         val context = requireGraphicsContext()
-        blurLayer = context.createGraphicsLayer()
         edgeLight.attach(context)
         bottomLight.attach(context)
         outerLight.attach(context)
@@ -629,6 +648,10 @@ private class GlassNode(
         lastLayoutDirection = null
         lastOutlineShape = null
         cachedRimBrush = null
+        cachedRimStroke = null
+        cachedRimWidthPx = -1f
+        cachedFallbackMaterial = null
+        cachedFallbackBlur = Dp.Unspecified
         lastRimHeight = -1f
     }
 
@@ -636,13 +659,12 @@ private class GlassNode(
         val top = st.edgeGlowTop
         val bottom = st.edgeGlowBottom
         if (top.alpha > 0f || bottom.alpha > 0f) {
-            // Mostly the top colour along the sides, the bottom colour only close to the bottom edge.
             val sides = androidx.compose.ui.graphics.lerp(top, bottom, 0.15f)
-            edgeLight.draw(this, path, shape, st.edgeGlowRadius.toPx(), listOf(top, sides, bottom), listOf(0f, 0.55f, 1f))
+            edgeLight.draw(this, path, shape, st.edgeGlowRadius.toPx(), top, sides, bottom, 0f, 0.55f, 1f)
         }
         if (st.bottomGlow.alpha > 0f) {
             val clear = st.bottomGlow.copy(alpha = 0f)
-            bottomLight.draw(this, path, shape, st.bottomGlowRadius.toPx(), listOf(clear, clear, st.bottomGlow), listOf(0f, 0.6f, 1f))
+            bottomLight.draw(this, path, shape, st.bottomGlowRadius.toPx(), clear, clear, st.bottomGlow, 0f, 0.6f, 1f)
         }
     }
 
@@ -688,12 +710,15 @@ private class GlassNode(
         }
 
         val b = backdrop
-        val layer = blurLayer
         val wantsBlur = material != null || st.blur > 0.dp
-        if (b != null && layer != null && Build.VERSION.SDK_INT >= 31 && wantsBlur) {
+        if (b != null && Build.VERSION.SDK_INT >= 31 && wantsBlur) {
+            val layer = blurLayer ?: requireGraphicsContext().createGraphicsLayer().also { blurLayer = it }
             // Reading the version registers a draw dependency on the source.
             val version = b.version
-            val effective = material ?: GlassMaterial(st.blur, emptyList())
+            val effective = material ?: cachedFallbackMaterial?.takeIf { cachedFallbackBlur == st.blur } ?: GlassMaterial(st.blur, emptyList()).also {
+                cachedFallbackMaterial = it
+                cachedFallbackBlur = st.blur
+            }
             val blurPx = effective.blur.toPx()
             val targetScale = when {
                 blurPx >= 48f -> 0.25f
@@ -804,8 +829,12 @@ private class GlassNode(
                     lastRimReach = st.rimReach
                 }
             }
+            val rimStroke = cachedRimStroke?.takeIf { cachedRimWidthPx == rimW } ?: Stroke(rimW * 2f).also {
+                cachedRimStroke = it
+                cachedRimWidthPx = rimW
+            }
             clipPath(path) {
-                drawOutline(outline, brush = rimBrush, style = Stroke(rimW * 2f))
+                drawOutline(outline, brush = rimBrush, style = rimStroke)
             }
         }
 

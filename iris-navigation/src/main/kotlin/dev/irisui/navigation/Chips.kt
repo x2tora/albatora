@@ -19,7 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -118,19 +118,24 @@ fun IrisChipRow(
         modifier
             .fillMaxWidth()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
+            .drawWithCache {
                 val fade = 28.dp.toPx()
-                drawRect(
-                    Brush.horizontalGradient(
-                        listOf(Color.Black, Color.Transparent),
-                        startX = size.width - fade,
-                        endX = size.width,
-                    ),
-                    topLeft = Offset(size.width - fade, 0f),
-                    size = androidx.compose.ui.geometry.Size(fade, size.height),
-                    blendMode = BlendMode.DstIn,
+                val brush = Brush.horizontalGradient(
+                    listOf(Color.Black, Color.Transparent),
+                    startX = size.width - fade,
+                    endX = size.width,
                 )
+                val fadeTopLeft = Offset(size.width - fade, 0f)
+                val fadeSize = androidx.compose.ui.geometry.Size(fade, size.height)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush,
+                        topLeft = fadeTopLeft,
+                        size = fadeSize,
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
             },
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

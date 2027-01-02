@@ -126,9 +126,9 @@ object ShiftReminderScheduler {
         val result = mutableListOf<ScheduledReminder>()
 
         val activeJobs = state.jobs.filter { !it.isArchived }
-        val explicitRecordKeys = state.records.mapNotNull { rec ->
-            rec.jobId?.let { "${it}_${rec.date}" }
-        }.toSet()
+        val explicitByJobDate = state.records
+            .filter { it.jobId != null }
+            .groupBy { "${it.jobId}|${it.date}" }
 
         if (settings.preShiftReminderEnabled || settings.postShiftReminderEnabled) {
             val leadMinutes = settings.preShiftReminderMinutes.coerceIn(5, 120)
@@ -142,10 +142,10 @@ object ShiftReminderScheduler {
                         val startDate = PayrollCalculator.parseDate(job.scheduleStartDate, today)
                         if (date.isBefore(startDate)) continue
                     }
-                    if ("${job.id}_$dateIso" in explicitRecordKeys) continue
-
                     val slots = job.schedules.filter { it.dayOfWeek == dow }
+                    val explicitForDay = explicitByJobDate["${job.id}|$dateIso"].orEmpty()
                     for (slot in slots) {
+                        if (PayrollCalculator.isSlotOverriddenByExplicit(slot.startMinute, slots.size, explicitForDay)) continue
                         val startTime = LocalTime.of(slot.startMinute / 60, slot.startMinute % 60)
                         val startZdt = ZonedDateTime.of(date, startTime, zoneId)
 

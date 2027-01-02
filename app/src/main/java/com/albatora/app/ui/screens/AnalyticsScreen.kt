@@ -45,6 +45,7 @@ import com.albatora.app.domain.MonthlyTrendPoint
 import com.albatora.app.domain.PayrollCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.albatora.app.model.ActualSettlementRecord
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.ui.theme.AlbaEmptyState
 import com.albatora.app.ui.theme.AlbaIcons
@@ -79,12 +80,15 @@ fun AnalyticsScreen(
     onBack: () -> Unit,
     onUpdateMonthlyGoal: (Long) -> Unit,
     onUpdateAnnualThreshold: (Long) -> Unit,
+    onUpsertActualSettlement: (ActualSettlementRecord) -> Unit = {},
+    onDeleteActualSettlement: (String) -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val listState = rememberLazyListState()
     var rangeIndex by remember { mutableIntStateOf(0) } // 0 = 6개월, 1 = 12개월
+    var showDiscrepancySheet by remember { mutableStateOf(false) }
     val monthCount = if (rangeIndex == 0) 6 else 12
     val fallbackSnapshot = remember(state, analyticsSummaryOverride) {
         analyticsSummaryOverride ?: AnalyticsCalculator.evaluate(state, YearMonth.now(), 6)
@@ -111,11 +115,24 @@ fun AnalyticsScreen(
     var selectedBarIndex by remember(monthCount) { mutableIntStateOf(monthCount - 1) }
     var showGoalDialog by remember { mutableStateOf(false) }
 
+    val currentMonthYm = remember { YearMonth.now() }
+    val currentMonthExpected = remember(state, currentMonthYm) {
+        PayrollCalculator.calculateSettlementSummary(state, currentMonthYm.atDay(1), currentMonthYm.atEndOfMonth())
+    }
+
     IrisLargeTitleScaffold(
         title = "수입 · 근무 통계",
         subtitle = "최근 ${monthCount}개월 누적 분석",
         scrollOffset = listState.titleScrollOffset(),
-        navigationIcon = { IrisBackButton(onBack) }
+        navigationIcon = { IrisBackButton(onBack) },
+        actions = {
+            AlbaStatusPill(
+                text = "입금 대조",
+                backgroundColor = semantic.infoSoft,
+                contentColor = colors.accentText,
+                onClick = { showDiscrepancySheet = true }
+            )
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -347,6 +364,9 @@ fun AnalyticsScreen(
                         BreakdownLine("주휴수당", "+${PayrollCalculator.formatWon(br.weeklyHolidayPay)}", semantic.success)
                         BreakdownLine("가산수당", "+${PayrollCalculator.formatWon(br.allowancePay)}", semantic.success)
                         BreakdownLine("보너스/지원금", "+${PayrollCalculator.formatWon(br.siteBonus)}", semantic.success)
+                        if (br.nonTaxableAllowance > 0L) {
+                            BreakdownLine("비과세 식대·교통비", "+${PayrollCalculator.formatWon(br.nonTaxableAllowance)}", semantic.success)
+                        }
                         BreakdownLine("세금·수수료", "-${PayrollCalculator.formatWon(br.taxAndFeeDeductions)}", semantic.danger)
                         BreakdownLine("교통·식비 경비", "-${PayrollCalculator.formatWon(br.expenses)}", colors.contentSecondary)
                         if (br.extraDeductions > 0L) {
@@ -379,6 +399,19 @@ fun AnalyticsScreen(
             showGoalDialog = false
             onNotify("목표 · 기준선을 저장했습니다")
         }
+    )
+
+    DepositDiscrepancySheet(
+        visible = showDiscrepancySheet,
+        title = "전체 근무지 (${currentMonthYm.year}년 ${currentMonthYm.monthValue}월)",
+        jobIdKey = "ALL",
+        expectedSummary = currentMonthExpected,
+        job = null,
+        savedRecords = state.actualSettlements,
+        onDismiss = { showDiscrepancySheet = false },
+        onSave = onUpsertActualSettlement,
+        onDelete = onDeleteActualSettlement,
+        onNotify = onNotify
     )
 }
 

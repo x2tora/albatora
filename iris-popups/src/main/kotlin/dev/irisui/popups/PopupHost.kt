@@ -2,7 +2,6 @@ package dev.irisui.popups
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,5 +80,3 @@ internal fun rememberPopupTransition(
     }
     return transition
 }
-
-internal typealias PopupProgress = Animatable<Float, AnimationVector1D>

@@ -23,6 +23,8 @@ import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.RecoverableShiftCandidate
 import com.albatora.app.domain.SettlementSummary
+import com.albatora.app.domain.ShiftConflictDetector
+import com.albatora.app.domain.WeeklyHoursTier
 import com.albatora.app.model.Job
 import com.albatora.app.model.ShortTermTemplate
 import com.albatora.app.model.TangibleItem
@@ -135,13 +137,22 @@ internal fun ActiveFocusTimerCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IrisText(
-                    text = stringResource(
+                val plannedEnd = selectedShift.plannedEndEpochMillis
+                val plannedTotalMs = if (plannedEnd != null) (plannedEnd - selectedShift.startEpochMillis).coerceAtLeast(0L) else null
+                val overtimeMs = if (plannedTotalMs != null) (selectedShift.elapsedWorkMillis - plannedTotalMs).coerceAtLeast(0L) else 0L
+                val regularMs = (selectedShift.elapsedWorkMillis - overtimeMs).coerceAtLeast(0L)
+                val elapsedLabel = if (overtimeMs >= 60_000L) {
+                    "정규 ${PayrollCalculator.formatDurationKorean((regularMs / 60_000L).toInt())} · 연장 +${PayrollCalculator.formatDurationKorean((overtimeMs / 60_000L).toInt())}"
+                } else {
+                    stringResource(
                         R.string.home_active_elapsed,
                         PayrollCalculator.formatDurationKorean((selectedShift.elapsedWorkMillis / 60_000L).toInt())
-                    ),
+                    )
+                }
+                IrisText(
+                    text = elapsedLabel,
                     style = IrisTheme.typography.caption.tnum(),
-                    color = colors.contentSecondary
+                    color = if (overtimeMs >= 60_000L) semantic.warning else colors.contentSecondary
                 )
                 IrisText(
                     text = stringResource(
@@ -509,6 +520,7 @@ internal fun WeeklyHolidayAndPaydayCard(
     val targetMinutes = 15 * 60
     val progress = (weekWorkedMinutes.toFloat() / targetMinutes.toFloat()).coerceIn(0f, 1f)
     val eligible = !weeklyHolidayExcluded && weekWorkedMinutes >= targetMinutes
+    val weeklyTier = ShiftConflictDetector.classifyWeeklyHours(weekWorkedMinutes)
 
     AlbaSurfaceCard(
         modifier = modifier.fillMaxWidth(),
@@ -574,6 +586,16 @@ internal fun WeeklyHolidayAndPaydayCard(
                 color = if (eligible) semantic.success else colors.accent,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (weeklyTier == WeeklyHoursTier.OVERTIME_40_52 || weeklyTier == WeeklyHoursTier.OVER_52) {
+                AlbaStatusPill(
+                    text = when (weeklyTier) {
+                        WeeklyHoursTier.OVER_52 -> "주 52시간 법정 한도 초과 경고"
+                        else -> "주 40시간 초과 · 연장근로 주의"
+                    },
+                    backgroundColor = if (weeklyTier == WeeklyHoursTier.OVER_52) semantic.dangerSoft else semantic.warningSoft,
+                    contentColor = if (weeklyTier == WeeklyHoursTier.OVER_52) semantic.onDangerSoft else semantic.onWarningSoft
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)

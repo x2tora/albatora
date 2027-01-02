@@ -14,14 +14,28 @@ import com.albatora.app.R
 import com.albatora.app.data.AlbaToraStateHolder
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.model.AllowanceSettings
-import com.albatora.app.model.BreakPayType
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PayType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                handleIntent(appContext, intent)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun handleIntent(context: Context, intent: Intent) {
         val holder = AlbaToraStateHolder.getInstance(context)
         val currentState = holder.loadStateSync()
         when (intent.action) {
@@ -33,17 +47,18 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
             ACTION_TRIGGER_REMINDER -> {
                 showReminderNotification(context, intent)
-                // Keep rolling 7-day schedule fresh
                 ShiftReminderScheduler.sync(context, currentState)
             }
             ACTION_REMINDER_START_SHIFT -> {
                 val jobId = intent.getStringExtra(EXTRA_JOB_ID)
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
+                val startMin = if (intent.hasExtra(EXTRA_START_MINUTE)) intent.getIntExtra(EXTRA_START_MINUTE, -1) else -1
                 val job = currentState.jobs.find { it.id == jobId }
                 if (job != null) {
                     val today = LocalDate.now()
                     val wage = PayrollCalculator.effectiveJobWage(job, today)
                     val defaults = AlbaToraStateHolder.resolveJobStopwatchDefaults(job, today)
+                    val nonTaxable = (job.employerNonTaxableMealPerShift + job.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
                     holder.startManualStopwatch(
                         title = job.name,
                         emoji = job.emoji,
@@ -60,7 +75,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         allowance = job.allowance,
                         taxMode = job.taxMode,
                         customTaxRatePercent = job.customTaxRatePercent,
-                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax
+                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                        insuranceComponents = job.insuranceComponents,
+                        employerNonTaxableAllowance = nonTaxable,
+                        slotStartMinute = startMin.takeIf { it >= 0 }
                     )
                 } else {
                     holder.startManualStopwatch(
@@ -77,10 +95,18 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val jobId = intent.getStringExtra(EXTRA_JOB_ID)
                 val dateIso = intent.getStringExtra(EXTRA_DATE_ISO)
                 val dow = intent.getIntExtra(EXTRA_DAY_OF_WEEK, 1)
+                val startMin = if (intent.hasExtra(EXTRA_START_MINUTE)) intent.getIntExtra(EXTRA_START_MINUTE, -1) else -1
+                val endMin = if (intent.hasExtra(EXTRA_END_MINUTE)) intent.getIntExtra(EXTRA_END_MINUTE, -1) else -1
                 val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1)
                 if (jobId != null && dateIso != null) {
                     val job = currentState.jobs.find { it.id == jobId }
-                    val slot = job?.schedules?.firstOrNull { it.dayOfWeek == dow }
+                    val slot = if (startMin >= 0 && endMin >= 0) {
+                        job?.schedules?.firstOrNull {
+                            it.dayOfWeek == dow && it.startMinute == startMin && it.endMinute == endMin
+                        }
+                    } else {
+                        null
+                    } ?: job?.schedules?.firstOrNull { it.dayOfWeek == dow }
                     if (slot != null) {
                         holder.confirmVirtualScheduleAsRecord(jobId, dateIso, slot)
                     }
@@ -116,6 +142,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         val jobName = intent.getStringExtra(EXTRA_JOB_NAME) ?: ""
         val dateIso = intent.getStringExtra(EXTRA_DATE_ISO) ?: ""
         val dow = intent.getIntExtra(EXTRA_DAY_OF_WEEK, 1)
+        val startMinute = intent.getIntExtra(EXTRA_START_MINUTE, -1)
+        val endMinute = intent.getIntExtra(EXTRA_END_MINUTE, -1)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -128,7 +156,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         )
 
         val builder = NotificationCompat.Builder(context, ShiftReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_albatora)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
@@ -141,6 +169,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     action = ACTION_REMINDER_START_SHIFT
                     putExtra(EXTRA_JOB_ID, jobId)
                     putExtra(EXTRA_JOB_NAME, jobName)
+                    putExtra(EXTRA_START_MINUTE, startMinute)
+                    putExtra(EXTRA_END_MINUTE, endMinute)
                     putExtra(EXTRA_NOTIF_ID, notifId)
                 }
                 val startPi = PendingIntent.getBroadcast(
@@ -157,6 +187,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     putExtra(EXTRA_JOB_ID, jobId)
                     putExtra(EXTRA_DATE_ISO, dateIso)
                     putExtra(EXTRA_DAY_OF_WEEK, dow)
+                    putExtra(EXTRA_START_MINUTE, startMinute)
+                    putExtra(EXTRA_END_MINUTE, endMinute)
                     putExtra(EXTRA_NOTIF_ID, notifId)
                 }
                 val confirmPi = PendingIntent.getBroadcast(

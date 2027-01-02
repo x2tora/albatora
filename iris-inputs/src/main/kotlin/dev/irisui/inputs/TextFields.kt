@@ -248,7 +248,7 @@ fun IrisSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Search",
+    placeholder: String = "검색",
     onSearch: ((String) -> Unit)? = null,
     glass: Boolean = false,
     showCancel: Boolean = true,

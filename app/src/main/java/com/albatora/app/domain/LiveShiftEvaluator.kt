@@ -29,7 +29,9 @@ object LiveShiftEvaluator {
         val nowDt = LocalDateTime.ofInstant(nowInstant, zone)
         val today = nowDt.toLocalDate()
         val runtimeByKey = state.scheduledRuntimes.associateBy { it.key }
-        val explicitKeysToday = state.records.mapNotNull { rec -> rec.jobId?.let { "$it|${rec.date}" } }.toSet()
+        val explicitByJobDate = state.records
+            .filter { it.jobId != null }
+            .groupBy { "${it.jobId}|${it.date}" }
 
         val activeList = mutableListOf<LiveShiftSnapshot>()
 
@@ -40,9 +42,13 @@ object LiveShiftEvaluator {
             candidateDates.forEach { shiftDate ->
                 if (shiftDate.isBefore(startGate)) return@forEach
                 val dateIso = PayrollCalculator.formatDate(shiftDate)
-                if ("${job.id}|$dateIso" in explicitKeysToday) return@forEach
+                val matchingSlots = job.schedules.filter { it.dayOfWeek == shiftDate.dayOfWeek.value }
+                val explicitForDay = explicitByJobDate["${job.id}|$dateIso"].orEmpty()
 
-                job.schedules.filter { it.dayOfWeek == shiftDate.dayOfWeek.value }.forEach { slot ->
+                matchingSlots.forEach { slot ->
+                    if (PayrollCalculator.isSlotOverriddenByExplicit(slot.startMinute, matchingSlots.size, explicitForDay)) {
+                        return@forEach
+                    }
                     val shiftStartDt = LocalDateTime.of(
                         shiftDate,
                         LocalTime.of(slot.startMinute / 60, slot.startMinute % 60)
@@ -148,7 +154,9 @@ object LiveShiftEvaluator {
         val nowDt = LocalDateTime.ofInstant(nowInstant, zone)
         val today = nowDt.toLocalDate()
         val runtimeByKey = state.scheduledRuntimes.associateBy { it.key }
-        val explicitKeys = state.records.mapNotNull { rec -> rec.jobId?.let { "$it|${rec.date}" } }.toSet()
+        val explicitByJobDate = state.records
+            .filter { it.jobId != null }
+            .groupBy { "${it.jobId}|${it.date}" }
 
         val candidates = mutableListOf<RecoverableShiftCandidate>()
         val candidateDates = listOf(today.minusDays(1), today)
@@ -157,9 +165,13 @@ object LiveShiftEvaluator {
             candidateDates.forEach { shiftDate ->
                 if (shiftDate.isBefore(startGate)) return@forEach
                 val dateIso = PayrollCalculator.formatDate(shiftDate)
-                if ("${job.id}|$dateIso" in explicitKeys) return@forEach
+                val matchingSlots = job.schedules.filter { it.dayOfWeek == shiftDate.dayOfWeek.value }
+                val explicitForDay = explicitByJobDate["${job.id}|$dateIso"].orEmpty()
 
-                job.schedules.filter { it.dayOfWeek == shiftDate.dayOfWeek.value }.forEach { slot ->
+                matchingSlots.forEach { slot ->
+                    if (PayrollCalculator.isSlotOverriddenByExplicit(slot.startMinute, matchingSlots.size, explicitForDay)) {
+                        return@forEach
+                    }
                     val shiftStartDt = LocalDateTime.of(
                         shiftDate,
                         LocalTime.of(slot.startMinute / 60, slot.startMinute % 60)

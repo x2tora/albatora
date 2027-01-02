@@ -65,4 +65,49 @@ class IrisTypography(
     val sectionHeader: TextStyle = style(12f, 16.05f, 575),
     /** Small secondary text such as the line under a sheet title (12 sp). */
     val caption: TextStyle = style(12f, 16.05f, 400),
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is IrisTypography &&
+                largeTitle == other.largeTitle &&
+                largeTitleXL == other.largeTitleXL &&
+                numeric == other.numeric &&
+                subtitleSmall == other.subtitleSmall &&
+                title == other.title &&
+                dialogTitle == other.dialogTitle &&
+                topBarTitle == other.topBarTitle &&
+                headline == other.headline &&
+                body == other.body &&
+                bodySmall == other.bodySmall &&
+                subtitle == other.subtitle &&
+                label == other.label &&
+                button == other.button &&
+                tabLabel == other.tabLabel &&
+                chip == other.chip &&
+                menuItem == other.menuItem &&
+                sectionHeader == other.sectionHeader &&
+                caption == other.caption
+            )
+
+    override fun hashCode(): Int {
+        var r = largeTitle.hashCode()
+        r = 31 * r + largeTitleXL.hashCode()
+        r = 31 * r + numeric.hashCode()
+        r = 31 * r + subtitleSmall.hashCode()
+        r = 31 * r + title.hashCode()
+        r = 31 * r + dialogTitle.hashCode()
+        r = 31 * r + topBarTitle.hashCode()
+        r = 31 * r + headline.hashCode()
+        r = 31 * r + body.hashCode()
+        r = 31 * r + bodySmall.hashCode()
+        r = 31 * r + subtitle.hashCode()
+        r = 31 * r + label.hashCode()
+        r = 31 * r + button.hashCode()
+        r = 31 * r + tabLabel.hashCode()
+        r = 31 * r + chip.hashCode()
+        r = 31 * r + menuItem.hashCode()
+        r = 31 * r + sectionHeader.hashCode()
+        r = 31 * r + caption.hashCode()
+        return r
+    }
+}

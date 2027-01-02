@@ -3,6 +3,7 @@ package com.albatora.app.data
 import android.content.Context
 import android.util.Log
 import com.albatora.app.model.ActiveStopwatchSession
+import com.albatora.app.model.ActualSettlementRecord
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.AppSettings
 import com.albatora.app.model.ArchivedGoalAchievement
@@ -31,6 +32,12 @@ class AlbaToraRepository(context: Context) {
 
     private val dbHelper = AlbaToraDatabaseHelper.getInstance(context.applicationContext)
 
+    private inline fun dbWrite(op: String, block: () -> Unit) {
+        runCatching(block).onFailure { err ->
+            Log.e(TAG, "DB write failed during $op", err)
+        }
+    }
+
     fun load(): AlbaToraDataState {
         // 1. Primary ACID SQLite storage
         val loadResult = runCatching { dbHelper.loadState() }
@@ -51,7 +58,7 @@ class AlbaToraRepository(context: Context) {
             }
             if (recovered != null) {
                 Log.w(TAG, "Recovered state from latest valid local snapshot without overwriting DB with empty state")
-                return recovered.copy(schemaVersion = 2)
+                return recovered.copy(schemaVersion = 3)
             }
             throw IllegalStateException(
                 "데이터베이스를 불러오지 못했습니다. 기존 데이터 보호를 위해 초기화를 중단합니다.",
@@ -64,11 +71,11 @@ class AlbaToraRepository(context: Context) {
             val migrated = runCatching {
                 val raw = legacyJsonFile.readText(Charsets.UTF_8)
                 val decoded = exportJson.decodeFromString<AlbaToraDataState>(raw)
-                migrateLegacyState(raw, decoded).copy(schemaVersion = 2)
+                migrateLegacyState(raw, decoded).copy(schemaVersion = 3)
             }.getOrNull()
 
             if (migrated != null) {
-                runCatching {
+                dbWrite("legacyJsonMigration") {
                     dbHelper.saveStateTransaction(migrated, snapshotReason = "JSON 자동 마이그레이션")
                     legacyJsonFile.renameTo(migratedMarkerFile)
                 }
@@ -77,19 +84,19 @@ class AlbaToraRepository(context: Context) {
         }
 
         // 3. Fresh install empty state (only when DB is confirmed empty and no legacy JSON exists)
-        return AlbaToraDataState.initialEmptyState().copy(schemaVersion = 2).also { initial ->
-            runCatching { dbHelper.saveStateTransaction(initial) }
+        return AlbaToraDataState.initialEmptyState().copy(schemaVersion = 3).also { initial ->
+            dbWrite("initialSave") { dbHelper.saveStateTransaction(initial) }
         }
     }
 
     fun save(state: AlbaToraDataState, snapshotReason: String? = null) {
-        runCatching {
-            dbHelper.saveStateTransaction(state.copy(schemaVersion = 2), snapshotReason = snapshotReason)
+        dbWrite("save") {
+            dbHelper.saveStateTransaction(state.copy(schemaVersion = 3), snapshotReason = snapshotReason)
         }
     }
 
     fun upsertJob(job: Job, sortOrder: Int) {
-        runCatching { dbHelper.upsertJob(job, sortOrder) }
+        dbWrite("upsertJob(${job.id})") { dbHelper.upsertJob(job, sortOrder) }
     }
 
     fun deleteJobRow(
@@ -100,7 +107,7 @@ class AlbaToraRepository(context: Context) {
         preSnapshotState: AlbaToraDataState? = null,
         preSnapshotReason: String? = null
     ) {
-        runCatching {
+        dbWrite("deleteJobRow($jobId)") {
             dbHelper.deleteJobRow(
                 jobId = jobId,
                 deleteRecords = deleteRecords,
@@ -113,11 +120,11 @@ class AlbaToraRepository(context: Context) {
     }
 
     fun upsertRecord(record: WorkRecord) {
-        runCatching { dbHelper.upsertRecord(record) }
+        dbWrite("upsertRecord(${record.id})") { dbHelper.upsertRecord(record) }
     }
 
     fun upsertRecords(records: Collection<WorkRecord>) {
-        runCatching { dbHelper.upsertRecords(records) }
+        dbWrite("upsertRecords(${records.size})") { dbHelper.upsertRecords(records) }
     }
 
     fun deleteRecordRow(
@@ -125,7 +132,9 @@ class AlbaToraRepository(context: Context) {
         snapshotState: AlbaToraDataState? = null,
         snapshotReason: String? = null
     ) {
-        runCatching { dbHelper.deleteRecordRow(recordId, snapshotState, snapshotReason) }
+        dbWrite("deleteRecordRow($recordId)") {
+            dbHelper.deleteRecordRow(recordId, snapshotState, snapshotReason)
+        }
     }
 
     fun deleteRecordRows(
@@ -133,89 +142,103 @@ class AlbaToraRepository(context: Context) {
         preSnapshotState: AlbaToraDataState? = null,
         preSnapshotReason: String? = null
     ) {
-        runCatching { dbHelper.deleteRecordRows(recordIds, preSnapshotState, preSnapshotReason) }
+        dbWrite("deleteRecordRows(${recordIds.size})") {
+            dbHelper.deleteRecordRows(recordIds, preSnapshotState, preSnapshotReason)
+        }
     }
 
     fun upsertTemplate(template: ShortTermTemplate, sortOrder: Int) {
-        runCatching { dbHelper.upsertTemplate(template, sortOrder) }
+        dbWrite("upsertTemplate(${template.id})") { dbHelper.upsertTemplate(template, sortOrder) }
     }
 
     fun deleteTemplateRow(templateId: String) {
-        runCatching { dbHelper.deleteTemplateRow(templateId) }
+        dbWrite("deleteTemplateRow($templateId)") { dbHelper.deleteTemplateRow(templateId) }
     }
 
     fun upsertTangibleItem(item: TangibleItem, sortOrder: Int, updatedSettings: AppSettings? = null) {
-        runCatching { dbHelper.upsertTangibleItem(item, sortOrder, updatedSettings) }
+        dbWrite("upsertTangibleItem(${item.id})") { dbHelper.upsertTangibleItem(item, sortOrder, updatedSettings) }
     }
 
     fun deleteTangibleItemRow(itemId: String, updatedSettings: AppSettings? = null) {
-        runCatching { dbHelper.deleteTangibleItemRow(itemId, updatedSettings) }
+        dbWrite("deleteTangibleItemRow($itemId)") { dbHelper.deleteTangibleItemRow(itemId, updatedSettings) }
     }
 
     fun upsertWishlistGoal(goal: WishlistGoal, sortOrder: Int) {
-        runCatching { dbHelper.upsertWishlistGoal(goal, sortOrder) }
+        dbWrite("upsertWishlistGoal(${goal.id})") { dbHelper.upsertWishlistGoal(goal, sortOrder) }
     }
 
     fun deleteWishlistGoalRow(goalId: String) {
-        runCatching { dbHelper.deleteWishlistGoalRow(goalId) }
+        dbWrite("deleteWishlistGoalRow($goalId)") { dbHelper.deleteWishlistGoalRow(goalId) }
     }
 
     fun archiveWishlistGoalRows(goalId: String, archivedGoals: List<ArchivedGoalAchievement>) {
-        runCatching { dbHelper.archiveWishlistGoalRows(goalId, archivedGoals) }
+        dbWrite("archiveWishlistGoalRows($goalId)") { dbHelper.archiveWishlistGoalRows(goalId, archivedGoals) }
     }
 
     fun deleteArchivedGoalRow(archiveId: String) {
-        runCatching { dbHelper.deleteArchivedGoalRow(archiveId) }
+        dbWrite("deleteArchivedGoalRow($archiveId)") { dbHelper.deleteArchivedGoalRow(archiveId) }
+    }
+
+    fun upsertActualSettlement(record: ActualSettlementRecord) {
+        dbWrite("upsertActualSettlement(${record.id})") { dbHelper.upsertActualSettlement(record) }
+    }
+
+    fun deleteActualSettlementRow(id: String) {
+        dbWrite("deleteActualSettlementRow($id)") { dbHelper.deleteActualSettlementRow(id) }
     }
 
     fun upsertStopwatch(session: ActiveStopwatchSession) {
-        runCatching { dbHelper.upsertStopwatch(session) }
+        dbWrite("upsertStopwatch(${session.id})") { dbHelper.upsertStopwatch(session) }
     }
 
     fun deleteStopwatchRow(stopwatchId: String) {
-        runCatching { dbHelper.deleteStopwatchRow(stopwatchId) }
+        dbWrite("deleteStopwatchRow($stopwatchId)") { dbHelper.deleteStopwatchRow(stopwatchId) }
     }
 
     fun clockOutStopwatchTx(stopwatchId: String, record: WorkRecord) {
-        runCatching { dbHelper.clockOutStopwatchTx(stopwatchId, record) }
+        dbWrite("clockOutStopwatchTx($stopwatchId)") { dbHelper.clockOutStopwatchTx(stopwatchId, record) }
     }
 
     fun upsertScheduledRuntime(runtime: ScheduledShiftRuntime) {
-        runCatching { dbHelper.upsertScheduledRuntime(runtime) }
+        dbWrite("upsertScheduledRuntime(${runtime.key})") { dbHelper.upsertScheduledRuntime(runtime) }
     }
 
     fun deleteScheduledRuntimeRow(runtimeKey: String) {
-        runCatching { dbHelper.deleteScheduledRuntimeRow(runtimeKey) }
+        dbWrite("deleteScheduledRuntimeRow($runtimeKey)") { dbHelper.deleteScheduledRuntimeRow(runtimeKey) }
     }
 
     fun deleteScheduledRuntimeRows(runtimeKeys: Collection<String>) {
-        runCatching { dbHelper.deleteScheduledRuntimeRows(runtimeKeys) }
+        dbWrite("deleteScheduledRuntimeRows(${runtimeKeys.size})") { dbHelper.deleteScheduledRuntimeRows(runtimeKeys) }
     }
 
     fun clockOutScheduledTx(runtime: ScheduledShiftRuntime, record: WorkRecord?) {
-        runCatching { dbHelper.clockOutScheduledTx(runtime, record) }
+        dbWrite("clockOutScheduledTx(${runtime.key})") { dbHelper.clockOutScheduledTx(runtime, record) }
     }
 
     fun saveSettingsRow(settings: AppSettings) {
-        runCatching { dbHelper.saveSettingsRow(settings) }
+        dbWrite("saveSettingsRow") { dbHelper.saveSettingsRow(settings) }
     }
 
     fun listLocalSnapshots(): List<LocalSnapshotMeta> =
-        runCatching { dbHelper.listLocalSnapshots() }.getOrDefault(emptyList())
+        runCatching { dbHelper.listLocalSnapshots() }
+            .onFailure { Log.e(TAG, "Failed to list local snapshots", it) }
+            .getOrDefault(emptyList())
 
     fun createLocalSnapshot(state: AlbaToraDataState, reason: String) {
-        runCatching { dbHelper.insertSnapshot(state, reason) }
+        dbWrite("createLocalSnapshot") { dbHelper.insertSnapshot(state, reason) }
     }
 
     fun loadLocalSnapshot(snapshotId: Long): AlbaToraDataState? =
-        runCatching { dbHelper.loadSnapshotState(snapshotId) }.getOrNull()
+        runCatching { dbHelper.loadSnapshotState(snapshotId) }
+            .onFailure { Log.e(TAG, "Failed to load local snapshot $snapshotId", it) }
+            .getOrNull()
 
     fun exportToJson(state: AlbaToraDataState): String = exportJson.encodeToString(state)
 
     fun importFromJson(rawJson: String): Result<AlbaToraDataState> = runCatching {
         val trimmed = rawJson.trim()
         val decoded = exportJson.decodeFromString<AlbaToraDataState>(trimmed)
-        migrateLegacyState(trimmed, decoded).copy(schemaVersion = 2)
+        migrateLegacyState(trimmed, decoded).copy(schemaVersion = 3)
     }
 
     companion object {
@@ -238,15 +261,20 @@ class AlbaToraRepository(context: Context) {
             }
         }
 
+        /**
+         * Merges an imported backup into current state so imported updates win on matching IDs
+         * (consistent with [computeBackupDiff]), while keeping local-only items intact.
+         */
         fun mergeStates(current: AlbaToraDataState, imported: AlbaToraDataState): AlbaToraDataState {
             return current.copy(
-                jobs = (current.jobs + imported.jobs).distinctBy { it.id },
-                records = (current.records + imported.records).distinctBy { it.id },
-                templates = (current.templates + imported.templates).distinctBy { it.id },
-                tangibleItems = (current.tangibleItems + imported.tangibleItems).distinctBy { it.id },
-                wishlistGoals = (current.wishlistGoals + imported.wishlistGoals).distinctBy { it.id },
-                archivedGoals = (current.archivedGoals + imported.archivedGoals).distinctBy { it.id },
-                schemaVersion = 2
+                jobs = (imported.jobs + current.jobs).distinctBy { it.id },
+                records = (imported.records + current.records).distinctBy { it.id },
+                templates = (imported.templates + current.templates).distinctBy { it.id },
+                tangibleItems = (imported.tangibleItems + current.tangibleItems).distinctBy { it.id },
+                wishlistGoals = (imported.wishlistGoals + current.wishlistGoals).distinctBy { it.id },
+                archivedGoals = (imported.archivedGoals + current.archivedGoals).distinctBy { it.id },
+                actualSettlements = (imported.actualSettlements + current.actualSettlements).distinctBy { it.id },
+                schemaVersion = 3
             )
         }
 
@@ -277,11 +305,12 @@ class AlbaToraRepository(context: Context) {
             val (jobAdd, jobUpd, jobSame) = diffCount(current.jobs, imported.jobs) { it.id }
             val (recAdd, recUpd, recSame) = diffCount(current.records, imported.records) { it.id }
             val (goalAdd, goalUpd, goalSame) = diffCount(current.wishlistGoals, imported.wishlistGoals) { it.id }
+            val (stlAdd, stlUpd, stlSame) = diffCount(current.actualSettlements, imported.actualSettlements) { it.id }
             val detail = "근무지 ${imported.jobs.size} · 기록 ${imported.records.size} · 목표 ${imported.wishlistGoals.size}"
             return BackupDiffSummary(
-                added = jobAdd + recAdd + goalAdd,
-                updated = jobUpd + recUpd + goalUpd,
-                unchanged = jobSame + recSame + goalSame,
+                added = jobAdd + recAdd + goalAdd + stlAdd,
+                updated = jobUpd + recUpd + goalUpd + stlUpd,
+                unchanged = jobSame + recSame + goalSame + stlSame,
                 detailLabel = detail
             )
         }

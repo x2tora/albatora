@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.albatora.app.R
@@ -40,7 +44,6 @@ import com.albatora.app.model.Job
 import com.albatora.app.model.WidgetConfig
 import com.albatora.app.model.WidgetOpacity
 import com.albatora.app.model.WidgetThemeStyle
-import com.albatora.app.ui.theme.AlbaColorPickerDialog
 import com.albatora.app.ui.theme.JobAccentPalette
 import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
 import com.albatora.app.ui.theme.iris.AlbaIris
@@ -61,12 +64,14 @@ import dev.irisui.effects.IrisHaptic
 import dev.irisui.effects.irisCardShadow
 import dev.irisui.effects.rememberIrisFlingBehavior
 import dev.irisui.inputs.IrisSwitch
+import dev.irisui.inputs.IrisTextField
 import dev.irisui.navigation.IrisBackButton
 import dev.irisui.navigation.IrisChip
 import dev.irisui.navigation.IrisChipRow
 import dev.irisui.navigation.IrisLargeTitleScaffold
 import dev.irisui.navigation.IrisSegmentedTabs
 import dev.irisui.navigation.titleScrollOffset
+import dev.irisui.popups.IrisDialog
 import java.time.YearMonth
 import java.util.Locale
 
@@ -216,7 +221,7 @@ fun WidgetStudioScreen(
                             )
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)) {
-                            items(JobAccentPalette) { (label, hex) ->
+                            items(JobAccentPalette, key = { it.second }, contentType = { "accent_swatch" }) { (label, hex) ->
                                 val selected = !cfg.useAppAccent && cfg.customAccentHex == hex
                                 Box(
                                     modifier = Modifier
@@ -371,13 +376,112 @@ fun WidgetStudioScreen(
         }
     }
 
-    AlbaColorPickerDialog(
+    CustomWidgetHexColorDialog(
         visible = showColorPicker,
-        title = stringResource(R.string.ws_custom_color_pick),
-        initialColorHex = if (cfg.useAppAccent) 0xFF6038FFL else cfg.customAccentHex,
+        initialHex = if (cfg.useAppAccent) 0xFF6038FFL else cfg.customAccentHex,
         onDismiss = { showColorPicker = false },
         onSelect = { hex ->
             onUpdateWidgetConfig { it.copy(useAppAccent = false, customAccentHex = hex) }
+            showColorPicker = false
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomWidgetHexColorDialog(
+    visible: Boolean,
+    initialHex: Long,
+    onDismiss: () -> Unit,
+    onSelect: (Long) -> Unit
+) {
+    val extendedPalette = remember {
+        listOf(
+            0xFF6038FFL, 0xFF7C3AEDL, 0xFF4F46E5L, 0xFF2563EBL, 0xFF0284C7L, 0xFF0891B2L,
+            0xFF0D9488L, 0xFF059669L, 0xFF16A34AL, 0xFF65A30DL, 0xFFD97706L, 0xFFEA580CL,
+            0xFFDC2626L, 0xFFE11D48L, 0xFFDB2777L, 0xFFC026D3L, 0xFF475569L, 0xFF1E293BL
+        )
+    }
+    var hexInput by remember(visible, initialHex) {
+        mutableStateOf(String.format(Locale.US, "%06X", initialHex and 0xFFFFFFL))
+    }
+    val parsedColorLong = remember(hexInput) {
+        if (hexInput.length == 6) {
+            hexInput.toLongOrNull(16)?.let { 0xFF000000L or it }
+        } else null
+    }
+
+    IrisDialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = "사용자 지정 강조색",
+        confirmText = "적용",
+        dismissText = "취소",
+        onConfirm = {
+            onSelect(parsedColorLong ?: initialHex)
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = AlbaIris.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    extendedPalette.forEach { hex ->
+                        val selected = (parsedColorLong ?: initialHex) == hex
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .albaPressable(
+                                    shape = AlbaIris.shapes.pill,
+                                    pressedScale = 0.92f,
+                                    haptic = IrisHaptic.Selection,
+                                    highlightAlpha = 0f,
+                                    onClick = { hexInput = String.format(Locale.US, "%06X", hex and 0xFFFFFFL) }
+                                )
+                                .background(Color(hex))
+                                .then(
+                                    if (selected) Modifier.border(2.5.dp, IrisTheme.colors.content, AlbaIris.shapes.pill)
+                                    else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                val checkTint = if (Color(hex).luminance() > 0.36f) Color(0xFF141222) else Color.White
+                                IrisIcon(IrisIcons.Check, null, tint = checkTint, size = 15.dp)
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(AlbaIris.shapes.sm)
+                            .background(Color(parsedColorLong ?: initialHex))
+                    )
+                    IrisTextField(
+                        value = hexInput,
+                        onValueChange = { raw ->
+                            hexInput = raw.uppercase(Locale.US).filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
+                        },
+                        placeholder = "6038FF",
+                        label = "HEX 색상 코드 (# 제외)",
+                        textStyle = IrisTheme.typography.body.tnum(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
     )
 }

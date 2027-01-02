@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,32 +40,51 @@ import dev.irisui.core.IrisTheme
 import dev.irisui.core.SmoothRoundedCornerShape
 
 /** Block AST elements parsed by [IrisMarkdownParser]. */
+@Immutable
 sealed interface MarkdownBlock {
+    @Immutable
     data class Heading(val level: Int, val inlines: List<MarkdownInline>) : MarkdownBlock
+    @Immutable
     data class BulletItem(
         val indentLevel: Int,
         val orderedMarker: String?,
         val inlines: List<MarkdownInline>,
     ) : MarkdownBlock
+    @Immutable
     data class Quote(val inlines: List<MarkdownInline>) : MarkdownBlock
+    @Immutable
     data class CodeBlock(val code: String) : MarkdownBlock
+    @Immutable
     data class Table(
         val headers: List<List<MarkdownInline>>,
         val rows: List<List<List<MarkdownInline>>>,
     ) : MarkdownBlock
     data object Divider : MarkdownBlock
+    @Immutable
     data class Paragraph(val inlines: List<MarkdownInline>) : MarkdownBlock
 }
 
 /** Inline AST elements parsed by [IrisMarkdownParser]. */
+@Immutable
 sealed interface MarkdownInline {
+    @Immutable
     data class Text(val text: String) : MarkdownInline
+    @Immutable
     data class Bold(val children: List<MarkdownInline>) : MarkdownInline
+    @Immutable
     data class Italic(val children: List<MarkdownInline>) : MarkdownInline
+    @Immutable
     data class Strikethrough(val children: List<MarkdownInline>) : MarkdownInline
+    @Immutable
     data class Code(val code: String) : MarkdownInline
+    @Immutable
     data class Link(val label: String, val url: String) : MarkdownInline
 }
+
+private val MarkdownQuoteShape = SmoothRoundedCornerShape(8.dp)
+private val MarkdownQuoteBarShape = SmoothRoundedCornerShape(2.dp)
+private val MarkdownCodeShape = SmoothRoundedCornerShape(8.dp)
+private val MarkdownTableShape = SmoothRoundedCornerShape(10.dp)
 
 /**
  * Pure-Kotlin, zero-dependency Markdown parser designed for GitHub Release notes.
@@ -425,7 +445,9 @@ fun IrisMarkdownText(
                         Spacer(Modifier.height(2.dp))
                     }
                     BasicText(
-                        text = buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg),
+                        text = remember(block.inlines, accentColor, codeBg) {
+                            buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg)
+                        },
                         style = style,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -461,7 +483,9 @@ fun IrisMarkdownText(
                             )
                         }
                         BasicText(
-                            text = buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg),
+                            text = remember(block.inlines, accentColor, codeBg) {
+                                buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg)
+                            },
                             style = TextStyle(
                                 fontFamily = bodyFont,
                                 fontSize = 13.sp,
@@ -474,11 +498,10 @@ fun IrisMarkdownText(
                 }
 
                 is MarkdownBlock.Quote -> {
-                    val shape = SmoothRoundedCornerShape(8.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape)
+                            .clip(MarkdownQuoteShape)
                             .background(codeBg.copy(alpha = if (colors.isDark) 0.55f else 0.7f))
                             .padding(vertical = 8.dp, horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -487,12 +510,14 @@ fun IrisMarkdownText(
                             modifier = Modifier
                                 .width(3.dp)
                                 .height(18.dp)
-                                .clip(SmoothRoundedCornerShape(2.dp))
+                                .clip(MarkdownQuoteBarShape)
                                 .background(accentColor),
                         )
                         Spacer(Modifier.width(8.dp))
                         BasicText(
-                            text = buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg),
+                            text = remember(block.inlines, accentColor, codeBg) {
+                                buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg)
+                            },
                             style = TextStyle(
                                 fontFamily = bodyFont,
                                 fontSize = 12.5.sp,
@@ -505,11 +530,10 @@ fun IrisMarkdownText(
                 }
 
                 is MarkdownBlock.CodeBlock -> {
-                    val shape = SmoothRoundedCornerShape(8.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape)
+                            .clip(MarkdownCodeShape)
                             .background(codeBg)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
@@ -526,14 +550,13 @@ fun IrisMarkdownText(
                 }
 
                 is MarkdownBlock.Table -> {
-                    val shape = SmoothRoundedCornerShape(10.dp)
                     val colCount = block.headers.size.coerceAtLeast(1)
                     val minColWidth = 96.dp
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape)
-                            .border(0.5.dp, dividerColor, shape),
+                            .clip(MarkdownTableShape)
+                            .border(0.5.dp, dividerColor, MarkdownTableShape),
                     ) {
                         val colWidth = if (constraints.hasBoundedWidth && maxWidth / colCount >= minColWidth) {
                             maxWidth / colCount
@@ -606,7 +629,9 @@ fun IrisMarkdownText(
 
                 is MarkdownBlock.Paragraph -> {
                     BasicText(
-                        text = buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg),
+                        text = remember(block.inlines, accentColor, codeBg) {
+                            buildMarkdownAnnotatedString(block.inlines, accentColor, codeBg)
+                        },
                         style = TextStyle(
                             fontFamily = bodyFont,
                             fontSize = 13.sp,

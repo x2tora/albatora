@@ -322,12 +322,11 @@ private class SpringValue(initial: Float, private val threshold: Float) {
 @Stable
 class TouchMotionState internal constructor(private val scope: CoroutineScope) {
     private val press = SpringValue(1f, 0.0005f)
-    private val moveX = SpringValue(0f, 0.5f)
-    private val moveY = SpringValue(0f, 0.5f)
-    private val stretchX = SpringValue(1f, 0.0005f)
-    private val stretchY = SpringValue(1f, 0.0005f)
     private val light = SpringValue(0f, 0.002f)
-    private val all = listOf(press, moveX, moveY, stretchX, stretchY, light)
+    private var moveX: SpringValue? = null
+    private var moveY: SpringValue? = null
+    private var stretchX: SpringValue? = null
+    private var stretchY: SpringValue? = null
 
     private var pressedTarget = 1f
     private var widthPx = 0f
@@ -353,30 +352,38 @@ class TouchMotionState internal constructor(private val scope: CoroutineScope) {
     /** 0..1 amount of the lighter fill. */
     val highlight: Float get() = light.value.coerceIn(0f, 1f)
 
-    internal val scaleX: Float get() = press.value * stretchX.value
-    internal val scaleY: Float get() = press.value * stretchY.value
-    internal val translationX: Float get() = moveX.value
-    internal val translationY: Float get() = moveY.value
+    internal val scaleX: Float get() = press.value * (stretchX?.value ?: 1f)
+    internal val scaleY: Float get() = press.value * (stretchY?.value ?: 1f)
+    internal val translationX: Float get() = moveX?.value ?: 0f
+    internal val translationY: Float get() = moveY?.value ?: 0f
 
-    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var loop: Job? = null
 
+    private fun hasActiveSpring(): Boolean =
+        press.active || light.active ||
+            (moveX?.active == true) || (moveY?.active == true) ||
+            (stretchX?.active == true) || (stretchY?.active == true)
+
     private fun poke() {
-        if (loop == null) {
-            loop = scope.launch {
-                while (true) {
-                    wake.receive()
-                    var last = withFrameNanos { it }
-                    while (all.any { it.active }) {
-                        val now = withFrameNanos { it }
-                        val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        last = now
-                        for (s in all) s.step(dt)
-                    }
+        if (loop?.isActive == true) return
+        loop = scope.launch {
+            try {
+                var last = withFrameNanos { it }
+                while (hasActiveSpring()) {
+                    val now = withFrameNanos { it }
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    last = now
+                    press.step(dt)
+                    light.step(dt)
+                    moveX?.step(dt)
+                    moveY?.step(dt)
+                    stretchX?.step(dt)
+                    stretchY?.step(dt)
                 }
+            } finally {
+                loop = null
             }
         }
-        wake.trySend(Unit)
     }
 
     internal fun down(width: Int, height: Int, density: Float, fixedScale: Float) {
@@ -390,12 +397,11 @@ class TouchMotionState internal constructor(private val scope: CoroutineScope) {
         isDragging = false
         press.retarget(pressedTarget, if (wide) TouchMotionDefaults.WidePress else TouchMotionDefaults.CompactPress)
         light.retarget(1f, highlightIn)
-        // A new touch while the last release is still bouncing: translation and stretch keep going.
         poke()
     }
 
     internal fun move(dx: Float, dy: Float, axes: TouchDragAxes) {
-        if (!isPressed || !axes.x && !axes.y) return
+        if (!isPressed || (!axes.x && !axes.y)) return
         if (!dragging) {
             if (abs(dx) < TouchMotionDefaults.DeadZonePx && abs(dy) < TouchMotionDefaults.DeadZonePx) return
             dragging = true
@@ -404,16 +410,19 @@ class TouchMotionState internal constructor(private val scope: CoroutineScope) {
         val ax = if (axes.x) dx else 0f
         val ay = if (axes.y) dy else 0f
         val follow = TouchMotionDefaults.DragFollow
-        moveX.retarget(TouchMotionMath.translation(ax, density), follow)
-        moveY.retarget(TouchMotionMath.translation(ay, density), follow)
+        val mx = moveX ?: SpringValue(0f, 0.5f).also { moveX = it }
+        val my = moveY ?: SpringValue(0f, 0.5f).also { moveY = it }
+        val sxv = stretchX ?: SpringValue(1f, 0.0005f).also { stretchX = it }
+        val syv = stretchY ?: SpringValue(1f, 0.0005f).also { stretchY = it }
+        mx.retarget(TouchMotionMath.translation(ax, density), follow)
+        my.retarget(TouchMotionMath.translation(ay, density), follow)
         val (sx, sy) = TouchMotionMath.deform(ax, ay, widthPx, heightPx, density)
-        stretchX.retarget(sx, follow)
-        stretchY.retarget(sy, follow)
+        sxv.retarget(sx, follow)
+        syv.retarget(sy, follow)
         poke()
     }
 
     internal fun up(velocityX: Float, velocityY: Float) {
-        // px/s from the tracker -> px/ms times 0.3, the unit the formulas expect (see ReleaseVelocityScale)
         val releaseX = velocityX / 1000f * TouchMotionDefaults.ReleaseVelocityScale
         val releaseY = velocityY / 1000f * TouchMotionDefaults.ReleaseVelocityScale
         if (!isPressed) return
@@ -424,19 +433,22 @@ class TouchMotionState internal constructor(private val scope: CoroutineScope) {
         if (dragging) {
             val spring = TouchMotionMath.handUp(widthPx, heightPx, density)
             val maxDist = TouchMotionDefaults.MaxStretchDp * density
-            fun release(value: SpringValue, fingerVelocity: Float) {
-                // The release velocity (px per ms times 0.3, so next to nothing) scaled by the displacement kicks the spring;
-                // only a large velocity adds bounce, and it practically never is.
+            fun release(value: SpringValue?, fingerVelocity: Float) {
+                if (value == null) return
                 val (kick, bounce) = TouchMotionMath.releaseKick(value.value, fingerVelocity, maxDist, spring.bounce)
                 value.velocity = kick
                 value.retarget(0f, TouchSpring(bounce, spring.duration))
             }
             release(moveX, releaseX)
             release(moveY, releaseY)
-            stretchX.velocity = 0f
-            stretchY.velocity = 0f
-            stretchX.retarget(1f, spring)
-            stretchY.retarget(1f, spring)
+            stretchX?.let {
+                it.velocity = 0f
+                it.retarget(1f, spring)
+            }
+            stretchY?.let {
+                it.velocity = 0f
+                it.retarget(1f, spring)
+            }
         }
         dragging = false
         poke()
@@ -498,36 +510,38 @@ fun Modifier.touchMotion(
     yieldToConsumers: Boolean = true,
     highlightIn: TouchSpring = TouchMotionDefaults.HighlightIn,
     highlightOut: TouchSpring = TouchMotionDefaults.HighlightOut,
-    state: TouchMotionState = rememberTouchMotionState(),
+    state: TouchMotionState? = null,
 ): Modifier {
-    val density = LocalDensity.current.density
-    LaunchedEffect(enabled) { if (!enabled) state.cancel() }
     if (!enabled) return this
+    val resolvedState = state ?: rememberTouchMotionState()
+    val density = LocalDensity.current.density
+    val tracksDrag = dragAxes.x || dragAxes.y
+    val claimsDrag = claimAxes.x || claimAxes.y
     return this
-        // pointerInput sits outside the graphicsLayer, so the positions it sees are not moved by our own translation.
-        .pointerInput(state, dragAxes, claimAxes, cancelOnLeave, pressedScale, yieldToConsumers, density) {
+        .pointerInput(resolvedState, dragAxes, claimAxes, cancelOnLeave, pressedScale, yieldToConsumers, density) {
             val slop = viewConfiguration.touchSlop
+            var tracker: VelocityTracker? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-                state.highlightIn = highlightIn
-                state.highlightOut = highlightOut
-                state.down(size.width, size.height, density, pressedScale)
-                val tracker = VelocityTracker()
-                tracker.addPosition(down.uptimeMillis, down.position)
+                resolvedState.highlightIn = highlightIn
+                resolvedState.highlightOut = highlightOut
+                resolvedState.down(size.width, size.height, density, pressedScale)
+                val activeTracker = if (tracksDrag) {
+                    (tracker ?: VelocityTracker().also { tracker = it }).apply {
+                        resetTracking()
+                        addPosition(down.uptimeMillis, down.position)
+                    }
+                } else {
+                    null
+                }
                 var active = true
-                // Once this element has claimed the gesture nobody else sees it any more.
                 var claimed = false
                 try {
                     while (true) {
-                        // Initial pass (parents first, then children): a claimed gesture is taken away from the click
-                        // handler inside this element and from every parent, up to the lift of the finger.
                         val initial = awaitPointerEvent(PointerEventPass.Initial)
                         if (claimed) initial.changes.firstOrNull { it.id == down.id }?.consume()
-                        // Main pass (children first, then this element, then the parents): the children keep first
-                        // call (a slider moving its thumb), what they leave goes to this element before a scroll
-                        // container can start.
                         val main = awaitPointerEvent(PointerEventPass.Main)
-                        if (active && !claimed && (claimAxes.x || claimAxes.y)) {
+                        if (active && !claimed && claimsDrag) {
                             val c = main.changes.firstOrNull { it.id == down.id }
                             if (c != null && c.pressed && !c.isConsumed) {
                                 val dx = c.position.x - down.position.x
@@ -542,41 +556,46 @@ fun Modifier.touchMotion(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (active) {
-                                val v = tracker.calculateVelocity()
-                                state.up(v.x, v.y)
+                                if (activeTracker != null) {
+                                    val v = activeTracker.calculateVelocity()
+                                    resolvedState.up(v.x, v.y)
+                                } else {
+                                    resolvedState.up(0f, 0f)
+                                }
                                 active = false
                             }
                             break
                         }
                         if (!active) continue
-                        tracker.addPosition(change.uptimeMillis, change.position)
+                        activeTracker?.addPosition(change.uptimeMillis, change.position)
                         val moved = change.position != change.previousPosition
-                        // Somebody else (a slider, a scrolling parent that was already dragging...) took over this gesture.
                         if (yieldToConsumers && moved && change.isConsumed && !claimed) {
-                            state.cancel()
+                            resolvedState.cancel()
                             active = false
                             continue
                         }
                         if (cancelOnLeave) {
                             val p = change.position
                             if (p.x < -slop || p.y < -slop || p.x > size.width + slop || p.y > size.height + slop) {
-                                state.cancel()
+                                resolvedState.cancel()
                                 active = false
                                 continue
                             }
                         }
-                        state.move(change.position.x - down.position.x, change.position.y - down.position.y, dragAxes)
+                        if (tracksDrag) {
+                            resolvedState.move(change.position.x - down.position.x, change.position.y - down.position.y, dragAxes)
+                        }
                     }
                 } finally {
-                    if (active) state.cancel()
+                    if (active) resolvedState.cancel()
                 }
             }
         }
         .graphicsLayer {
-            scaleX = state.scaleX
-            scaleY = state.scaleY
-            translationX = state.translationX
-            translationY = state.translationY
+            scaleX = resolvedState.scaleX
+            scaleY = resolvedState.scaleY
+            translationX = resolvedState.translationX
+            translationY = resolvedState.translationY
         }
         .then(
             if (highlightAlpha > 0f) {
@@ -589,7 +608,7 @@ fun Modifier.touchMotion(
                     }
                     onDrawWithContent {
                         drawContent()
-                        val level = state.highlight
+                        val level = resolvedState.highlight
                         if (level > 0f) {
                             drawOutline(
                                 outline = outline,

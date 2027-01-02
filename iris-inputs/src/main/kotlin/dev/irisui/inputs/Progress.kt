@@ -8,29 +8,33 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.irisui.core.IrisTheme
 
+private val ProgressSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
+
 /**
- * Horizontal progress bar, measured on the storage card of the Files app: 8 dp high, fully
- * rounded track in the same tone as the empty part of a slider, the accent fill ends in a straight edge. Changes of
- * [progress] glide instead of jumping.
+ * Horizontal progress bar: 8 dp high, rounded track, accent fill.
+ * Caches the clip [Path] in [drawWithCache] so progress frames allocate zero objects.
  */
 @Composable
 fun IrisProgressBar(
@@ -39,20 +43,23 @@ fun IrisProgressBar(
     color: Color = IrisTheme.colors.accent,
     trackColor: Color = IrisTheme.colors.trackEmpty,
 ) {
-    val shown by animateFloatAsState(
-        progress.coerceIn(0f, 1f),
-        spring(dampingRatio = 0.86f, stiffness = 340f),
-        label = "progress",
+    val shown by animateFloatAsState(progress.coerceIn(0f, 1f), ProgressSpring, label = "progress")
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .drawWithCache {
+                val corner = CornerRadius(size.height / 2f)
+                val track = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, corner)) }
+                onDrawBehind {
+                    drawRoundRect(trackColor, size = size, cornerRadius = corner)
+                    clipPath(track) { drawRect(color, size = Size(size.width * shown, size.height)) }
+                }
+            },
     )
-    Canvas(modifier.fillMaxWidth().height(8.dp)) {
-        val corner = CornerRadius(size.height / 2f)
-        drawRoundRect(trackColor, size = size, cornerRadius = corner)
-        val track = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, corner)) }
-        clipPath(track) { drawRect(color, size = Size(size.width * shown, size.height)) }
-    }
 }
 
-/** Progress bar that does not know how far it is: a quarter of the bar sweeps back and forth. */
+/** Progress bar that does not know how far it is: a segment sweeps back and forth. */
 @Composable
 fun IrisProgressBar(
     modifier: Modifier = Modifier,
@@ -65,17 +72,25 @@ fun IrisProgressBar(
         infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
         label = "sweep",
     )
-    Canvas(modifier.fillMaxWidth().height(8.dp)) {
-        val corner = CornerRadius(size.height / 2f)
-        drawRoundRect(trackColor, size = size, cornerRadius = corner)
-        val track = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, corner)) }
-        val segment = size.width * 0.3f
-        val x = -segment + (size.width + segment) * position
-        clipPath(track) { drawRect(color, topLeft = Offset(x, 0f), size = Size(segment, size.height)) }
-    }
+    Spacer(
+        modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .drawWithCache {
+                val corner = CornerRadius(size.height / 2f)
+                val track = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, corner)) }
+                val segment = size.width * 0.3f
+                val segSize = Size(segment, size.height)
+                onDrawBehind {
+                    drawRoundRect(trackColor, size = size, cornerRadius = corner)
+                    val x = -segment + (size.width + segment) * position
+                    clipPath(track) { drawRect(color, topLeft = Offset(x, 0f), size = segSize) }
+                }
+            },
+    )
 }
 
-/** Round loading indicator: an accent arc of 270 degrees turning once a second. */
+/** Round loading indicator: an accent arc of 270 degrees rotated via GPU layer transform. */
 @Composable
 fun IrisLoadingSpinner(
     modifier: Modifier = Modifier,
@@ -89,18 +104,28 @@ fun IrisLoadingSpinner(
         infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Restart),
         label = "turn",
     )
-    Canvas(modifier.size(size)) {
-        val stroke = strokeWidth.toPx()
-        drawArc(
-            color = color,
-            startAngle = angle - 90f,
-            sweepAngle = 270f,
-            useCenter = false,
-            topLeft = Offset(stroke / 2f, stroke / 2f),
-            size = Size(this.size.width - stroke, this.size.height - stroke),
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
-    }
+    Spacer(
+        modifier
+            .size(size)
+            .graphicsLayer { rotationZ = angle }
+            .drawWithCache {
+                val stroke = strokeWidth.toPx()
+                val arcStroke = Stroke(stroke, cap = StrokeCap.Round)
+                val topLeft = Offset(stroke / 2f, stroke / 2f)
+                val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+                onDrawBehind {
+                    drawArc(
+                        color = color,
+                        startAngle = -90f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = arcStroke,
+                    )
+                }
+            },
+    )
 }
 
 /** Ring that fills like a progress bar. */
@@ -113,16 +138,20 @@ fun IrisCircularProgress(
     trackColor: Color = IrisTheme.colors.trackEmpty,
     strokeWidth: Dp = 4.dp,
 ) {
-    val shown by animateFloatAsState(
-        progress.coerceIn(0f, 1f),
-        spring(dampingRatio = 0.86f, stiffness = 340f),
-        label = "ringProgress",
+    val shown by animateFloatAsState(progress.coerceIn(0f, 1f), ProgressSpring, label = "ringProgress")
+    Spacer(
+        modifier
+            .size(size)
+            .drawWithCache {
+                val stroke = strokeWidth.toPx()
+                val trackStroke = Stroke(stroke)
+                val fillStroke = Stroke(stroke, cap = StrokeCap.Round)
+                val topLeft = Offset(stroke / 2f, stroke / 2f)
+                val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+                onDrawBehind {
+                    drawArc(trackColor, 0f, 360f, false, topLeft, arcSize, style = trackStroke)
+                    drawArc(color, -90f, 360f * shown, false, topLeft, arcSize, style = fillStroke)
+                }
+            },
     )
-    Canvas(modifier.size(size)) {
-        val stroke = strokeWidth.toPx()
-        val topLeft = Offset(stroke / 2f, stroke / 2f)
-        val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-        drawArc(trackColor, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
-        drawArc(color, -90f, 360f * shown, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-    }
 }

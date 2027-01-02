@@ -1,32 +1,45 @@
 # AlbaTora Baseline Profile (ART Human-Readable Format)
 # Compiled by AGP profgen during release builds (compileReleaseArtProfile).
+# Focused on cold-start path, core state/DB, HomeScreen, and Iris rendering primitives.
 
-# App entry point & startup
+# Entry point & startup
 Lcom/albatora/app/MainActivity;
-HSPLcom/albatora/app/MainActivity;->**(**)**
+HSPLcom/albatora/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/albatora/app/MainActivity;->onWindowFocusChanged(Z)V
+HSPLcom/albatora/app/MainActivity;->applySystemBarAppearance(Z)V
 
-# ViewModel & reactive state orchestration
-Lcom/albatora/app/viewmodel/**;
-HSPLcom/albatora/app/viewmodel/**;->**(**)**
+# ViewModel & hot state holder
+Lcom/albatora/app/viewmodel/AlbaToraViewModel;
+HSPLcom/albatora/app/viewmodel/AlbaToraViewModel;-><init>(Landroid/app/Application;)V
+Lcom/albatora/app/data/AlbaToraStateHolder;
+HSPLcom/albatora/app/data/AlbaToraStateHolder;->loadStateSync()Lcom/albatora/app/model/AlbaToraDataState;
+Lcom/albatora/app/data/AlbaToraDatabaseHelper;
+HSPLcom/albatora/app/data/AlbaToraDatabaseHelper;->loadState()Lcom/albatora/app/model/AlbaToraDataState;
+HSPLcom/albatora/app/data/AlbaToraRepository;->load()Lcom/albatora/app/model/AlbaToraDataState;
 
-# SQLite WAL persistence, repository, and state holder
-Lcom/albatora/app/data/**;
-HSPLcom/albatora/app/data/**;->**(**)**
+# Core domain hot paths
+Lcom/albatora/app/domain/PayrollCalculator;
+Lcom/albatora/app/domain/LiveShiftEvaluator;
+Lcom/albatora/app/domain/WeeklyHolidayCalculator;
 
-# Payroll, analytics, live shift, and export domain logic
-Lcom/albatora/app/domain/**;
-HSPLcom/albatora/app/domain/**;->**(**)**
+# Main scaffold & Home screen
+Lcom/albatora/app/ui/screens/MainScaffoldScreenKt;
+Lcom/albatora/app/ui/screens/HomeScreenKt;
+Lcom/albatora/app/ui/screens/HomeDashboardCardsKt;
+Lcom/albatora/app/ui/theme/AlbaThemeKt;
+Lcom/albatora/app/ui/theme/iris/AlbaIrisSurfacesKt;
+Lcom/albatora/app/ui/theme/iris/AlbaIrisTokensKt;
 
-# Primary UI screens & theme tokens
-Lcom/albatora/app/ui/screens/**;
-HSPLcom/albatora/app/ui/screens/**;->**(**)**
-Lcom/albatora/app/ui/theme/**;
-HSPLcom/albatora/app/ui/theme/**;->**(**)**
+# Iris UI core navigation/effects
+Ldev/irisui/navigation/IrisLargeTitleScaffoldKt;
+Ldev/irisui/navigation/IrisBottomNavPillKt;
+Ldev/irisui/effects/SoftShadowKt;
+Ldev/irisui/effects/BackdropKt;
+Ldev/irisui/core/IrisThemeKt;
 
-# Iris UI Kit (vendored design system)
-Ldev/irisui/**;
-HSPLdev/irisui/**;->**(**)**
-
-# Kotlinx Serialization runtime & route/model serializers
-Lkotlinx/serialization/**;
-HSPLkotlinx/serialization/**;->**(**)**
+# Compose runtime/UI/foundation startup classes
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/Recomposer;
+Landroidx/compose/ui/platform/AndroidComposeView;
+Landroidx/compose/ui/node/LayoutNode;
+Landroidx/compose/foundation/lazy/LazyColumnKt;

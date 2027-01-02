@@ -1,6 +1,8 @@
 package com.albatora.app.viewmodel
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.albatora.app.BuildConfig
@@ -14,20 +16,26 @@ import com.albatora.app.domain.PaydayCountdownInfo
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.domain.SettlementSummary
+import com.albatora.app.domain.WeeklyHolidaySummary
 import com.albatora.app.model.*
 import com.albatora.app.ui.components.AppUpdatePhase
 import com.albatora.app.ui.components.AppUpdateUiState
 import com.albatora.app.update.AppUpdater
 import com.albatora.app.update.InstallLaunchOutcome
 import com.albatora.app.update.UpdateCheckOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
 
 class AlbaToraViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -44,11 +52,27 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     private val _nowEpochMillis = MutableStateFlow(System.currentTimeMillis())
     val nowEpochMillis: StateFlow<Long> = _nowEpochMillis.asStateFlow()
 
+    private val payrollSliceFlow = state
+        .map { it.jobs to it.records }
+        .distinctUntilChanged()
+
+    private val analyticsSliceFlow = state
+        .map { AnalyticsInputSlice(it.jobs, it.records, it.settings.monthlyIncomeGoalWon, it.settings.annualIncomeThresholdWon) }
+        .distinctUntilChanged()
+
     val liveDashboard: StateFlow<LiveDashboardSnapshot> = combine(
-        state,
+        state.map { LiveInputSlice(it.jobs, it.records, it.activeStopwatches, it.scheduledRuntimes) }.distinctUntilChanged(),
         nowEpochMillis
-    ) { st, nowMs ->
-        PayrollCalculator.evaluateLiveDashboard(st, nowMs)
+    ) { slice, nowMs ->
+        PayrollCalculator.evaluateLiveDashboard(
+            AlbaToraDataState(
+                jobs = slice.jobs,
+                records = slice.records,
+                activeStopwatches = slice.activeStopwatches,
+                scheduledRuntimes = slice.scheduledRuntimes
+            ),
+            nowMs
+        )
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -59,12 +83,12 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         )
 
     val currentMonthSummary: StateFlow<SettlementSummary> = combine(
-        state,
+        payrollSliceFlow,
         today
-    ) { st, d ->
+    ) { (jobs, records), d ->
         val ym = YearMonth.from(d)
         PayrollCalculator.calculateSettlementSummary(
-            state = st,
+            state = AlbaToraDataState(jobs = jobs, records = records),
             fromDate = ym.atDay(1),
             toDate = ym.atEndOfMonth()
         )
@@ -77,11 +101,100 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
             initialValue = emptySettlementSummary(_today.value)
         )
 
-    val globalUnpaidSummary: StateFlow<Pair<Long, List<ResolvedRecordItem>>> = combine(
-        state,
+    val cumulativeEarned: StateFlow<Long> = combine(
+        payrollSliceFlow,
         today
-    ) { st, d ->
-        PayrollCalculator.calculateGlobalUnpaidSummary(st, d)
+    ) { (jobs, records), d ->
+        PayrollCalculator.calculateSettlementSummary(
+            state = AlbaToraDataState(jobs = jobs, records = records),
+            fromDate = LocalDate.of(2020, 1, 1),
+            toDate = d.plusDays(1)
+        ).totalNetPay
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0L
+        )
+
+    val scheduledPendingUnpaidSummary: StateFlow<Pair<Long, List<ResolvedRecordItem>>> = combine(
+        payrollSliceFlow,
+        today
+    ) { (jobs, records), d ->
+        PayrollCalculator.calculateScheduledPendingUnpaidSummary(
+            AlbaToraDataState(jobs = jobs, records = records),
+            d
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0L to emptyList()
+        )
+
+    val allUnpaidSummary: StateFlow<SettlementSummary> = combine(
+        payrollSliceFlow,
+        today
+    ) { (jobs, records), d ->
+        PayrollCalculator.calculateSettlementSummary(
+            state = AlbaToraDataState(jobs = jobs, records = records),
+            fromDate = LocalDate.of(2020, 1, 1),
+            toDate = d.plusYears(1),
+            filterJobId = null,
+            onlyUnpaid = true
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptySettlementSummary(_today.value)
+        )
+
+    val weeklyHolidayHeroStatus: StateFlow<Pair<Job, WeeklyHolidaySummary>?> = combine(
+        payrollSliceFlow,
+        today
+    ) { (jobs, records), d ->
+        val projection = AlbaToraDataState(jobs = jobs, records = records)
+        val nowDt = LocalDateTime.now()
+        val weekStart = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val recordsByJob = (0..6)
+            .flatMap { offset -> PayrollCalculator.resolveCalendarDayItems(projection, weekStart.plusDays(offset.toLong()), nowDt) }
+            .mapNotNull { it.record }
+            .filter { it.jobId != null }
+            .groupBy { it.jobId!! }
+
+        val enabledHourlyJobs = jobs.filter {
+            !it.isArchived && it.kind == JobKind.REGULAR && it.payType == PayType.HOURLY && it.weeklyHoliday.enabled
+        }
+        enabledHourlyJobs.mapNotNull { job ->
+            PayrollCalculator.calculateWeeklyHolidaySummaries(job, recordsByJob[job.id].orEmpty())
+                .firstOrNull()
+                ?.let { job to it }
+        }.maxWithOrNull(
+            compareBy<Pair<Job, WeeklyHolidaySummary>> { it.second.eligible }
+                .thenBy { !it.second.excludedByAbsenceOrEarlyLeave }
+                .thenBy { it.second.paidRegularMinutes }
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    val globalUnpaidSummary: StateFlow<Pair<Long, List<ResolvedRecordItem>>> = combine(
+        payrollSliceFlow,
+        today
+    ) { (jobs, records), d ->
+        PayrollCalculator.calculateGlobalUnpaidSummary(AlbaToraDataState(jobs = jobs, records = records), d)
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -92,10 +205,10 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         )
 
     val nextPaydays: StateFlow<List<PaydayCountdownInfo>> = combine(
-        state,
+        payrollSliceFlow,
         today
-    ) { st, d ->
-        PayrollCalculator.calculateNextPaydays(st, d)
+    ) { (jobs, records), d ->
+        PayrollCalculator.calculateNextPaydays(AlbaToraDataState(jobs = jobs, records = records), d)
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -106,10 +219,21 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         )
 
     val analyticsSummary: StateFlow<AnalyticsDashboardSnapshot> = combine(
-        state,
+        analyticsSliceFlow,
         today
-    ) { st, d ->
-        AnalyticsCalculator.evaluate(st, YearMonth.from(d), monthCount = 6)
+    ) { slice, d ->
+        AnalyticsCalculator.evaluate(
+            AlbaToraDataState(
+                jobs = slice.jobs,
+                records = slice.records,
+                settings = AppSettings(
+                    monthlyIncomeGoalWon = slice.monthlyIncomeGoalWon,
+                    annualIncomeThresholdWon = slice.annualIncomeThresholdWon
+                )
+            ),
+            YearMonth.from(d),
+            monthCount = 6
+        )
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -124,9 +248,12 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     )
     val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
     private var pendingDownloadedApk: File? = null
+    private var downloadJob: kotlinx.coroutines.Job? = null
 
     init {
-        AppUpdater.cleanupCache(application)
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdater.cleanupCache(getApplication())
+        }
         checkForUpdate(manual = false)
         viewModelScope.launch(Dispatchers.Default) {
             isLoaded.first { it }
@@ -141,10 +268,37 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                 .collectLatest { (fg, _) ->
                     if (!fg) return@collectLatest
                     while (isActive) {
-                        _nowEpochMillis.value = System.currentTimeMillis()
-                        val hasActive = state.value.activeStopwatches.isNotEmpty() ||
+                        val nowMs = System.currentTimeMillis()
+                        _nowEpochMillis.value = nowMs
+                        val st = state.value
+                        val hasActive = st.activeStopwatches.isNotEmpty() ||
                             liveDashboard.value.activeShifts.isNotEmpty()
-                        delay(if (hasActive) 1_000L else 5_000L)
+                        val delayMs = when {
+                            hasActive -> 1_000L
+                            hasShiftStartingWithin60Min(st, nowMs) -> 15_000L
+                            else -> 60_000L
+                        }
+                        delay(delayMs)
+                    }
+                }
+        }
+    }
+
+    private fun hasShiftStartingWithin60Min(st: AlbaToraDataState, nowMs: Long): Boolean {
+        val zone = PayrollCalculator.KOR_ZONE
+        val nowDt = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zone)
+        val today = nowDt.toLocalDate()
+        val limitMs = nowMs + 60L * 60_000L
+        return st.jobs.any { job ->
+            !job.isArchived && job.kind == JobKind.REGULAR &&
+                job.schedules.any { slot ->
+                    if (slot.dayOfWeek != today.dayOfWeek.value && slot.dayOfWeek != today.plusDays(1).dayOfWeek.value) {
+                        false
+                    } else {
+                        val date = if (slot.dayOfWeek == today.dayOfWeek.value) today else today.plusDays(1)
+                        val startMs = LocalDateTime.of(date, LocalTime.of(slot.startMinute / 60, slot.startMinute % 60))
+                            .atZone(zone).toInstant().toEpochMilli()
+                        startMs in nowMs..limitMs
                     }
                 }
         }
@@ -174,7 +328,13 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                     lastStatusNote = if (manual) "최신 버전을 확인하는 중..." else it.lastStatusNote
                 )
             }
-            when (val outcome = AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+            when (
+                val outcome = AppUpdater.checkLatestRelease(
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    context = getApplication(),
+                    bypassCache = manual
+                )
+            ) {
                 is UpdateCheckOutcome.UpdateAvailable -> {
                     _updateUiState.update {
                         it.copy(
@@ -216,7 +376,8 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
             else -> null
         } ?: return
 
-        viewModelScope.launch {
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
             _updateUiState.update {
                 it.copy(
                     showDialog = true,
@@ -228,67 +389,83 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                     )
                 )
             }
-            val result = AppUpdater.downloadApk(
-                context = getApplication(),
-                asset = release.selectedAsset
-            ) { progress, downloaded, total ->
-                _updateUiState.update { st ->
-                    if (st.phase is AppUpdatePhase.Downloading) {
-                        st.copy(
-                            phase = AppUpdatePhase.Downloading(
-                                release = release,
-                                progress = progress,
-                                downloadedBytes = downloaded,
-                                totalBytes = total
+            try {
+                val result = AppUpdater.downloadApk(
+                    context = getApplication(),
+                    asset = release.selectedAsset
+                ) { progress, downloaded, total ->
+                    _updateUiState.update { st ->
+                        if (st.phase is AppUpdatePhase.Downloading) {
+                            st.copy(
+                                phase = AppUpdatePhase.Downloading(
+                                    release = release,
+                                    progress = progress,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total
+                                )
                             )
-                        )
-                    } else st
+                        } else st
+                    }
                 }
-            }
 
-            result.fold(
-                onSuccess = { apkFile ->
-                    pendingDownloadedApk = apkFile
-                    when (AppUpdater.launchApkInstaller(getApplication(), apkFile)) {
-                        InstallLaunchOutcome.LAUNCHED_INSTALLER -> {
-                            _updateUiState.update {
-                                it.copy(
-                                    showDialog = true,
-                                    phase = AppUpdatePhase.ReadyToInstall(release, needsPermission = false)
-                                )
+                result.fold(
+                    onSuccess = { apkFile ->
+                        pendingDownloadedApk = apkFile
+                        when (AppUpdater.launchApkInstaller(getApplication(), apkFile)) {
+                            InstallLaunchOutcome.LAUNCHED_INSTALLER -> {
+                                _updateUiState.update {
+                                    it.copy(
+                                        showDialog = true,
+                                        phase = AppUpdatePhase.ReadyToInstall(release, needsPermission = false)
+                                    )
+                                }
+                            }
+                            InstallLaunchOutcome.NEEDS_UNKNOWN_SOURCE_PERMISSION -> {
+                                _updateUiState.update {
+                                    it.copy(
+                                        showDialog = true,
+                                        phase = AppUpdatePhase.ReadyToInstall(release, needsPermission = true)
+                                    )
+                                }
+                            }
+                            InstallLaunchOutcome.FAILED -> {
+                                _updateUiState.update {
+                                    it.copy(
+                                        showDialog = true,
+                                        phase = AppUpdatePhase.Error(release, "설치 화면을 실행하지 못했습니다.")
+                                    )
+                                }
                             }
                         }
-                        InstallLaunchOutcome.NEEDS_UNKNOWN_SOURCE_PERMISSION -> {
-                            _updateUiState.update {
-                                it.copy(
-                                    showDialog = true,
-                                    phase = AppUpdatePhase.ReadyToInstall(release, needsPermission = true)
+                    },
+                    onFailure = { err ->
+                        _updateUiState.update {
+                            it.copy(
+                                showDialog = true,
+                                phase = AppUpdatePhase.Error(
+                                    release = release,
+                                    message = err.localizedMessage ?: "다운로드 중 오류가 발생했습니다."
                                 )
-                            }
-                        }
-                        InstallLaunchOutcome.FAILED -> {
-                            _updateUiState.update {
-                                it.copy(
-                                    showDialog = true,
-                                    phase = AppUpdatePhase.Error(release, "설치 화면을 실행하지 못했습니다.")
-                                )
-                            }
-                        }
-                    }
-                },
-                onFailure = { err ->
-                    _updateUiState.update {
-                        it.copy(
-                            showDialog = true,
-                            phase = AppUpdatePhase.Error(
-                                release = release,
-                                message = err.localizedMessage ?: "다운로드 중 오류가 발생했습니다."
                             )
-                        )
+                        }
                     }
+                )
+            } catch (_: CancellationException) {
+                _updateUiState.update {
+                    it.copy(
+                        showDialog = false,
+                        phase = AppUpdatePhase.Available(release),
+                        lastStatusNote = "업데이트 다운로드를 취소했습니다."
+                    )
                 }
-            )
+            } finally {
+                downloadJob = null
+            }
         }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
     }
 
     fun openInstallUnknownSourcesSettings() {
@@ -334,6 +511,8 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun togglePaymentStatus(recordId: String) = stateHolder.toggleRecordPaymentStatus(recordId)
 
     fun extendOneHour(baseRecord: WorkRecord) = stateHolder.applyExtendOneHour(baseRecord)
+    fun applyQuickShiftAdjustment(baseRecord: WorkRecord, addOvertimeMinutes: Int = 0, addLateMinutes: Int = 0) =
+        stateHolder.applyQuickShiftAdjustment(baseRecord, addOvertimeMinutes, addLateMinutes)
     fun markEarlyLeave(baseRecord: WorkRecord, earlyMinutes: Int = 60) = stateHolder.applyEarlyLeave(baseRecord, earlyMinutes)
     fun markAbsent(baseRecord: WorkRecord) = stateHolder.applyAbsent(baseRecord)
     fun addSubstituteFromJob(
@@ -348,6 +527,11 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun upsertTemplate(template: ShortTermTemplate) = stateHolder.upsertTemplate(template)
     fun deleteTemplate(templateId: String) = stateHolder.deleteTemplate(templateId)
     fun stampTemplateOnDate(template: ShortTermTemplate, date: LocalDate): String = stateHolder.stampTemplateOnDate(template, date)
+    fun stampTemplateOnDates(template: ShortTermTemplate, dates: Collection<LocalDate>): List<String> =
+        stateHolder.stampTemplateOnDates(template, dates)
+
+    fun upsertActualSettlement(record: ActualSettlementRecord) = stateHolder.upsertActualSettlement(record)
+    fun deleteActualSettlement(id: String) = stateHolder.deleteActualSettlement(id)
 
     fun startStopwatch(
         title: String,
@@ -365,7 +549,10 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         allowance: AllowanceSettings = AllowanceSettings(),
         taxMode: TaxMode = TaxMode.NONE,
         customTaxRatePercent: Double = 0.0,
-        dailyWorkerIncludeLocalTax: Boolean = true
+        dailyWorkerIncludeLocalTax: Boolean = true,
+        insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
+        employerNonTaxableAllowance: Long = 0L,
+        slotStartMinute: Int? = null
     ) = stateHolder.startManualStopwatch(
         title = title,
         emoji = emoji,
@@ -382,7 +569,10 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
         allowance = allowance,
         taxMode = taxMode,
         customTaxRatePercent = customTaxRatePercent,
-        dailyWorkerIncludeLocalTax = dailyWorkerIncludeLocalTax
+        dailyWorkerIncludeLocalTax = dailyWorkerIncludeLocalTax,
+        insuranceComponents = insuranceComponents,
+        employerNonTaxableAllowance = employerNonTaxableAllowance,
+        slotStartMinute = slotStartMinute
     )
 
     fun toggleBreak(runtimeKey: String) = stateHolder.toggleBreakForShift(runtimeKey)
@@ -398,10 +588,9 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun archiveWishlistGoal(goalId: String, achievedAmount: Long) = stateHolder.archiveWishlistGoal(goalId, achievedAmount)
     fun deleteArchivedGoal(archiveId: String) = stateHolder.deleteArchivedGoal(archiveId)
 
-    fun updateTheme(option: ThemeOption) = stateHolder.updateSettings { it.copy(themeOption = option) }
-    fun updateAppLanguage(languageTag: String) = stateHolder.updateSettings { it.copy(appLanguage = languageTag) }
-    fun updateAmoledBlack(enabled: Boolean) = stateHolder.updateSettings { it.copy(amoledBlackEnabled = enabled) }
-    fun updateWideDualLayout(enabled: Boolean) = stateHolder.updateSettings { it.copy(wideDualLayoutEnabled = enabled) }
+    fun updateTheme(option: ThemeOption) = stateHolder.updateSettings(triggerAutoBackup = false) { it.copy(themeOption = option) }
+    fun updateAmoledBlack(enabled: Boolean) = stateHolder.updateSettings(triggerAutoBackup = false) { it.copy(amoledBlackEnabled = enabled) }
+    fun updateWideDualLayout(enabled: Boolean) = stateHolder.updateSettings(triggerAutoBackup = false) { it.copy(wideDualLayoutEnabled = enabled) }
     fun toggleRecordPinned(recordId: String) = stateHolder.toggleRecordPinned(recordId)
     fun batchSetRecordsPinned(recordIds: Set<String>, pinned: Boolean) =
         stateHolder.batchSetRecordsPinned(recordIds, pinned)
@@ -422,18 +611,18 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun deleteRecordsBatch(recordIds: Set<String>) = stateHolder.deleteRecordsBatch(recordIds)
     fun confirmVirtualScheduleAsRecord(jobId: String, dateIso: String, slot: ScheduleSlot) =
         stateHolder.confirmVirtualScheduleAsRecord(jobId, dateIso, slot)
-    fun markBatteryPromptShown() = stateHolder.updateSettings { it.copy(hasShownBatteryPrompt = true) }
+    fun markBatteryPromptShown() = stateHolder.updateSettings(triggerAutoBackup = false) { it.copy(hasShownBatteryPrompt = true) }
     fun updateDefaultMinWage(wage: Long) = stateHolder.updateSettings { it.copy(defaultMinWage = wage.coerceAtLeast(1L)) }
     fun updateMonthlyIncomeGoal(goalWon: Long) = stateHolder.updateSettings { it.copy(monthlyIncomeGoalWon = goalWon.coerceAtLeast(0L)) }
     fun updateAnnualIncomeThreshold(thresholdWon: Long) = stateHolder.updateSettings { it.copy(annualIncomeThresholdWon = thresholdWon.coerceAtLeast(0L)) }
     fun updateUserPersona(persona: UserPersona) = stateHolder.updateSettings { it.copy(userPersona = persona) }
-    fun reopenOnboarding() = stateHolder.updateSettings { it.copy(onboardingCompleted = false) }
+    fun reopenOnboarding() = stateHolder.updateSettings(triggerAutoBackup = false) { it.copy(onboardingCompleted = false) }
     fun completeOnboarding(
         persona: UserPersona,
         defaultMinWage: Long,
         loadSampleData: Boolean
     ) = stateHolder.completeOnboarding(persona, defaultMinWage, loadSampleData)
-    fun updateWidgetConfig(transform: (WidgetConfig) -> WidgetConfig) = stateHolder.updateSettings {
+    fun updateWidgetConfig(transform: (WidgetConfig) -> WidgetConfig) = stateHolder.updateSettings(triggerAutoBackup = false) {
         it.copy(widgetConfig = transform(it.widgetConfig))
     }
 
@@ -445,9 +634,35 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
     fun updateAutoBackupTreeUri(uriString: String?) = stateHolder.updateSettings(triggerAutoBackup = false) {
         it.copy(autoBackupTreeUri = uriString)
     }
+    fun disconnectAutoBackupFolder() {
+        val currentUri = state.value.settings.autoBackupTreeUri
+        if (!currentUri.isNullOrBlank()) {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                getApplication<Application>().contentResolver.releasePersistableUriPermission(Uri.parse(currentUri), flags)
+            }
+        }
+        stateHolder.updateSettings(triggerAutoBackup = false) {
+            it.copy(autoBackupTreeUri = null, lastAutoBackupMillis = 0L)
+        }
+    }
     fun runAutoBackupNow(): Result<String> = stateHolder.runAutoBackupNow()
     fun readLatestAutoBackup(): Result<String> = stateHolder.readLatestAutoBackup()
     fun resetAllData() = stateHolder.resetAllData()
+
+    private data class LiveInputSlice(
+        val jobs: List<Job>,
+        val records: List<WorkRecord>,
+        val activeStopwatches: List<ActiveStopwatchSession>,
+        val scheduledRuntimes: List<ScheduledShiftRuntime>
+    )
+
+    private data class AnalyticsInputSlice(
+        val jobs: List<Job>,
+        val records: List<WorkRecord>,
+        val monthlyIncomeGoalWon: Long,
+        val annualIncomeThresholdWon: Long
+    )
 
     companion object {
         private fun emptySettlementSummary(today: LocalDate): SettlementSummary {
@@ -470,7 +685,8 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                 unpaidCount = 0,
                 items = emptyList(),
                 weeklyHolidayBreakdown = emptyList(),
-                totalExtraDeduction = 0L
+                totalExtraDeduction = 0L,
+                totalNonTaxableAllowance = 0L
             )
         }
 
@@ -485,7 +701,8 @@ class AlbaToraViewModel(application: Application) : AndroidViewModel(application
                 taxAndFeeDeductions = 0L,
                 expenses = 0L,
                 netPay = 0L,
-                extraDeductions = 0L
+                extraDeductions = 0L,
+                nonTaxableAllowance = 0L
             ),
             goalInsight = GoalAndThresholdInsight(
                 monthTargetWon = 0L,

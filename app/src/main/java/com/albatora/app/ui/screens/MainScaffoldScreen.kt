@@ -12,22 +12,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.R
 import com.albatora.app.data.AlbaToraStateHolder
@@ -106,6 +103,10 @@ fun MainScaffoldScreen(
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val currentMonthSummary by viewModel.currentMonthSummary.collectAsStateWithLifecycle()
+    val cumulativeEarned by viewModel.cumulativeEarned.collectAsStateWithLifecycle()
+    val scheduledPendingUnpaid by viewModel.scheduledPendingUnpaidSummary.collectAsStateWithLifecycle()
+    val allUnpaidSummary by viewModel.allUnpaidSummary.collectAsStateWithLifecycle()
+    val weeklyHolidayHeroStatus by viewModel.weeklyHolidayHeroStatus.collectAsStateWithLifecycle()
     val globalUnpaidSummary by viewModel.globalUnpaidSummary.collectAsStateWithLifecycle()
     val nextPaydays by viewModel.nextPaydays.collectAsStateWithLifecycle()
     val analyticsSummary by viewModel.analyticsSummary.collectAsStateWithLifecycle()
@@ -120,11 +121,11 @@ fun MainScaffoldScreen(
     }
 
     val stack = rememberPageStack<ToraRoute>(ToraRoute.Main)
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=홈, 1=달력, 2=기록, 3=계산기
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0=홈, 1=달력, 2=기록, 3=계산기
     var showQuickRegisterSheet by remember { mutableStateOf(false) }
+    var detailDiscrepancyItem by remember { mutableStateOf<ResolvedRecordItem?>(null) }
     var stopwatchTrigger by remember { mutableIntStateOf(0) }
     var unpaidFilterNonce by remember { mutableIntStateOf(0) }
-    var calendarSelectedDate by remember { mutableStateOf(LocalDate.now()) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -147,16 +148,6 @@ fun MainScaffoldScreen(
         else -> calculatorListState
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshTodayIfChanged()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     val currentMonth = remember(today) { YearMonth.from(today) }
     val monthNet = currentMonthSummary.totalNetPay
     val unpaidCount = globalUnpaidSummary.second.size
@@ -465,6 +456,11 @@ fun MainScaffoldScreen(
                                             monthSummaryOverride = currentMonthSummary,
                                             paydaysOverride = nextPaydays,
                                             unpaidSummaryOverride = globalUnpaidSummary,
+                                            scheduledUnpaidOverride = scheduledPendingUnpaid,
+                                            cumulativeEarnedOverride = cumulativeEarned,
+                                            weeklyHolidayOverride = weeklyHolidayHeroStatus,
+                                            hasWeeklyHolidayOverride = true,
+                                            today = today,
                                             onAddRegularJob = { stack.push(ToraRoute.AddEditRegularJob(null, null)) },
                                             onEditRegularJob = { id -> stack.push(ToraRoute.AddEditRegularJob(id, null)) },
                                             onQuickAddShortTerm = { stack.push(ToraRoute.QuickAddShortTerm(null, null)) },
@@ -496,7 +492,11 @@ fun MainScaffoldScreen(
                                                     allowance = job?.allowance ?: com.albatora.app.model.AllowanceSettings(),
                                                     taxMode = job?.taxMode ?: com.albatora.app.model.TaxMode.NONE,
                                                     customTaxRatePercent = job?.customTaxRatePercent ?: 0.0,
-                                                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true
+                                                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true,
+                                                    insuranceComponents = job?.insuranceComponents ?: com.albatora.app.model.FourMajorInsuranceSelection(),
+                                                    employerNonTaxableAllowance = job?.let {
+                                                        (it.employerNonTaxableMealPerShift + it.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
+                                                    } ?: 0L
                                                 )
                                             },
                                             onSelectTangibleItem = viewModel::selectTangibleItem,
@@ -513,17 +513,22 @@ fun MainScaffoldScreen(
                                             listState = calendarListState,
                                             contentPadding = padding,
                                             header = { item(key = "calendar_large_title") { LargeTitle() } },
-                                            onSelectedDateChanged = { calendarSelectedDate = it },
+                                            today = today,
                                             onOpenDetail = { id, dateIso -> stack.push(ToraRoute.WorkDetail(id, dateIso)) },
                                             onAddShortTermOnDate = { dateIso -> stack.push(ToraRoute.QuickAddShortTerm(null, dateIso)) },
                                             onConfirmVirtual = ::confirmVirtual,
                                             onTogglePaymentStatus = viewModel::togglePaymentStatus,
                                             onExtendOneHour = viewModel::extendOneHour,
+                                            onQuickAdjust = viewModel::applyQuickShiftAdjustment,
                                             onMarkEarlyLeave = { viewModel.markEarlyLeave(it, 60) },
                                             onMarkAbsent = viewModel::markAbsent,
                                             onAddSubstituteFromJob = viewModel::addSubstituteFromJob,
                                             onStampTemplateOnDate = viewModel::stampTemplateOnDate,
+                                            onStampTemplateOnDates = viewModel::stampTemplateOnDates,
                                             onUndoStampRecord = viewModel::deleteRecord,
+                                            onUndoStampRecords = viewModel::deleteRecordsBatch,
+                                            onUpsertTemplate = viewModel::upsertTemplate,
+                                            onDeleteTemplate = viewModel::deleteTemplate,
                                             onNotify = notify
                                         )
                                         2 -> RecordsScreen(
@@ -531,9 +536,11 @@ fun MainScaffoldScreen(
                                             listState = recordsListState,
                                             contentPadding = padding,
                                             header = { item(key = "records_large_title") { LargeTitle() } },
+                                            today = today,
                                             externalUnpaidFilterNonce = unpaidFilterNonce,
                                             globalUnpaidSummaryOverride = globalUnpaidSummary,
                                             currentMonthSummaryOverride = currentMonthSummary,
+                                            allUnpaidSummaryOverride = allUnpaidSummary,
                                             selectionMode = selectionMode,
                                             selectedIds = selectedIds,
                                             onEnterSelectionMode = { id ->
@@ -561,6 +568,9 @@ fun MainScaffoldScreen(
                                             onShowQrDialog = { t, p -> qrDialogState = t to p },
                                             onConfirmVirtual = ::confirmVirtual,
                                             onTogglePaymentStatus = viewModel::togglePaymentStatus,
+                                            onQuickAdjustRecord = viewModel::applyQuickShiftAdjustment,
+                                            onUpsertActualSettlement = viewModel::upsertActualSettlement,
+                                            onDeleteActualSettlement = viewModel::deleteActualSettlement,
                                             onNotify = notify
                                         )
                                         else -> CalculatorScreen(
@@ -607,6 +617,21 @@ fun MainScaffoldScreen(
                                         stack.pop()
                                     },
                                     onShowQrDialog = { t, p -> qrDialogState = t to p },
+                                    onQuickAdjust = { addOt, addLate ->
+                                        if (resolved.isVirtualSchedule) {
+                                            val realized = resolved.record.copy(
+                                                id = "rec_${UUID.randomUUID()}",
+                                                isScheduledOverride = true,
+                                                slotStartMinute = resolved.record.slotStartMinute ?: resolved.record.startMinute
+                                            )
+                                            viewModel.applyQuickShiftAdjustment(realized, addOt, addLate)
+                                            stack.pop()
+                                            stack.push(ToraRoute.WorkDetail(realized.id, realized.date))
+                                        } else {
+                                            viewModel.applyQuickShiftAdjustment(resolved.record, addOt, addLate)
+                                        }
+                                    },
+                                    onOpenDiscrepancy = { detailDiscrepancyItem = resolved },
                                     onNotify = notify
                                 )
                             }
@@ -619,6 +644,8 @@ fun MainScaffoldScreen(
                                 onBack = { stack.pop() },
                                 onUpdateMonthlyGoal = viewModel::updateMonthlyIncomeGoal,
                                 onUpdateAnnualThreshold = viewModel::updateAnnualIncomeThreshold,
+                                onUpsertActualSettlement = viewModel::upsertActualSettlement,
+                                onDeleteActualSettlement = viewModel::deleteActualSettlement,
                                 onNotify = notify
                             )
                         }
@@ -629,7 +656,6 @@ fun MainScaffoldScreen(
                                 updateUiState = updateUiState,
                                 onBack = { stack.pop() },
                                 onUpdateTheme = viewModel::updateTheme,
-                                onUpdateAppLanguage = viewModel::updateAppLanguage,
                                 onUpdateAmoledBlack = viewModel::updateAmoledBlack,
                                 onUpdateWideDualLayout = viewModel::updateWideDualLayout,
                                 onUpdateOngoingNotification = viewModel::updateOngoingNotification,
@@ -661,6 +687,7 @@ fun MainScaffoldScreen(
                                 onImportJson = viewModel::importBackupJson,
                                 onMergeJson = viewModel::mergeBackupJson,
                                 onUpdateAutoBackupTreeUri = viewModel::updateAutoBackupTreeUri,
+                                onDisconnectAutoBackupFolder = viewModel::disconnectAutoBackupFolder,
                                 onRunAutoBackupNow = viewModel::runAutoBackupNow,
                                 onReadLatestAutoBackup = viewModel::readLatestAutoBackup,
                                 onResetAllData = viewModel::resetAllData,
@@ -684,6 +711,7 @@ fun MainScaffoldScreen(
                                 existingJob = existing,
                                 defaultMinWage = state.settings.defaultMinWage,
                                 prefillHourlyWage = route.prefillHourlyWage,
+                                allState = state,
                                 onBack = { stack.pop() },
                                 onSave = { job ->
                                     viewModel.upsertJob(job)
@@ -707,6 +735,7 @@ fun MainScaffoldScreen(
                                 templates = state.templates,
                                 defaultMinWage = state.settings.defaultMinWage,
                                 userPersona = state.settings.userPersona,
+                                allState = state,
                                 onBack = { stack.pop() },
                                 onSave = { rec, optionalTemplate ->
                                     viewModel.upsertRecord(rec)
@@ -732,6 +761,7 @@ fun MainScaffoldScreen(
         QuickRegisterBottomSheet(
             show = showQuickRegisterSheet,
             state = state,
+            today = today,
             onDismiss = { showQuickRegisterSheet = false },
             onSaveRecord = { rec -> viewModel.upsertRecord(rec) },
             onStartLiveStopwatch = { title, iconKey, kind, payType, unit, jobId, color ->
@@ -753,7 +783,11 @@ fun MainScaffoldScreen(
                     allowance = job?.allowance ?: com.albatora.app.model.AllowanceSettings(),
                     taxMode = job?.taxMode ?: com.albatora.app.model.TaxMode.NONE,
                     customTaxRatePercent = job?.customTaxRatePercent ?: 0.0,
-                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true
+                    dailyWorkerIncludeLocalTax = job?.dailyWorkerIncludeLocalTax ?: true,
+                    insuranceComponents = job?.insuranceComponents ?: com.albatora.app.model.FourMajorInsuranceSelection(),
+                    employerNonTaxableAllowance = job?.let {
+                        (it.employerNonTaxableMealPerShift + it.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
+                    } ?: 0L
                 )
                 selectedTab = 0
                 notify(context.getString(R.string.toast_shift_started, title))
@@ -790,11 +824,53 @@ fun MainScaffoldScreen(
             }
         )
 
+        // WorkDetail deposit discrepancy sheet
+        val discItem = detailDiscrepancyItem
+        if (discItem != null) {
+            val dDate = PayrollCalculator.parseDate(discItem.record.date, today)
+            val singleSummary = remember(discItem, dDate) {
+                com.albatora.app.domain.SettlementSummary(
+                    periodStart = dDate,
+                    periodEnd = dDate,
+                    totalWorkMinutes = discItem.breakdown.paidWorkMinutes,
+                    shiftCount = if (discItem.record.status == com.albatora.app.model.ShiftStatus.ABSENT) 0 else 1,
+                    totalBasePay = discItem.breakdown.basePay,
+                    totalAllowancePay = discItem.breakdown.allowancePay,
+                    totalWeeklyHolidayPay = 0L,
+                    totalSiteBonus = discItem.breakdown.siteBonus,
+                    totalGrossPay = discItem.breakdown.grossPay,
+                    totalAgencyFee = discItem.breakdown.agencyFee,
+                    totalTaxAmount = discItem.breakdown.taxAmount,
+                    totalExpenses = discItem.breakdown.transportExpense + discItem.breakdown.mealExpense,
+                    totalNetPay = discItem.breakdown.netPay,
+                    unpaidAmount = if (discItem.record.paymentStatus == PaymentStatus.UNPAID) discItem.breakdown.netPay else 0L,
+                    unpaidCount = if (discItem.record.paymentStatus == PaymentStatus.UNPAID) 1 else 0,
+                    items = listOf(discItem),
+                    weeklyHolidayBreakdown = emptyList(),
+                    totalExtraDeduction = discItem.breakdown.extraDeduction,
+                    totalNonTaxableAllowance = discItem.breakdown.nonTaxableAllowance
+                )
+            }
+            DepositDiscrepancySheet(
+                visible = true,
+                title = discItem.record.title,
+                jobIdKey = discItem.record.jobId ?: discItem.record.id,
+                expectedSummary = singleSummary,
+                job = discItem.job,
+                savedRecords = state.actualSettlements,
+                onDismiss = { detailDiscrepancyItem = null },
+                onSave = viewModel::upsertActualSettlement,
+                onDelete = viewModel::deleteActualSettlement,
+                onNotify = notify
+            )
+        }
+
         // OTA Update Dialog
         AppUpdateDialog(
             uiState = updateUiState,
             onDismiss = viewModel::dismissUpdateDialog,
             onStartDownload = viewModel::startUpdateDownloadAndInstall,
+            onCancelDownload = viewModel::cancelUpdateDownload,
             onInstallReadyApk = viewModel::retryApkInstall,
             onOpenPermissionSettings = viewModel::openInstallUnknownSourcesSettings
         )

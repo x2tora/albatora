@@ -7,7 +7,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,30 +24,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.albatora.app.R
 import com.albatora.app.domain.ExportManager
 import com.albatora.app.domain.PayrollCalculator
 import com.albatora.app.domain.ResolvedRecordItem
 import com.albatora.app.domain.SettlementSummary
+import com.albatora.app.model.ActualSettlementRecord
 import com.albatora.app.model.AlbaToraDataState
 import com.albatora.app.model.JobKind
 import com.albatora.app.model.PaymentStatus
@@ -81,6 +80,9 @@ import dev.irisui.inputs.IrisSearchBar
 import dev.irisui.navigation.IrisChip
 import dev.irisui.navigation.IrisChipRow
 import dev.irisui.navigation.IrisSegmentedTabs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -91,9 +93,11 @@ fun RecordsScreen(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(bottom = 16.dp),
     header: (LazyListScope.() -> Unit)? = null,
+    today: LocalDate = LocalDate.now(),
     externalUnpaidFilterNonce: Int = 0,
     globalUnpaidSummaryOverride: Pair<Long, List<ResolvedRecordItem>>? = null,
     currentMonthSummaryOverride: SettlementSummary? = null,
+    allUnpaidSummaryOverride: SettlementSummary? = null,
     selectionMode: Boolean = false,
     selectedIds: Set<String> = emptySet(),
     onEnterSelectionMode: (String) -> Unit = {},
@@ -104,33 +108,21 @@ fun RecordsScreen(
     onShowQrDialog: (String, String) -> Unit = { _, _ -> },
     onConfirmVirtual: (WorkRecord) -> Unit,
     onTogglePaymentStatus: (String) -> Unit,
+    onQuickAdjustRecord: ((WorkRecord, Int, Int) -> Unit)? = null,
+    onUpsertActualSettlement: (ActualSettlementRecord) -> Unit = {},
+    onDeleteActualSettlement: (String) -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val windowWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var today by remember { mutableStateOf(LocalDate.now()) }
 
     var modeTab by remember { mutableIntStateOf(0) } // 0 = 정산 기간 명세서, 1 = 미수금 모아보기
     var anchorMonth by remember { mutableStateOf(YearMonth.from(today)) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val freshToday = LocalDate.now()
-                if (freshToday != today) {
-                    val prevToday = today
-                    today = freshToday
-                    if (anchorMonth == YearMonth.from(prevToday)) {
-                        anchorMonth = YearMonth.from(freshToday)
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    var showDiscrepancySheet by remember { mutableStateOf(false) }
     var filterJobId by remember { mutableStateOf<String?>(null) }
     var showArchivedJobs by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -166,14 +158,10 @@ fun RecordsScreen(
         }
     }
 
-    val overrideSummary = if (
-        modeTab == 0 &&
-        filterJobId == null &&
-        anchorMonth == YearMonth.from(today)
-    ) {
-        currentMonthSummaryOverride
-    } else {
-        null
+    val overrideSummary = when {
+        modeTab == 0 && filterJobId == null && anchorMonth == YearMonth.from(today) -> currentMonthSummaryOverride
+        modeTab == 1 && filterJobId == null -> allUnpaidSummaryOverride
+        else -> null
     }
 
     val computedSummary = remember(state, modeTab, periodPair, filterJobId, today, overrideSummary) {
@@ -233,13 +221,14 @@ fun RecordsScreen(
         if (modeTab == 0) "$jobName (${anchorMonth.year}년 ${anchorMonth.monthValue}월)" else "$jobName (미수금 전체)"
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
-        val selectedItem = if (isWideDual) {
-            filteredItems.find { it.record.id == selectedDetailId } ?: filteredItems.firstOrNull()
-        } else {
-            null
-        }
+    val isWideDual = windowWidthDp >= 600.dp && state.settings.wideDualLayoutEnabled
+    val selectedItem = if (isWideDual) {
+        filteredItems.find { it.record.id == selectedDetailId } ?: filteredItems.firstOrNull()
+    } else {
+        null
+    }
+
+    run {
 
         val listPane: @Composable (Modifier) -> Unit = { mod ->
             LazyColumn(
@@ -410,6 +399,9 @@ fun RecordsScreen(
                                         if (summary.totalSiteBonus > 0L) {
                                             StatementRow(stringResource(R.string.records_row_bonus), "+${PayrollCalculator.formatWon(summary.totalSiteBonus)}", semantic.success)
                                         }
+                                        if (summary.totalNonTaxableAllowance > 0L) {
+                                            StatementRow("비과세 식대 · 교통비", "+${PayrollCalculator.formatWon(summary.totalNonTaxableAllowance)}", semantic.success)
+                                        }
                                         val totalDeductions = summary.totalTaxAmount + summary.totalAgencyFee
                                         if (totalDeductions > 0L) {
                                             StatementRow(stringResource(R.string.records_row_tax_fee), "-${PayrollCalculator.formatWon(totalDeductions)}", semantic.danger)
@@ -439,47 +431,73 @@ fun RecordsScreen(
                                         }
                                     )
                                     AlbaStatusPill(
+                                        text = "입금 대조",
+                                        backgroundColor = semantic.successSoft,
+                                        contentColor = semantic.onSuccessSoft,
+                                        modifier = Modifier.weight(0.9f),
+                                        onClick = { showDiscrepancySheet = true }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                                ) {
+                                    AlbaStatusPill(
                                         text = "PNG",
                                         backgroundColor = colors.surfaceVariant,
                                         contentColor = colors.content,
-                                        modifier = Modifier.weight(0.7f),
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
-                                            ExportManager.renderPayslipPngUri(context, exportTitle, summary)
-                                                .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "급여 명세서 이미지 공유") }
-                                                .onFailure { onNotify("PNG 생성 실패") }
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    ExportManager.renderPayslipPngUri(context, exportTitle, summary)
+                                                }
+                                                res.onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "급여 명세서 이미지 공유") }
+                                                    .onFailure { onNotify("PNG 생성 실패") }
+                                            }
                                         }
                                     )
                                     AlbaStatusPill(
                                         text = "PDF",
                                         backgroundColor = colors.surfaceVariant,
                                         contentColor = colors.content,
-                                        modifier = Modifier.weight(0.7f),
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
-                                            ExportManager.renderPayslipPdfUri(context, exportTitle, summary)
-                                                .onSuccess { uri -> ExportManager.shareUri(context, uri, "application/pdf", "급여 명세서 PDF 공유") }
-                                                .onFailure { onNotify("PDF 생성 실패") }
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    ExportManager.renderPayslipPdfUri(context, exportTitle, summary)
+                                                }
+                                                res.onSuccess { uri -> ExportManager.shareUri(context, uri, "application/pdf", "급여 명세서 PDF 공유") }
+                                                    .onFailure { onNotify("PDF 생성 실패") }
+                                            }
                                         }
                                     )
                                     AlbaStatusPill(
                                         text = "CSV",
                                         backgroundColor = colors.surfaceVariant,
                                         contentColor = colors.content,
-                                        modifier = Modifier.weight(0.7f),
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
-                                            runCatching {
-                                                ExportManager.cleanupOldExports(context)
-                                                val csv = ExportManager.buildCsvContent(
-                                                    items = filteredItems,
-                                                    includeBom = true,
-                                                    weeklyHolidaySummary = if (modeTab == 0) summary.weeklyHolidayBreakdown else emptyList()
-                                                )
-                                                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                                val file = File(dir, "albatora_${System.currentTimeMillis()}.csv")
-                                                file.writeText(csv, Charsets.UTF_8)
-                                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                            }.onSuccess { uri ->
-                                                ExportManager.shareUri(context, uri, "text/csv", "CSV 내보내기")
-                                            }.onFailure { onNotify("CSV 생성 실패") }
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        ExportManager.cleanupOldExports(context)
+                                                        val csv = ExportManager.buildCsvContent(
+                                                            items = filteredItems,
+                                                            includeBom = true,
+                                                            weeklyHolidaySummary = if (modeTab == 0) summary.weeklyHolidayBreakdown else emptyList(),
+                                                            jobs = state.jobs
+                                                        )
+                                                        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                                        val file = File(dir, "albatora_${System.currentTimeMillis()}.csv")
+                                                        file.writeText(csv, Charsets.UTF_8)
+                                                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    }
+                                                }
+                                                res.onSuccess { uri ->
+                                                    ExportManager.shareUri(context, uri, "text/csv", "CSV 내보내기")
+                                                }.onFailure { onNotify("CSV 생성 실패") }
+                                            }
                                         }
                                     )
                                 }
@@ -540,7 +558,8 @@ fun RecordsScreen(
                 } else {
                     itemsIndexed(
                         items = filteredItems,
-                        key = { _, item -> item.record.id }
+                        key = { _, item -> item.record.id },
+                        contentType = { _, _ -> "record_card" }
                     ) { idx, item ->
                         val isSelected = item.record.id in selectedIds
                         val isHighlighted = isSelected || (isWideDual && !selectionMode && selectedItem?.record?.id == item.record.id)
@@ -606,6 +625,10 @@ fun RecordsScreen(
                                 onConfirmVirtual = { onConfirmVirtual(selectedItem.record) },
                                 onShowQrDialog = onShowQrDialog,
                                 onNotify = onNotify,
+                                onQuickAdjust = onQuickAdjustRecord?.let { fn ->
+                                    { addOt, addLate -> fn(selectedItem.record, addOt, addLate) }
+                                },
+                                onOpenDiscrepancy = { showDiscrepancySheet = true },
                                 embedded = true,
                                 embeddedContentPadding = contentPadding
                             )
@@ -630,6 +653,19 @@ fun RecordsScreen(
             listPane(Modifier.fillMaxSize())
         }
     }
+
+    DepositDiscrepancySheet(
+        visible = showDiscrepancySheet,
+        title = exportTitle,
+        jobIdKey = filterJobId ?: "ALL",
+        expectedSummary = summary,
+        job = filterJobId?.let { id -> state.jobs.find { it.id == id } },
+        savedRecords = state.actualSettlements,
+        onDismiss = { showDiscrepancySheet = false },
+        onSave = onUpsertActualSettlement,
+        onDelete = onDeleteActualSettlement,
+        onNotify = onNotify
+    )
 }
 
 @Composable

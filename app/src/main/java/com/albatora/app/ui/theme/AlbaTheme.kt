@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -19,7 +18,6 @@ import com.albatora.app.model.ThemeOption
 import com.albatora.app.ui.theme.iris.AlbaIrisMotion
 import com.albatora.app.ui.theme.iris.AlbaIrisShapes
 import com.albatora.app.ui.theme.iris.AlbaIrisSpacing
-import com.albatora.app.ui.theme.iris.AlbaIrisTypography
 import com.albatora.app.ui.theme.iris.AmoledAlbaIrisColors
 import com.albatora.app.ui.theme.iris.DarkAlbaIrisColors
 import com.albatora.app.ui.theme.iris.LightAlbaIrisColors
@@ -27,7 +25,6 @@ import com.albatora.app.ui.theme.iris.LocalAlbaIrisColors
 import com.albatora.app.ui.theme.iris.LocalAlbaIrisMotion
 import com.albatora.app.ui.theme.iris.LocalAlbaIrisShapes
 import com.albatora.app.ui.theme.iris.LocalAlbaIrisSpacing
-import com.albatora.app.ui.theme.iris.LocalAlbaIrisTypography
 import dev.irisui.core.IrisTheme
 import dev.irisui.core.IrisTypography
 import dev.irisui.core.irisDarkColors
@@ -139,7 +136,6 @@ private val DarkSemanticColors = AlbaSemanticColors(
 )
 
 val LocalAlbaSemanticColors = staticCompositionLocalOf { LightSemanticColors }
-val LocalWideDualLayoutEnabled = compositionLocalOf { false }
 
 object AlbaTheme {
     val semantic: AlbaSemanticColors
@@ -165,7 +161,6 @@ val JobAccentPalette: List<Pair<String, Long>> = listOf(
 fun AlbaIrisApp(
     themeOption: ThemeOption = ThemeOption.SYSTEM,
     amoledBlack: Boolean = false,
-    wideDualLayoutEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -215,7 +210,6 @@ fun AlbaIrisApp(
     val typography = remember { albaIrisTypography() }
     val albaIrisShapes = remember { AlbaIrisShapes() }
     val albaIrisSpacing = remember { AlbaIrisSpacing() }
-    val albaIrisTypography = remember { AlbaIrisTypography.fromWantedSans() }
     val albaIrisMotion = remember { AlbaIrisMotion() }
     val semantic = remember(effectiveDark, amoledBlack, colors.accent, colors.accentText) {
         if (!effectiveDark) {
@@ -238,11 +232,9 @@ fun AlbaIrisApp(
     ) {
         CompositionLocalProvider(
             LocalAlbaSemanticColors provides semantic,
-            LocalWideDualLayoutEnabled provides wideDualLayoutEnabled,
             LocalAlbaIrisColors provides albaIrisColors,
             LocalAlbaIrisShapes provides albaIrisShapes,
             LocalAlbaIrisSpacing provides albaIrisSpacing,
-            LocalAlbaIrisTypography provides albaIrisTypography,
             LocalAlbaIrisMotion provides albaIrisMotion
         ) {
             content()

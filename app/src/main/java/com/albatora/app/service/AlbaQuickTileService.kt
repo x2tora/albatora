@@ -9,7 +9,6 @@ import com.albatora.app.MainActivity
 import com.albatora.app.R
 import com.albatora.app.data.AlbaToraStateHolder
 import com.albatora.app.domain.PayrollCalculator
-import com.albatora.app.util.AppLocaleHelper
 import com.albatora.app.widget.AlbaToraWidgetUpdater
 import java.time.LocalDate
 
@@ -43,6 +42,7 @@ class AlbaQuickTileService : TileService() {
             val today = LocalDate.now()
             val wage = PayrollCalculator.effectiveJobWage(targetJob, today)
             val defaults = AlbaToraStateHolder.resolveJobStopwatchDefaults(targetJob, today)
+            val nonTaxable = (targetJob.employerNonTaxableMealPerShift + targetJob.employerNonTaxableTransportPerShift).coerceAtLeast(0L)
             holder.startManualStopwatch(
                 title = targetJob.name,
                 emoji = targetJob.emoji,
@@ -59,7 +59,9 @@ class AlbaQuickTileService : TileService() {
                 allowance = targetJob.allowance,
                 taxMode = targetJob.taxMode,
                 customTaxRatePercent = targetJob.customTaxRatePercent,
-                dailyWorkerIncludeLocalTax = targetJob.dailyWorkerIncludeLocalTax
+                dailyWorkerIncludeLocalTax = targetJob.dailyWorkerIncludeLocalTax,
+                insuranceComponents = targetJob.insuranceComponents,
+                employerNonTaxableAllowance = nonTaxable
             )
             holder.syncForegroundService()
             AlbaToraWidgetUpdater.updateAll(this)
@@ -71,19 +73,18 @@ class AlbaQuickTileService : TileService() {
 
     private fun refreshTile() {
         val tile = qsTile ?: return
-        val locCtx = AppLocaleHelper.wrapContext(this)
         val state = AlbaToraStateHolder.getInstance(this).loadStateSync()
         val live = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
 
         if (live.activeShifts.isNotEmpty()) {
             val active = live.activeShifts.first()
             tile.state = if (active.isPaused) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-            tile.label = active.title.ifBlank { locCtx.getString(R.string.tile_quick_shift_label) }
+            tile.label = active.title.ifBlank { getString(R.string.tile_quick_shift_label) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = if (active.isPaused) {
-                    locCtx.getString(R.string.tile_status_paused)
+                    getString(R.string.tile_status_paused)
                 } else {
-                    locCtx.getString(R.string.tile_status_working)
+                    getString(R.string.tile_status_working)
                 }
             }
         } else {
@@ -96,12 +97,12 @@ class AlbaQuickTileService : TileService() {
             if (targetJob != null) {
                 tile.label = targetJob.name
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = locCtx.getString(R.string.tile_status_clock_in)
+                    tile.subtitle = getString(R.string.tile_status_clock_in)
                 }
             } else {
-                tile.label = locCtx.getString(R.string.tile_quick_shift_label)
+                tile.label = getString(R.string.tile_quick_shift_label)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = locCtx.getString(R.string.tile_status_no_job)
+                    tile.subtitle = getString(R.string.tile_status_no_job)
                 }
             }
         }

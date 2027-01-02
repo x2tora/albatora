@@ -114,6 +114,71 @@ class IrisColors(
         anchorHighlight = anchorHighlight,
         destructiveContainer = destructiveContainer,
     )
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is IrisColors &&
+                isDark == other.isDark &&
+                background == other.background &&
+                surface == other.surface &&
+                surfaceElevated == other.surfaceElevated &&
+                surfaceVariant == other.surfaceVariant &&
+                field == other.field &&
+                glass == other.glass &&
+                sheet == other.sheet &&
+                dialog == other.dialog &&
+                content == other.content &&
+                contentSecondary == other.contentSecondary &&
+                contentTertiary == other.contentTertiary &&
+                divider == other.divider &&
+                accent == other.accent &&
+                onAccent == other.onAccent &&
+                destructive == other.destructive &&
+                switchTrackOff == other.switchTrackOff &&
+                pressOverlay == other.pressOverlay &&
+                scrim == other.scrim &&
+                rimHighlight == other.rimHighlight &&
+                rimShade == other.rimShade &&
+                accentText == other.accentText &&
+                contentVariant == other.contentVariant &&
+                contentSecondaryVariant == other.contentSecondaryVariant &&
+                contentQuaternary == other.contentQuaternary &&
+                trackEmpty == other.trackEmpty &&
+                anchorHighlight == other.anchorHighlight &&
+                destructiveContainer == other.destructiveContainer
+            )
+
+    override fun hashCode(): Int {
+        var r = isDark.hashCode()
+        r = 31 * r + background.hashCode()
+        r = 31 * r + surface.hashCode()
+        r = 31 * r + surfaceElevated.hashCode()
+        r = 31 * r + surfaceVariant.hashCode()
+        r = 31 * r + field.hashCode()
+        r = 31 * r + glass.hashCode()
+        r = 31 * r + sheet.hashCode()
+        r = 31 * r + dialog.hashCode()
+        r = 31 * r + content.hashCode()
+        r = 31 * r + contentSecondary.hashCode()
+        r = 31 * r + contentTertiary.hashCode()
+        r = 31 * r + divider.hashCode()
+        r = 31 * r + accent.hashCode()
+        r = 31 * r + onAccent.hashCode()
+        r = 31 * r + destructive.hashCode()
+        r = 31 * r + switchTrackOff.hashCode()
+        r = 31 * r + pressOverlay.hashCode()
+        r = 31 * r + scrim.hashCode()
+        r = 31 * r + rimHighlight.hashCode()
+        r = 31 * r + rimShade.hashCode()
+        r = 31 * r + accentText.hashCode()
+        r = 31 * r + contentVariant.hashCode()
+        r = 31 * r + contentSecondaryVariant.hashCode()
+        r = 31 * r + contentQuaternary.hashCode()
+        r = 31 * r + trackEmpty.hashCode()
+        r = 31 * r + anchorHighlight.hashCode()
+        r = 31 * r + destructiveContainer.hashCode()
+        return r
+    }
 }
 
 /** Brand violet accent (light variant, #6038FF). */
@@ -121,12 +186,6 @@ val IrisVioletLight = Color(0xFF6038FF)
 
 /** Brand violet accent (dark variant, #6B4AEF). */
 val IrisVioletDark = Color(0xFF6B4AEF)
-
-/** Legacy ColorOS blue alias kept for source compatibility. */
-val IrisBlue = Color(0xFF1A8CFF)
-
-/** Legacy Settings text field blue alias kept for source compatibility. */
-val IrisSettingsBlue = Color(0xFF428AF7)
 
 /** The dark palette of Iris UI Kit. Pass it, or your own [IrisColors], to [IrisTheme]. */
 fun irisDarkColors() = IrisColors(

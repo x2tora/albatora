@@ -42,23 +42,25 @@ object LiveUpdateNotificationHelper {
     }
 
     /**
-     * Guarantees promoted Live Update status chip text stays strictly <= 7 chars without chopping digits awkwardly.
+     * Guarantees promoted Live Update status chip text stays strictly <= 7 chars without chopping digits or units.
      */
     fun formatPromotedChipText(earnedWon: Double, isPaused: Boolean): String {
+        val won = earnedWon.roundToInt().coerceAtLeast(0)
         val raw = formatChipText(earnedWon, isPaused)
         if (raw.length <= MAX_CHIP_LENGTH) return raw
-        val won = earnedWon.roundToInt().coerceAtLeast(0)
         val compact = if (isPaused) {
             when {
-                won >= 10_000_000 -> "휴게${won / 10_000}만"
+                won >= 100_000_000 -> "휴게${won / 10_000_000}천"
+                won >= 1_000_000 -> "휴게${won / 10_000}만"
                 won >= 10_000 -> String.format(Locale.US, "휴게%.1f만", won / 10_000.0)
-                else -> "휴게${won}"
+                else -> "휴게$won"
             }
         } else {
             when {
                 won >= 100_000_000 -> "${won / 10_000_000}천만"
                 won >= 1_000_000 -> "${won / 10_000}만원"
-                else -> String.format(Locale.US, "%.1f만", won / 10_000.0)
+                won >= 10_000 -> String.format(Locale.US, "%.1f만", won / 10_000.0)
+                else -> "${won}원"
             }
         }
         return compact.take(MAX_CHIP_LENGTH)

@@ -8,7 +8,7 @@ import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -37,15 +37,15 @@ import dev.irisui.popups.IrisPopupHost
 fun IrisApp(
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    colors: IrisColors = if (darkTheme) irisDarkColors() else irisLightColors(),
+    colors: IrisColors = remember(darkTheme) { if (darkTheme) irisDarkColors() else irisLightColors() },
     typography: IrisTypography = remember { IrisTypography() },
     overscrollFactory: OverscrollFactory? = IrisOverscrollFactory,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = view.context.findActivity()?.window ?: return@SideEffect
+        LaunchedEffect(view, darkTheme) {
+            val window = view.context.findActivity()?.window ?: return@LaunchedEffect
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = !darkTheme
             controller.isAppearanceLightNavigationBars = !darkTheme

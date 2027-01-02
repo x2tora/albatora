@@ -249,7 +249,7 @@ class Phase1RegressionTest {
     }
 
     @Test
-    fun weeklyHolidayHandlesFixedBreakOvertimeExclusionCrossMonthDailyWorkerTaxAndAnalyticsShares() {
+    fun weeklyHolidayHandlesFixedBreakOvertimeRegularMinutesCrossMonthDailyWorkerTaxAndAnalyticsShares() {
         val job = Job(
             id = "j_wh",
             name = "일용시급",
@@ -260,8 +260,8 @@ class Phase1RegressionTest {
             dailyWorkerIncludeLocalTax = true,
             weeklyHoliday = WeeklyHolidayRule(enabled = true, excludeOnAbsenceOrEarlyLeave = true)
         )
-        // Cross-month week: Mon 2026-11-30 (8h, with 1h fixed unpaid break -> 7h) + Tue 2026-12-01 (9h, with 1h fixed unpaid break -> 8h) = 15h
-        // Plus Wed 2026-12-02 OVERTIME shift (5h) which must be excluded from 15h threshold!
+        // Cross-month week: Mon 2026-11-30 (8h, 1h fixed unpaid -> 7h) + Tue 2026-12-01 (9h, 1h fixed unpaid -> 8h) = 15h
+        // Plus Wed 2026-12-02 shift with 5h regular + 2h overtimeMinutes -> regular 5h COUNTS (total 20h), extra 2h OT excluded!
         val rMon = WorkRecord(
             id = "m", jobId = "j_wh", title = "일용시급", date = "2026-11-30",
             startMinute = 9 * 60, endMinute = 17 * 60, breakMinutes = 0,
@@ -276,7 +276,7 @@ class Phase1RegressionTest {
         )
         val rOt = WorkRecord(
             id = "ot", jobId = "j_wh", title = "일용시급", date = "2026-12-02",
-            startMinute = 9 * 60, endMinute = 14 * 60, status = ShiftStatus.OVERTIME,
+            startMinute = 9 * 60, endMinute = 14 * 60, overtimeMinutes = 120, status = ShiftStatus.OVERTIME,
             unitAmount = 10_000L, taxMode = TaxMode.DAILY_WORKER
         )
         val state = AlbaToraDataState(jobs = listOf(job), records = listOf(rMon, rTue, rOt))
@@ -289,10 +289,10 @@ class Phase1RegressionTest {
         val decSummary = PayrollCalculator.calculateSettlementSummary(
             state, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)
         )
-        // 15h regular (7h + 8h; OVERTIME 5h excluded) -> (15/40) * 8 * 10,000 = 30,000원
-        assertEquals(30_000L, decSummary.totalWeeklyHolidayPay)
-        // DAILY_WORKER tax on weekly holiday pay = 30,000 * 0.0297 = 891원 (no second 150k exemption!)
-        assertEquals(891L, decSummary.totalTaxAmount)
+        // 20h regular (7h + 8h + 5h; extra 2h overtimeMinutes excluded) -> (20/40) * 8 * 10,000 = 40,000원
+        assertEquals(40_000L, decSummary.totalWeeklyHolidayPay)
+        // DAILY_WORKER tax on weekly holiday pay = 40,000 * 0.0297 = 1,188원 (no second 150k exemption!)
+        assertEquals(1_188L, decSummary.totalTaxAmount)
 
         val analytics = AnalyticsCalculator.evaluate(state, YearMonth.of(2026, 12), monthCount = 1)
         assertEquals(1, analytics.workplaceShares.size)

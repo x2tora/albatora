@@ -61,11 +61,6 @@
     <string name="settings_theme_system">시스템</string>
     <string name="settings_theme_light">라이트</string>
     <string name="settings_theme_dark">다크</string>
-    <string name="settings_language_label">앱 언어</string>
-    <string name="settings_language_desc">시스템 설정 또는 한국어/English 선택</string>
-    <string name="settings_lang_system">시스템</string>
-    <string name="settings_lang_ko">한국어</string>
-    <string name="settings_lang_en">English</string>
     <string name="settings_amoled_title">AMOLED 순수 블랙</string>
     <string name="settings_amoled_desc">다크 모드에서 #000000 순수 블랙 배경 사용</string>
     <string name="settings_wide_layout_title">태블릿 2열 레이아웃</string>
@@ -106,6 +101,9 @@
     <string name="settings_auto_backup_now_desc">연결된 폴더에 즉시 저장</string>
     <string name="settings_auto_backup_restore_title">자동 백업 폴더에서 복원</string>
     <string name="settings_auto_backup_restore_desc">latest.json 미리보기 및 병합/덮어쓰기</string>
+    <string name="settings_auto_backup_disconnect_title">자동 백업 폴더 연결 해제</string>
+    <string name="settings_auto_backup_disconnect_desc">폴더 연결을 끊고 자동 백업 스케줄을 중지합니다</string>
+    <string name="settings_toast_saf_disconnected">자동 백업 폴더 연결을 해제했습니다</string>
     <string name="settings_reset_title">모든 데이터 초기화</string>
     <string name="settings_reset_desc">초기화 직전 자동 스냅샷이 저장됩니다</string>
     <string name="settings_update_check_title">앱 업데이트 확인</string>
@@ -142,8 +140,8 @@
     <string name="dialog_backup_restore_counts">고정 근무 %1$d개 · 기록 %2$d건 · 목표 %3$d개</string>
     <string name="backup_diff_summary_format">추가 +%1$d건 · 변경 %2$d건 · 동일 %3$d건</string>
     <string name="backup_diff_note">복원 직전 현재 상태는 로컬 안전 스냅샷으로 자동 저장됩니다.</string>
-    <string name="backup_btn_merge">병합 (Merge)</string>
-    <string name="backup_btn_overwrite">덮어쓰기 (Overwrite)</string>
+    <string name="backup_btn_merge">병합</string>
+    <string name="backup_btn_overwrite">덮어쓰기</string>
     <string name="dialog_reset_title">전체 데이터 초기화</string>
     <string name="dialog_reset_msg">모든 근무지·근무 기록·단기 템플릿·목표가 삭제됩니다. 초기화 직전 상태는 로컬 스냅샷에 자동 백업됩니다.</string>
     <string name="dialog_reset_confirm">초기화</string>

@@ -17,6 +17,7 @@ class AlbaToraDatabaseHelper private constructor(
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
+        db.rawQuery("PRAGMA synchronous = NORMAL", null).close()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -43,6 +44,7 @@ class AlbaToraDatabaseHelper private constructor(
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_work_records_date ON work_records(date_iso DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_work_records_job ON work_records(job_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_work_records_payment_status ON work_records(payment_status)")
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS templates (
@@ -115,6 +117,19 @@ class AlbaToraDatabaseHelper private constructor(
             )
             """.trimIndent()
         )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_local_snapshots_created ON local_snapshots(created_at_ms DESC, id DESC)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS actual_settlements (
+                id TEXT PRIMARY KEY NOT NULL,
+                job_id TEXT NOT NULL,
+                period_start_iso TEXT NOT NULL,
+                period_end_iso TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_actual_settlements_job ON actual_settlements(job_id)")
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS corrupt_rows (
@@ -150,7 +165,7 @@ class AlbaToraDatabaseHelper private constructor(
         val tables = listOf(
             "app_settings", "jobs", "work_records", "templates",
             "tangible_items", "wishlist_goals", "archived_goals",
-            "active_stopwatches", "scheduled_runtimes"
+            "actual_settlements", "active_stopwatches", "scheduled_runtimes"
         )
         for (table in tables) {
             db.rawQuery("SELECT EXISTS(SELECT 1 FROM $table LIMIT 1)", null).use { cursor ->
@@ -225,6 +240,7 @@ class AlbaToraDatabaseHelper private constructor(
         val tangibleItems = mutableListOf<TangibleItem>()
         val wishlistGoals = mutableListOf<WishlistGoal>()
         val archivedGoals = mutableListOf<ArchivedGoalAchievement>()
+        val actualSettlements = mutableListOf<ActualSettlementRecord>()
         val activeStopwatches = mutableListOf<ActiveStopwatchSession>()
         val scheduledRuntimes = mutableListOf<ScheduledShiftRuntime>()
         val quarantined = mutableListOf<CorruptRowBackup>()
@@ -290,6 +306,13 @@ class AlbaToraDatabaseHelper private constructor(
                     }?.let(archivedGoals::add)
                 }
             }
+            db.rawQuery("SELECT id, payload_json FROM actual_settlements ORDER BY period_start_iso DESC, id ASC", null).use { c ->
+                while (c.moveToNext()) {
+                    decodeOrQuarantine("actual_settlements", c.getString(0), c.getString(1), quarantined) {
+                        json.decodeFromString<ActualSettlementRecord>(it)
+                    }?.let(actualSettlements::add)
+                }
+            }
             db.rawQuery("SELECT id, payload_json FROM active_stopwatches", null).use { c ->
                 while (c.moveToNext()) {
                     decodeOrQuarantine("active_stopwatches", c.getString(0), c.getString(1), quarantined) {
@@ -321,10 +344,11 @@ class AlbaToraDatabaseHelper private constructor(
             tangibleItems = tangibleItems,
             wishlistGoals = wishlistGoals,
             archivedGoals = archivedGoals,
+            actualSettlements = actualSettlements,
             activeStopwatches = activeStopwatches,
             scheduledRuntimes = scheduledRuntimes,
             settings = settings,
-            schemaVersion = 2
+            schemaVersion = 3
         )
     }
 
@@ -394,6 +418,25 @@ class AlbaToraDatabaseHelper private constructor(
             put("payload_json", json.encodeToString(goal))
         }
         db.insertWithOnConflict("archived_goals", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun upsertActualSettlementLocked(db: SQLiteDatabase, record: ActualSettlementRecord) {
+        val cv = ContentValues().apply {
+            put("id", record.id)
+            put("job_id", record.jobId)
+            put("period_start_iso", record.periodStartIso)
+            put("period_end_iso", record.periodEndIso)
+            put("payload_json", json.encodeToString(record))
+        }
+        db.insertWithOnConflict("actual_settlements", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun upsertActualSettlement(record: ActualSettlementRecord) {
+        inTransaction { db -> upsertActualSettlementLocked(db, record) }
+    }
+
+    fun deleteActualSettlementRow(id: String) {
+        inTransaction { db -> db.delete("actual_settlements", "id = ?", arrayOf(id)) }
     }
 
     private fun upsertStopwatchLocked(db: SQLiteDatabase, sw: ActiveStopwatchSession) {
@@ -601,6 +644,9 @@ class AlbaToraDatabaseHelper private constructor(
             db.delete("archived_goals", null, null)
             state.archivedGoals.forEachIndexed { idx, goal -> upsertArchivedGoalLocked(db, goal, idx) }
 
+            db.delete("actual_settlements", null, null)
+            state.actualSettlements.forEach { rec -> upsertActualSettlementLocked(db, rec) }
+
             db.delete("active_stopwatches", null, null)
             state.activeStopwatches.forEach { sw -> upsertStopwatchLocked(db, sw) }
 
@@ -632,7 +678,7 @@ class AlbaToraDatabaseHelper private constructor(
             put("reason", reason)
             put("job_count", state.jobs.size)
             put("record_count", state.records.size)
-            put("state_json", json.encodeToString(state.copy(schemaVersion = 2)))
+            put("state_json", json.encodeToString(state.copy(schemaVersion = 3)))
         }
         db.insert("local_snapshots", null, cv)
         // Retain only the newest MAX_LOCAL_SNAPSHOTS entries
@@ -689,7 +735,7 @@ class AlbaToraDatabaseHelper private constructor(
     companion object {
         private const val TAG = "AlbaToraDB"
         const val DATABASE_NAME = "albatora_local.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
         const val MAX_LOCAL_SNAPSHOTS = 7
 
         internal val compactJson: Json = Json {

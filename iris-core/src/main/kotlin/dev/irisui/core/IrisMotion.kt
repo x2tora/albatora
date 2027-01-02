@@ -64,4 +64,41 @@ class IrisMotion(
     fun pageGestureSpec(): FiniteAnimationSpec<Float> =
         spring(dampingRatio = 1f, stiffness = response(pageGestureResponseSeconds), visibilityThreshold = PageThreshold)
     fun <T> fade(): FiniteAnimationSpec<T> = tween(fadeDurationMillis, easing = IrisEasing.Standard)
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is IrisMotion &&
+                press == other.press &&
+                indicator == other.indicator &&
+                soft == other.soft &&
+                bouncy == other.bouncy &&
+                pageDamping == other.pageDamping &&
+                pageResponseSeconds == other.pageResponseSeconds &&
+                pagePopDamping == other.pagePopDamping &&
+                pagePopResponseSeconds == other.pagePopResponseSeconds &&
+                pageGestureResponseSeconds == other.pageGestureResponseSeconds &&
+                pageParallax == other.pageParallax &&
+                pageDimAlpha == other.pageDimAlpha &&
+                pageDimDurationMillis == other.pageDimDurationMillis &&
+                pagePushDimDelayMillis == other.pagePushDimDelayMillis &&
+                fadeDurationMillis == other.fadeDurationMillis
+            )
+
+    override fun hashCode(): Int {
+        var r = press.hashCode()
+        r = 31 * r + indicator.hashCode()
+        r = 31 * r + soft.hashCode()
+        r = 31 * r + bouncy.hashCode()
+        r = 31 * r + pageDamping.hashCode()
+        r = 31 * r + pageResponseSeconds.hashCode()
+        r = 31 * r + pagePopDamping.hashCode()
+        r = 31 * r + pagePopResponseSeconds.hashCode()
+        r = 31 * r + pageGestureResponseSeconds.hashCode()
+        r = 31 * r + pageParallax.hashCode()
+        r = 31 * r + pageDimAlpha.hashCode()
+        r = 31 * r + pageDimDurationMillis
+        r = 31 * r + pagePushDimDelayMillis
+        r = 31 * r + fadeDurationMillis
+        return r
+    }
 }

@@ -38,6 +38,7 @@ class SmoothRoundedCornerShape(
     private val cacheLock = Any()
     private val cacheKeys = LongArray(8)
     private val cacheDensities = IntArray(8)
+    private val cacheDirs = IntArray(8)
     private val cacheOutlines = arrayOfNulls<Outline>(8)
     private var cacheWriteIdx = 0
 
@@ -46,19 +47,21 @@ class SmoothRoundedCornerShape(
         val h = size.height
         val sizeKey = (w.toRawBits().toLong() shl 32) or (h.toRawBits().toLong() and 0xFFFFFFFFL)
         val densKey = density.density.toRawBits()
+        val dirKey = if (layoutDirection == LayoutDirection.Rtl) 1 else 0
         synchronized(cacheLock) {
             for (i in 0 until 8) {
                 val cached = cacheOutlines[i]
-                if (cached != null && cacheKeys[i] == sizeKey && cacheDensities[i] == densKey) {
+                if (cached != null && cacheKeys[i] == sizeKey && cacheDensities[i] == densKey && cacheDirs[i] == dirKey) {
                     return cached
                 }
             }
         }
         val budget = min(w, h) / 2f
-        val tl = with(density) { topStart.toPx() }.coerceIn(0f, budget)
-        val tr = with(density) { topEnd.toPx() }.coerceIn(0f, budget)
-        val br = with(density) { bottomEnd.toPx() }.coerceIn(0f, budget)
-        val bl = with(density) { bottomStart.toPx() }.coerceIn(0f, budget)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val tl = with(density) { (if (isRtl) topEnd else topStart).toPx() }.coerceIn(0f, budget)
+        val tr = with(density) { (if (isRtl) topStart else topEnd).toPx() }.coerceIn(0f, budget)
+        val br = with(density) { (if (isRtl) bottomStart else bottomEnd).toPx() }.coerceIn(0f, budget)
+        val bl = with(density) { (if (isRtl) bottomEnd else bottomStart).toPx() }.coerceIn(0f, budget)
 
         val path = Path()
         var first = true
@@ -122,6 +125,7 @@ class SmoothRoundedCornerShape(
             val idx = cacheWriteIdx
             cacheKeys[idx] = sizeKey
             cacheDensities[idx] = densKey
+            cacheDirs[idx] = dirKey
             cacheOutlines[idx] = built
             cacheWriteIdx = (idx + 1) and 7
         }
@@ -347,7 +351,30 @@ class IrisShapes(
     val sheet: Shape = SmoothRoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp),
     /** Fully rounded with smooth ends (bottom nav pill, buttons, tabs, search bar); round buttons are circles. */
     val pill: Shape = SmoothPillShape(),
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (
+            other is IrisShapes &&
+                small == other.small &&
+                field == other.field &&
+                card == other.card &&
+                popup == other.popup &&
+                dialog == other.dialog &&
+                sheet == other.sheet &&
+                pill == other.pill
+            )
+
+    override fun hashCode(): Int {
+        var r = small.hashCode()
+        r = 31 * r + field.hashCode()
+        r = 31 * r + card.hashCode()
+        r = 31 * r + popup.hashCode()
+        r = 31 * r + dialog.hashCode()
+        r = 31 * r + sheet.hashCode()
+        r = 31 * r + pill.hashCode()
+        return r
+    }
+}
 
 private class CachedTicketOutline(
     val width: Float,

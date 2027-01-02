@@ -8,12 +8,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.albatora.app.ui.theme.albaIrisTypography
 import dev.irisui.core.SmoothPillShape
 import dev.irisui.core.SmoothRoundedCornerShape
 
@@ -155,11 +153,7 @@ class AlbaIrisShapes(
     val lg: Shape = SmoothRoundedCornerShape(20.dp, smoothing = 0.55f),
     val xl: Shape = SmoothRoundedCornerShape(24.dp, smoothing = 0.55f),
     val pill: Shape = SmoothPillShape()
-) {
-    /** Nested corner formula: Inner Radius = Outer Radius - Padding (floored at 8dp). */
-    fun nested(outerRadius: Dp, innerPadding: Dp): Shape =
-        SmoothRoundedCornerShape((outerRadius - innerPadding).coerceAtLeast(8.dp), smoothing = 0.55f)
-}
+)
 
 @Immutable
 class AlbaIrisSpacing(
@@ -171,30 +165,6 @@ class AlbaIrisSpacing(
     val xl: Dp = 24.dp,
     val xxl: Dp = 32.dp
 )
-
-@Immutable
-class AlbaIrisTypography(
-    val display: TextStyle,
-    val titleLarge: TextStyle,
-    val titleMedium: TextStyle,
-    val body: TextStyle,
-    val label: TextStyle,
-    val caption: TextStyle
-) {
-    companion object {
-        fun fromWantedSans(): AlbaIrisTypography {
-            val base = albaIrisTypography()
-            return AlbaIrisTypography(
-                display = base.largeTitle,
-                titleLarge = base.title,
-                titleMedium = base.headline,
-                body = base.body,
-                label = base.label,
-                caption = base.caption
-            )
-        }
-    }
-}
 
 @Immutable
 class AlbaIrisMotion(
@@ -217,7 +187,6 @@ class AlbaIrisMotion(
 val LocalAlbaIrisColors = staticCompositionLocalOf { DarkAlbaIrisColors }
 val LocalAlbaIrisShapes = staticCompositionLocalOf { AlbaIrisShapes() }
 val LocalAlbaIrisSpacing = staticCompositionLocalOf { AlbaIrisSpacing() }
-val LocalAlbaIrisTypography = staticCompositionLocalOf { AlbaIrisTypography.fromWantedSans() }
 val LocalAlbaIrisMotion = staticCompositionLocalOf { AlbaIrisMotion() }
 
 object AlbaIris {
@@ -229,9 +198,6 @@ object AlbaIris {
 
     val spacing: AlbaIrisSpacing
         @Composable @ReadOnlyComposable get() = LocalAlbaIrisSpacing.current
-
-    val typography: AlbaIrisTypography
-        @Composable @ReadOnlyComposable get() = LocalAlbaIrisTypography.current
 
     val motion: AlbaIrisMotion
         @Composable @ReadOnlyComposable get() = LocalAlbaIrisMotion.current

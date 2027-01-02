@@ -48,22 +48,25 @@ internal class IrisFlingBehavior(private val refreshHz: Float) : FlingBehavior {
             if (firstNanos < 0L) firstNanos = frame
             // A coasting that has become this slow ends.
             if (abs(speed) <= 20f) return 0f
-            val state = plan.at((frame - firstNanos) / 1_000_000f, place)
-            place = state.position
-            speed = state.speed
+            val done = plan.step((frame - firstNanos) / 1_000_000f, place)
+            place = plan.outPosition
+            speed = plan.outSpeed
             val target = place.roundToInt()
             val step = (target - shown).toFloat()
             shown = target
             val taken = scrollBy(step)
             if (abs(step - taken) > 0.5f) return speed
-            if (state.done) return 0f
+            if (done) return 0f
         }
     }
 }
 
 /** One planned fling of [initialSpeed] px/s (signed): distance, duration, stopping place and the curve in between. */
 internal class FlingPlan(initialSpeed: Int, private val frame: Float) {
-    class State(val position: Double, val speed: Float, val done: Boolean)
+    var outPosition: Double = 0.0
+        private set
+    var outSpeed: Float = 0f
+        private set
 
     val moving: Boolean
     val startSpeed: Float = initialSpeed.toFloat()
@@ -125,15 +128,25 @@ internal class FlingPlan(initialSpeed: Int, private val frame: Float) {
         }
     }
 
-    /** Position and speed [ms] milliseconds after the lift-off, given the [previous] position of the frame before. */
-    fun at(ms: Float, previous: Double): State {
+    /** Steps [outPosition] and [outSpeed] at [ms] milliseconds after lift-off; returns true when done. */
+    fun step(ms: Float, previous: Double): Boolean {
         val u = (ms / durationMs).toDouble()
         val place = distance * response(u)
         val speed = speedAt(u).toFloat()
+        outSpeed = speed
         return when {
-            (place - stopPlace) * (previous - stopPlace) <= 0.0 -> State(stopPlace.toDouble(), speed, true)
-            abs(speed) < 5f -> State(place, speed, true)
-            else -> State(place, speed, false)
+            (place - stopPlace) * (previous - stopPlace) <= 0.0 -> {
+                outPosition = stopPlace.toDouble()
+                true
+            }
+            abs(speed) < 5f -> {
+                outPosition = place
+                true
+            }
+            else -> {
+                outPosition = place
+                false
+            }
         }
     }
 

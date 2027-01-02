@@ -13,8 +13,8 @@ android {
         applicationId = "com.albatora.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 65
-        versionName = "5.0.1"
+        versionCode = 66
+        versionName = "5.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,9 +53,13 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include("arm64-v8a")
             isUniversalApk = true
         }
+    }
+
+    androidResources {
+        localeFilters += listOf("ko")
     }
 
     compileOptions {
@@ -82,6 +86,18 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**")
+    }
 }
 
 dependencies {
@@ -95,13 +111,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.profileinstaller)
 
-    // ColorOS 17 style Iris UI Kit (vendored modules)
+    // ColorOS 17 style Iris UI Kit (vendored modules — transitively exports Compose BOM, runtime, ui, ui-graphics, foundation, animation, activity-compose)
     implementation(project(":iris-ui"))
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.animation)
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)

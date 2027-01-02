@@ -1,5 +1,6 @@
 package com.albatora.app.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 const val DEFAULT_2026_MIN_WAGE = 10320L
@@ -27,6 +28,7 @@ enum class WidgetOpacity(val label: String, val percent: Int) {
     LOW("35%", 35)
 }
 
+@Immutable
 @Serializable
 data class WidgetConfig(
     val themeStyle: WidgetThemeStyle = WidgetThemeStyle.AUTO,
@@ -60,6 +62,35 @@ enum class TaxMode(val label: String, val shortLabel: String) {
     INSURANCE_4("4대보험 (9.72%)", "4대보험"),
     DAILY_WORKER("일용근로소득 원천징수 (일 15만 비과세 후 2.97%)", "일용직 원천징수"),
     CUSTOM("직접 입력 (%)", "직접입력")
+}
+
+@Immutable
+@Serializable
+data class FourMajorInsuranceSelection(
+    val nationalPension: Boolean = true,
+    val healthInsurance: Boolean = true,
+    val longTermCare: Boolean = true,
+    val employmentInsurance: Boolean = true
+) {
+    /**
+     * 2026 statutory employee shares totaling 9.72%:
+     * 국민연금 4.75% + 건강보험 3.595% + 장기요양 0.475% + 고용보험 0.90% = 9.72%.
+     */
+    fun effectiveRate(): Double {
+        var sum = 0.0
+        if (nationalPension) sum += 0.0475
+        if (healthInsurance) {
+            sum += 0.03595
+            if (longTermCare) sum += 0.00475
+        }
+        if (employmentInsurance) sum += 0.009
+        return sum
+    }
+
+    fun effectivePercentLabel(): String {
+        val pct = effectiveRate() * 100.0
+        return String.format(java.util.Locale.US, "%.2f%%", pct)
+    }
 }
 
 @Serializable
@@ -103,12 +134,14 @@ enum class PaydayHolidayRule(val label: String) {
     EXACT_DAY("당일 그대로")
 }
 
+@Immutable
 @Serializable
 data class WageRevision(
     val effectiveFromDate: String, // yyyy-MM-dd
     val hourlyOrBaseAmount: Long
 )
 
+@Immutable
 @Serializable
 data class ScheduleSlot(
     val dayOfWeek: Int, // 1 = Mon .. 7 = Sun (java.time.DayOfWeek.value)
@@ -121,21 +154,24 @@ data class ScheduleSlot(
     val fixedBreakEndMinute: Int? = null
 )
 
+@Immutable
 @Serializable
 data class AllowanceSettings(
     val nightAllowanceEnabled: Boolean = false,    // 22:00~06:00 -> 1.5x
-    val overtimeAllowanceEnabled: Boolean = false, // >8h/day or OVERTIME -> 1.5x
+    val overtimeAllowanceEnabled: Boolean = false, // >8h/day or partial overtimeMinutes -> 1.5x
     val holidayAllowanceEnabled: Boolean = false,  // public holiday / weekend -> 1.5x
     val holidayIncludesWeekends: Boolean = true
 )
 
+@Immutable
 @Serializable
 data class WeeklyHolidayRule(
     val enabled: Boolean = true,                     // 주 15h 이상 자동 계산 (40h 캡)
-    val excludeOnAbsenceOrEarlyLeave: Boolean = true, // 결근/조퇴 시 해당 주 주휴수당 제외
+    val excludeOnAbsenceOrEarlyLeave: Boolean = true, // 결근 시 해당 주 주휴수당 제외 (조퇴는 유지)
     val forceIncludeUnder15h: Boolean = false         // 주 15시간 미만 강제 포함
 )
 
+@Immutable
 @Serializable
 data class Job(
     val id: String,
@@ -151,6 +187,9 @@ data class Job(
     val taxMode: TaxMode = TaxMode.NONE,
     val customTaxRatePercent: Double = 0.0,
     val dailyWorkerIncludeLocalTax: Boolean = true, // true = 2.97%, false = 2.7%
+    val insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
+    val employerNonTaxableMealPerShift: Long = 0L,
+    val employerNonTaxableTransportPerShift: Long = 0L,
     val allowance: AllowanceSettings = AllowanceSettings(),
     val weeklyHoliday: WeeklyHolidayRule = WeeklyHolidayRule(),
     val settlementMode: SettlementPeriodMode = SettlementPeriodMode.FIRST_TO_END,
@@ -165,6 +204,7 @@ data class Job(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Serializable
 data class WorkRecord(
     val id: String,
@@ -176,6 +216,9 @@ data class WorkRecord(
     val date: String, // yyyy-MM-dd
     val startMinute: Int,
     val endMinute: Int, // if <= startMinute, treated as overnight (+24h)
+    val overtimeMinutes: Int = 0,
+    val lateMinutes: Int = 0,
+    val manualPauseMinutes: Int = 0,
     val status: ShiftStatus = ShiftStatus.NORMAL,
     val payType: PayType = PayType.HOURLY,
     val unitAmount: Long = DEFAULT_2026_MIN_WAGE,
@@ -185,6 +228,7 @@ data class WorkRecord(
     val fixedBreakEndMinute: Int? = null,
     val transportExpense: Long = 0L,
     val mealExpense: Long = 0L,
+    val employerNonTaxableAllowance: Long = 0L,
     val siteBonus: Long = 0L,
     val extraDeduction: Long = 0L,
     val agencyFeeValue: Double = 0.0,
@@ -192,17 +236,20 @@ data class WorkRecord(
     val taxMode: TaxMode = TaxMode.NONE,
     val customTaxRatePercent: Double = 0.0,
     val dailyWorkerIncludeLocalTax: Boolean = true,
+    val insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
     val allowance: AllowanceSettings = AllowanceSettings(),
     val forceHolidayPay: Boolean = false,
     val paymentStatus: PaymentStatus = PaymentStatus.PAID,
     val paidAtDate: String? = null,
     val isScheduledOverride: Boolean = false,
+    val slotStartMinute: Int? = null,
     val isPinned: Boolean = false,
     val tags: List<String> = emptyList(),
     val memo: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Serializable
 data class ShortTermTemplate(
     val id: String,
@@ -217,6 +264,7 @@ data class ShortTermTemplate(
     val breakPayType: BreakPayType = BreakPayType.UNPAID,
     val transportExpense: Long = 0L,
     val mealExpense: Long = 0L,
+    val employerNonTaxableAllowance: Long = 0L,
     val siteBonus: Long = 0L,
     val extraDeduction: Long = 0L,
     val agencyFeeValue: Double = 0.0,
@@ -224,10 +272,26 @@ data class ShortTermTemplate(
     val taxMode: TaxMode = TaxMode.DAILY_WORKER,
     val customTaxRatePercent: Double = 0.0,
     val dailyWorkerIncludeLocalTax: Boolean = true,
+    val insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
     val allowance: AllowanceSettings = AllowanceSettings(),
     val memo: String = ""
 )
 
+@Immutable
+@Serializable
+data class ActualSettlementRecord(
+    val id: String,
+    val jobId: String,
+    val periodStartIso: String,
+    val periodEndIso: String,
+    val expectedNetPay: Long,
+    val actualDepositedWon: Long,
+    val depositedDateIso: String,
+    val memo: String = "",
+    val createdAtMillis: Long = 0L
+)
+
+@Immutable
 @Serializable
 data class TangibleItem(
     val id: String,
@@ -237,6 +301,7 @@ data class TangibleItem(
     val isDefault: Boolean = false
 )
 
+@Immutable
 @Serializable
 data class WishlistGoal(
     val id: String,
@@ -247,12 +312,14 @@ data class WishlistGoal(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Serializable
 data class PauseInterval(
     val startEpochMillis: Long,
     val endEpochMillis: Long
 )
 
+@Immutable
 @Serializable
 data class ActiveStopwatchSession(
     val id: String,
@@ -277,6 +344,9 @@ data class ActiveStopwatchSession(
     val taxMode: TaxMode = TaxMode.NONE,
     val customTaxRatePercent: Double = 0.0,
     val dailyWorkerIncludeLocalTax: Boolean = true,
+    val insuranceComponents: FourMajorInsuranceSelection = FourMajorInsuranceSelection(),
+    val employerNonTaxableAllowance: Long = 0L,
+    val slotStartMinute: Int? = null,
     val transportExpense: Long = 0L,
     val mealExpense: Long = 0L,
     val siteBonus: Long = 0L,
@@ -285,6 +355,7 @@ data class ActiveStopwatchSession(
     val agencyFeeType: FeeType = FeeType.PERCENT
 )
 
+@Immutable
 @Serializable
 data class ScheduledShiftRuntime(
     val key: String, // "${jobId}_${startEpochMillis}"
@@ -319,6 +390,7 @@ enum class UserPersona(
     )
 }
 
+@Immutable
 data class LocalSnapshotMeta(
     val id: Long,
     val createdAtMillis: Long,
@@ -327,6 +399,7 @@ data class LocalSnapshotMeta(
     val recordCount: Int
 )
 
+@Immutable
 data class BackupDiffSummary(
     val added: Int,
     val updated: Int,
@@ -334,12 +407,12 @@ data class BackupDiffSummary(
     val detailLabel: String
 )
 
+@Immutable
 @Serializable
 data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val userPersona: UserPersona = UserPersona.MULTI_JOB,
     val themeOption: ThemeOption = ThemeOption.SYSTEM,
-    val appLanguage: String = "system",
     val amoledBlackEnabled: Boolean = false,
     val wideDualLayoutEnabled: Boolean = true,
     val ongoingNotificationEnabled: Boolean = true,
@@ -358,6 +431,7 @@ data class AppSettings(
     val widgetConfig: WidgetConfig = WidgetConfig()
 )
 
+@Immutable
 @Serializable
 data class ArchivedGoalAchievement(
     val id: String,
@@ -369,6 +443,7 @@ data class ArchivedGoalAchievement(
     val achievedAtMillis: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Serializable
 data class AlbaToraDataState(
     val jobs: List<Job> = emptyList(),
@@ -377,6 +452,7 @@ data class AlbaToraDataState(
     val tangibleItems: List<TangibleItem> = emptyList(),
     val wishlistGoals: List<WishlistGoal> = emptyList(),
     val archivedGoals: List<ArchivedGoalAchievement> = emptyList(),
+    val actualSettlements: List<ActualSettlementRecord> = emptyList(),
     val activeStopwatches: List<ActiveStopwatchSession> = emptyList(),
     val scheduledRuntimes: List<ScheduledShiftRuntime> = emptyList(),
     val settings: AppSettings = AppSettings(),
@@ -389,6 +465,7 @@ data class AlbaToraDataState(
             templates = emptyList(),
             tangibleItems = emptyList(),
             wishlistGoals = emptyList(),
+            actualSettlements = emptyList(),
             activeStopwatches = emptyList(),
             scheduledRuntimes = emptyList(),
             settings = AppSettings()

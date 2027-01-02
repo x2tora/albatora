@@ -82,7 +82,11 @@ fun IrisScaffold(
     val backdrop = rememberBackdrop()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val imeBottom = if (imeAwareBottomBar) {
+        WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
     val topBarHeight = if (topBar != null) IrisTopBarDefaults.Height else 0.dp
     val hasBottom = bottomBar != null || floatingActionButton != null
     val fabAbove = fabAbovePill && floatingActionButton != null && bottomBar != null
@@ -91,10 +95,11 @@ fun IrisScaffold(
         dockedBottomBar -> 96.dp
         else -> 66.dp + 16.dp + 16.dp + (if (fabAbove) 64.dp else 0.dp)
     }
-    val contentBottom = maxOf(
-        navBottom + bottomArea,
-        imeBottom + if (imeAwareBottomBar && hasBottom) bottomArea else 0.dp,
-    )
+    val contentBottom = if (imeAwareBottomBar && hasBottom) {
+        maxOf(navBottom + bottomArea, imeBottom + bottomArea)
+    } else {
+        navBottom + bottomArea
+    }
 
     Box(modifier.fillMaxSize().background(colors.background)) {
         // The background lives inside the source so the blurred copy is opaque and fully covers
@@ -324,21 +329,26 @@ fun IrisLargeTitleScaffold(
     val currentOffset by rememberUpdatedState(scrollOffset)
     val scope = remember(title, subtitle, titleCollapse) { LargeTitleScope(title, subtitle, titleCollapse) { currentOffset() } }
     val arcRise = with(density) { TitleArc.Rise.toPx() }
-    val topBlurAlphaLambda: () -> Float = { (scrollOffset() / blurStart).coerceIn(0f, 1f) }
+    val topBlurAlphaLambda: () -> Float = remember(blurStart) {
+        { (currentOffset() / blurStart).coerceIn(0f, 1f) }
+    }
+    val titleAlphaLambda: () -> Float = remember(titleCollapse, arcRise, titleStart, titleEnd) {
+        {
+            if (titleCollapse == TitleCollapse.Arc) {
+                val t = TitleArc.progress(currentOffset(), arcRise)
+                ((t - TitleArc.HandoverStart) / (1f - TitleArc.HandoverStart)).coerceIn(0f, 1f)
+            } else {
+                ((currentOffset() - titleStart) / (titleEnd - titleStart)).coerceIn(0f, 1f)
+            }
+        }
+    }
     val resolvedHairlineAlpha = hairlineAlpha ?: topBlurAlphaLambda
     IrisScaffold(
         modifier = modifier,
         topBar = {
             IrisTopBar(
                 title = title,
-                titleAlpha = {
-                    if (titleCollapse == TitleCollapse.Arc) {
-                        val t = TitleArc.progress(scrollOffset(), arcRise)
-                        ((t - TitleArc.HandoverStart) / (1f - TitleArc.HandoverStart)).coerceIn(0f, 1f)
-                    } else {
-                        ((scrollOffset() - titleStart) / (titleEnd - titleStart)).coerceIn(0f, 1f)
-                    }
-                },
+                titleAlpha = titleAlphaLambda,
                 hairlineAlpha = { 0f },
                 navigationIcon = navigationIcon,
                 actions = actions,

@@ -117,26 +117,9 @@ private val PillMoveSpring = spring<Rect>(dampingRatio = 1f, stiffness = respons
 private class MenuFlight {
     val path = Animatable(0f)
     val scale = Animatable(0f)
-    var from by mutableStateOf(Offset.Zero)
-
-    /** The way from the anchor to the resting place, bent downwards like something thrown. */
-    fun offset(): Offset {
-        val t = path.value
-        val rest = 1f - t
-        val distance = from.getDistance()
-        if (distance < 1f) return from * rest
-        val delta = -from
-        // The arc is deepest for a long diagonal way and flat for a straight one.
-        val diagonal = min(abs(delta.x), abs(delta.y)) / (max(abs(delta.x), abs(delta.y)) + 0.001f)
-        val depth = 130f * ((distance - 30f) / 370f).coerceIn(0f, 1f) * diagonal
-        var normal = Offset(-delta.y / distance, delta.x / distance)
-        if (normal.y < 0f) normal = -normal
-        val bend = normal * depth
-        val first = from + delta * 0.35f + bend
-        val second = from + delta * 0.65f + bend
-        return from * (rest * rest * rest) + first * (3f * rest * rest * t) + second * (3f * rest * t * t)
-    }
 }
+
+private class AnchorRef(var coordinates: LayoutCoordinates? = null)
 
 /**
  * Touch state of one open menu. The real ColorOS popup is not a list of independent buttons: one finger on the panel
@@ -162,7 +145,6 @@ internal class MenuController(val dismiss: () -> Unit) {
     private val entries = LinkedHashMap<Any, Entry>()
     var panel: LayoutCoordinates? = null
     var pressedKey by mutableStateOf<Any?>(null)
-    var fingerDown by mutableStateOf(false)
 
     /** Whether the rows are taller than the card, so a vertical drag scrolls them. */
     var scrollable by mutableStateOf(false)
@@ -188,10 +170,6 @@ internal class MenuController(val dismiss: () -> Unit) {
     /** [closes] says whether choosing the row closes the menu (every row but one that opens a submenu or goes back). */
     fun register(key: Any, closes: Boolean = true, onClick: () -> Unit) {
         entries[key] = Entry(onClick, closes)
-    }
-
-    fun update(key: Any, onClick: () -> Unit) {
-        entries[key]?.onClick = onClick
     }
 
     fun setBounds(key: Any, bounds: Rect) {
@@ -234,8 +212,8 @@ fun IrisPopupMenuBox(
     menu: @Composable ColumnScope.() -> Unit,
     anchor: @Composable () -> Unit,
 ) {
-    var anchorBounds by remember { mutableStateOf(Rect.Zero) }
-    Box(modifier.onGloballyPositioned { anchorBounds = it.boundsInRoot() }) { anchor() }
+    val anchorRef = remember { AnchorRef() }
+    Box(modifier.onGloballyPositioned { anchorRef.coordinates = it }) { anchor() }
 
     val transition = rememberPopupTransition(expanded, enterSpec = OpenAlpha, exitSpec = CloseAlpha)
     val flight = remember { MenuFlight() }
@@ -244,13 +222,17 @@ fun IrisPopupMenuBox(
         launch { flight.scale.animateTo(if (expanded) 1f else 0f, if (expanded) OpenScale else CloseScale) }
     }
     if (!transition.shown) return
+    val anchorBounds = remember(expanded, transition.shown) {
+        anchorRef.coordinates?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+    }
     val window = LocalWindowInfo.current.containerSize
     val alignEnd = anchorBounds.center.x > window.width / 2f
     val below = anchorBounds.center.y < window.height * 0.62f
-    var placedAlignEnd by remember { mutableStateOf(alignEnd) }
-    var placedBelow by remember { mutableStateOf(below) }
+    val isFullWidthAnchor = anchorBounds.width > window.width * 0.55f
+    val placedAlignEnd = isFullWidthAnchor || (!centerOnScreen && alignEnd)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val controller = remember { MenuController { currentDismiss() } }
+    val placementState = remember(anchorBounds) { mutableStateOf(below) }
 
     OverlayPortal {
         // Back first leaves a submenu, then closes the menu.
@@ -269,12 +251,9 @@ fun IrisPopupMenuBox(
             PopupPositionLayout(
                 anchorBounds,
                 alignEnd,
-                below,
                 centerOnScreen,
-                onPlaced = { offset, effectiveAlignEnd, openBelow ->
-                    flight.from = offset
-                    placedAlignEnd = effectiveAlignEnd
-                    placedBelow = openBelow
+                onPlaced = { openBelow ->
+                    if (placementState.value != openBelow) placementState.value = openBelow
                 },
             ) {
                 CompositionLocalProvider(LocalMenuController provides controller) {
@@ -282,16 +261,17 @@ fun IrisPopupMenuBox(
                     MenuStack(
                         controller,
                         Modifier.graphicsLayer {
+                            val openBelow = placementState.value
                             alpha = transition.progress.value.coerceIn(0f, 1f)
                             val s = 0.84f + 0.16f * flight.scale.value.coerceAtLeast(0f)
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(
                                 if (placedAlignEnd) 1f else 0f,
-                                if (placedBelow) 0f else 1f,
+                                if (openBelow) 0f else 1f,
                             )
                             translationX = 0f
-                            translationY = (1f - flight.path.value) * if (placedBelow) -slidePx else slidePx
+                            translationY = (1f - flight.path.value) * if (openBelow) -slidePx else slidePx
                         },
                         // Cards shrink towards the side the anchor is on.
                         originX = if (placedAlignEnd) 1f else 0f,
@@ -454,7 +434,6 @@ private fun MenuPanel(
                     }
                     // A touch that stops a fling must not choose a row.
                     if (controller.scroll?.isScrollInProgress == true) controller.scrolled = true
-                    controller.fingerDown = true
                     controller.pressedKey = if (controller.scrolled) null else controller.keyAt(down.position)
                     var selected = true
                     while (true) {
@@ -467,11 +446,9 @@ private fun MenuPanel(
                         }
                         val inside = change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()
                         controller.pressedKey = if (inside && !controller.scrolled) controller.keyAt(change.position) else null
-                        controller.fingerDown = inside && change.pressed
                         if (!change.pressed) {
                             // Lifting on a row selects it; the highlight is gone at once and the menu closes.
                             val key = controller.pressedKey
-                            controller.fingerDown = false
                             controller.pressedKey = null
                             // After a scroll the highlight fades out where it was.
                             if (key != null) scope.launch { pillAlpha.snapTo(0f) }
@@ -480,7 +457,6 @@ private fun MenuPanel(
                         }
                         if (!inside) selected = true
                     }
-                    controller.fingerDown = false
                     controller.pressedKey = null
                     controller.scrolled = false
                 }
@@ -499,63 +475,6 @@ private fun MenuPanel(
             },
     ) {
         Box(Modifier.graphicsLayer { alpha = rowsAlpha() }) { MenuScroller(content) }
-    }
-}
-
-/**
- * One layer of the edge light: a line [depth] thick (measured inwards) with [alpha] of white that fades out over [reach]
- * from the top or the bottom edge, so it gets darker round the corners.
- */
-private class EdgeLayer(val top: Boolean, val depth: Dp, val alpha: Float, val reach: Dp)
-
-/**
- * The edge of the ColorOS popup menu, measured pixel by pixel on a system app's menu: along the top a line of 2 px at 24 %
- * white with a third, fainter pixel; along the bottom 3 px at 29 % that run out over another 3 px inwards. The deeper a part
- * of that run-out, the earlier it ends, so the edge gets thinner round the corners. Nothing on the straight sides.
- */
-private val EdgeLayers = listOf(
-    EdgeLayer(top = true, depth = 0.67.dp, alpha = 0.12f, reach = 31.dp),
-    EdgeLayer(top = true, depth = 1.0.dp, alpha = 0.14f, reach = 29.dp),
-    EdgeLayer(top = false, depth = 1.0.dp, alpha = 0.14f, reach = 32.dp),
-    EdgeLayer(top = false, depth = 1.33.dp, alpha = 0.10f, reach = 26.dp),
-    EdgeLayer(top = false, depth = 1.67.dp, alpha = 0.05f, reach = 20.dp),
-    EdgeLayer(top = false, depth = 2.0.dp, alpha = 0.03f, reach = 14.dp),
-)
-
-private fun Modifier.menuEdgeLight(shape: Shape, dark: Boolean): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    // On a light card the white edge needs more strength to be seen.
-    val boost = if (dark) 1f else 2.4f
-    // Toned down a little from the measured values: on screen the full strength looked too hard.
-    val soften = 0.72f
-    val strokes = EdgeLayers.map { layer ->
-        val reach = minOf(layer.reach.toPx(), size.height / 2f)
-        val edge = if (layer.top) 0f else size.height
-        val end = if (layer.top) reach else size.height - reach
-        val white = Color.White.copy(alpha = (layer.alpha * boost * soften).coerceAtMost(1f))
-        val fade = Brush.verticalGradient(
-            0f to white,
-            0.2f to white.copy(alpha = white.alpha * 0.92f),
-            0.55f to white.copy(alpha = white.alpha * 0.55f),
-            1f to Color.Transparent,
-            startY = edge,
-            endY = end,
-        )
-        // The gradient would repeat its last colour past its end, which is transparent. Half of a stroke is clipped away.
-        fade to Stroke(width = layer.depth.toPx() * 2f)
-    }
-    // Above the bottom edge the glass gets a little lighter, which gives the card its depth.
-    val lift = Brush.verticalGradient(
-        0f to Color.Transparent,
-        0.5f to Color.White.copy(alpha = 0.012f * boost),
-        1f to Color.White.copy(alpha = 0.04f * boost),
-        startY = size.height - 22.dp.toPx(),
-        endY = size.height,
-    )
-    onDrawWithContent {
-        drawRect(lift, topLeft = Offset(0f, size.height - 22.dp.toPx()), size = Size(size.width, 22.dp.toPx()))
-        drawContent()
-        strokes.forEach { (brush, stroke) -> drawOutline(outline, brush, style = stroke) }
     }
 }
 
@@ -625,9 +544,8 @@ private fun UpDownChevron() {
 private fun PopupPositionLayout(
     anchor: Rect,
     alignEnd: Boolean,
-    below: Boolean,
     centerOnScreen: Boolean,
-    onPlaced: (offset: Offset, effectiveAlignEnd: Boolean, openBelow: Boolean) -> Unit,
+    onPlaced: (openBelow: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -656,11 +574,7 @@ private fun PopupPositionLayout(
             }
             val left = x.coerceIn(margin, (constraints.maxWidth - margin - placeable.width).coerceAtLeast(margin))
             val top = y.coerceIn(margin, (constraints.maxHeight - margin - placeable.height).coerceAtLeast(margin))
-            val middle = Offset(left + placeable.width / 2f, top + placeable.height / 2f)
-            // The card starts at the edge of the anchor that faces it.
-            val edge = if (openBelow) anchor.bottom else anchor.top
-            val anchorX = if (isFullWidthAnchor) (left + placeable.width).toFloat() else anchor.center.x
-            onPlaced(Offset(anchorX, edge) - middle, effectiveAlignEnd, openBelow)
+            onPlaced(openBelow)
             placeable.place(left, top)
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +45,7 @@ class AlbaToraSmokeTest {
         val navCalculator = composeRule.activity.getString(R.string.nav_calculator)
         val titleCalculator = composeRule.activity.getString(R.string.title_calculator)
         val actionSettings = composeRule.activity.getString(R.string.action_settings)
-        val settingsLanguageLabel = composeRule.activity.getString(R.string.settings_language_label)
+        val settingsTitle = composeRule.activity.getString(R.string.settings_title)
 
         composeRule.onNode(hasText(navCalendar) and hasClickAction()).performClick()
         composeRule.waitForIdle()
@@ -64,20 +65,18 @@ class AlbaToraSmokeTest {
 
         composeRule.onNodeWithContentDescription(actionSettings).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText(settingsLanguageLabel).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(settingsTitle).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(settingsLanguageLabel).assertIsDisplayed()
+        composeRule.onAllNodesWithText(settingsTitle).onFirst().assertIsDisplayed()
     }
 
     @Test
-    fun opensQuickRegisterSheetAndLanguageSelectorCleanly() {
+    fun opensQuickRegisterSheetAndSettingsCleanly() {
         waitForAppReadyAndCompleteOnboardingIfShown()
 
         val quickRegister = composeRule.activity.getString(R.string.nav_quick_register)
         val actionSettings = composeRule.activity.getString(R.string.action_settings)
-        val settingsLanguageLabel = composeRule.activity.getString(R.string.settings_language_label)
-        val langKo = composeRule.activity.getString(R.string.settings_lang_ko)
-        val langEn = composeRule.activity.getString(R.string.settings_lang_en)
+        val settingsMinWageLabel = composeRule.activity.getString(R.string.settings_min_wage_title)
 
         composeRule.onNodeWithContentDescription(quickRegister).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -92,11 +91,10 @@ class AlbaToraSmokeTest {
 
         composeRule.onNodeWithContentDescription(actionSettings).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText(settingsLanguageLabel).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(settingsMinWageLabel).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(settingsLanguageLabel).assertIsDisplayed()
-        composeRule.onNodeWithText(langKo).assertIsDisplayed()
-        composeRule.onNodeWithText(langEn).assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(settingsMinWageLabel).performScrollTo().assertIsDisplayed()
     }
 
     private fun waitForAppReadyAndCompleteOnboardingIfShown() {

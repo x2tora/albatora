@@ -92,6 +92,7 @@ private fun CalculatorBody(
     var dailyHoursText by remember { mutableStateOf("6") }
     var weeklyDaysText by remember { mutableStateOf("5") }
     var monthsWorkedText by remember { mutableStateOf("12") }
+    var severanceWeeklyHoursText by remember { mutableStateOf("30") }
     var monthlyGrossText by remember { mutableStateOf("1800000") }
     var taxIndex by remember { mutableIntStateOf(1) } // 0=무공제, 1=3.3%, 2=4대보험, 3=일용직
 
@@ -99,6 +100,7 @@ private fun CalculatorBody(
     val dailyHours = dailyHoursText.toDoubleOrNull()?.coerceIn(0.0, 24.0) ?: 0.0
     val weeklyDays = weeklyDaysText.toIntOrNull()?.coerceIn(0, 7) ?: 0
     val weeklyHours = dailyHours * weeklyDays
+    val severanceWeeklyHours = severanceWeeklyHoursText.toDoubleOrNull()?.coerceIn(0.0, 168.0) ?: weeklyHours
     val monthsWorked = monthsWorkedText.toIntOrNull()?.coerceAtLeast(0) ?: 0
     val monthlyGross = monthlyGrossText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
 
@@ -107,12 +109,12 @@ private fun CalculatorBody(
         ((weeklyHours.coerceAtMost(40.0) / 40.0) * 8.0 * wage).roundToLong()
     } else 0L
     val estimatedMonthlyPay = ((weeklyBasePay + weeklyHolidayPay) * 4.345).roundToLong()
-    val severanceResult = remember(monthlyGross, monthsWorked, weeklyHours) {
+    val severanceResult = remember(monthlyGross, monthsWorked, severanceWeeklyHours) {
         val workedDays = kotlin.math.round(monthsWorked * 365.0 / 12.0).toLong()
         PayrollCalculator.calculateSeverancePay(
             monthlyAvgWage = monthlyGross,
             workedDays = workedDays,
-            weeklyAvgHours = weeklyHours
+            weeklyAvgHours = severanceWeeklyHours
         )
     }
     val severancePay = severanceResult.third
@@ -245,14 +247,29 @@ private fun CalculatorBody(
                                         textStyle = IrisTheme.typography.body.tnum(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                                     )
-                                    IrisTextField(
-                                        value = monthsWorkedText,
-                                        onValueChange = { monthsWorkedText = it.filter(Char::isDigit).take(3) },
-                                        placeholder = "12",
-                                        label = "총 근무 개월 수",
-                                        textStyle = IrisTheme.typography.body.tnum(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
+                                    ) {
+                                        IrisTextField(
+                                            value = monthsWorkedText,
+                                            onValueChange = { monthsWorkedText = it.filter(Char::isDigit).take(3) },
+                                            placeholder = "12",
+                                            label = "총 근무 개월 수",
+                                            textStyle = IrisTheme.typography.body.tnum(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IrisTextField(
+                                            value = severanceWeeklyHoursText,
+                                            onValueChange = { severanceWeeklyHoursText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) },
+                                            placeholder = "30",
+                                            label = "주 평균 근무시간",
+                                            textStyle = IrisTheme.typography.body.tnum(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                             AlbaHeroCard(
@@ -324,7 +341,7 @@ private fun CalculatorBody(
                                             CalcRow("공제 세액 (${selectedTaxMode.shortLabel})", "-${PayrollCalculator.formatWon(taxAmount)}")
                                             if (selectedTaxMode == TaxMode.DAILY_WORKER) {
                                                 IrisText(
-                                                    text = "※ 일용직 원천징수는 '1일 일당' 기준 15만원 비과세 후 2.97%가 적용됩니다. 월 총액 입력 시 실제 세액과 다를 수 있습니다.",
+                                                    text = "※ 일용직 원천징수는 '1일 일당' 기준 15만원 비과세 후 2.97%(소득세 1,000원 미만 소액부징수 면제)가 적용됩니다.",
                                                     style = IrisTheme.typography.caption,
                                                     color = semantic.warning,
                                                     modifier = Modifier.padding(top = AlbaIris.spacing.xxs)

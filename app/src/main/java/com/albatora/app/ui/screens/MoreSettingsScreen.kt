@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,10 +22,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,7 +57,6 @@ import com.albatora.app.ui.theme.iris.AlbaGroupedSurface
 import com.albatora.app.ui.theme.iris.AlbaIris
 import com.albatora.app.ui.theme.iris.AlbaMetricTile
 import com.albatora.app.ui.theme.tnum
-import com.albatora.app.util.AppLocaleHelper
 import dev.irisui.buttons.IrisPrimaryButton
 import dev.irisui.buttons.IrisSecondaryButton
 import dev.irisui.content.IrisIconTile
@@ -75,6 +76,9 @@ import dev.irisui.navigation.titleScrollOffset
 import dev.irisui.popups.IrisDialog
 import dev.irisui.popups.IrisInputDialog
 import dev.irisui.popups.IrisSingleChoiceDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -86,7 +90,6 @@ fun MoreSettingsScreen(
     updateUiState: AppUpdateUiState,
     onBack: () -> Unit,
     onUpdateTheme: (ThemeOption) -> Unit,
-    onUpdateAppLanguage: (String) -> Unit,
     onUpdateAmoledBlack: (Boolean) -> Unit,
     onUpdateWideDualLayout: (Boolean) -> Unit,
     onUpdateOngoingNotification: (Boolean) -> Unit,
@@ -108,6 +111,7 @@ fun MoreSettingsScreen(
     onImportJson: (String) -> Result<Unit>,
     onMergeJson: (String) -> Result<Unit>,
     onUpdateAutoBackupTreeUri: (String?) -> Unit,
+    onDisconnectAutoBackupFolder: () -> Unit,
     onRunAutoBackupNow: () -> Result<String>,
     onReadLatestAutoBackup: () -> Result<String>,
     onResetAllData: () -> Unit,
@@ -117,8 +121,11 @@ fun MoreSettingsScreen(
     val colors = IrisTheme.colors
     val semantic = AlbaTheme.semantic
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val windowWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
 
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
     var pendingNotificationEnable by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -181,24 +188,34 @@ fun MoreSettingsScreen(
     }
 
     fun openBackupPreview(raw: String) {
-        onPreviewBackupJson(raw)
-            .onSuccess { parsed ->
-                pendingImportBackup = raw to parsed
-                pendingImportDiff = onComputeBackupDiff(parsed)
+        scope.launch {
+            val res = withContext(Dispatchers.Default) {
+                onPreviewBackupJson(raw).map { parsed -> parsed to onComputeBackupDiff(parsed) }
             }
-            .onFailure { onNotify(context.getString(R.string.settings_toast_import_invalid)) }
+            res.onSuccess { (parsed, diff) ->
+                pendingImportBackup = raw to parsed
+                pendingImportDiff = diff
+            }.onFailure {
+                onNotify(context.getString(R.string.settings_toast_import_invalid))
+            }
+        }
     }
 
     val exportFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(onExportJson().toByteArray(Charsets.UTF_8))
-                } ?: error("write failed")
-            }.onSuccess { onNotify(context.getString(R.string.settings_toast_export_success)) }
-                .onFailure { onNotify(context.getString(R.string.settings_toast_export_fail)) }
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(onExportJson().toByteArray(Charsets.UTF_8))
+                        } ?: error("write failed")
+                    }
+                }
+                res.onSuccess { onNotify(context.getString(R.string.settings_toast_export_success)) }
+                    .onFailure { onNotify(context.getString(R.string.settings_toast_export_fail)) }
+            }
         }
     }
 
@@ -206,11 +223,16 @@ fun MoreSettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("read failed")
-            }.onSuccess(::openBackupPreview)
-                .onFailure { onNotify(context.getString(R.string.settings_toast_import_open_fail)) }
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: error("read failed")
+                    }
+                }
+                res.onSuccess(::openBackupPreview)
+                    .onFailure { onNotify(context.getString(R.string.settings_toast_import_open_fail)) }
+            }
         }
     }
 
@@ -218,11 +240,15 @@ fun MoreSettingsScreen(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         if (treeUri != null) {
-            AutoBackupManager.persistTreePermission(context, treeUri)
-            onUpdateAutoBackupTreeUri(treeUri.toString())
-            onRunAutoBackupNow()
-                .onSuccess { onNotify(context.getString(R.string.settings_toast_saf_connected_file, it)) }
-                .onFailure { onNotify(context.getString(R.string.settings_toast_saf_connected)) }
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    AutoBackupManager.persistTreePermission(context, treeUri)
+                    onUpdateAutoBackupTreeUri(treeUri.toString())
+                    onRunAutoBackupNow()
+                }
+                res.onSuccess { onNotify(context.getString(R.string.settings_toast_saf_connected_file, it)) }
+                    .onFailure { onNotify(context.getString(R.string.settings_toast_saf_connected)) }
+            }
         }
     }
 
@@ -231,13 +257,6 @@ fun MoreSettingsScreen(
     }
     val hasBatteryExemption = remember(context, permissionRefreshTick) {
         BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
-    }
-
-    val currentLangTag = remember(context, state.settings.appLanguage, permissionRefreshTick) {
-        AppLocaleHelper.getEffectiveSelectionTag(context, state.settings.appLanguage)
-    }
-    val langTags = remember {
-        listOf(AppLocaleHelper.LANG_SYSTEM, AppLocaleHelper.LANG_KO, AppLocaleHelper.LANG_EN)
     }
 
     val themeSection: @Composable (Boolean) -> Unit = { horizontalPad ->
@@ -270,40 +289,6 @@ fun MoreSettingsScreen(
                                             else -> ThemeOption.DARK
                                         }
                                     )
-                                }
-                            )
-                        }
-                    }
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AlbaIris.spacing.md, vertical = AlbaIris.spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(AlbaIris.spacing.xs)
-                        ) {
-                            IrisText(
-                                text = stringResource(R.string.settings_language_label),
-                                style = IrisTheme.typography.headline,
-                                color = colors.content
-                            )
-                            IrisText(
-                                text = stringResource(R.string.settings_language_desc),
-                                style = IrisTheme.typography.caption,
-                                color = colors.contentSecondary
-                            )
-                            IrisSegmentedTabs(
-                                options = listOf(
-                                    stringResource(R.string.settings_lang_system),
-                                    stringResource(R.string.settings_lang_ko),
-                                    stringResource(R.string.settings_lang_en)
-                                ),
-                                selectedIndex = langTags.indexOf(currentLangTag).coerceAtLeast(0),
-                                onSelectedChange = { idx ->
-                                    val nextTag = langTags[idx]
-                                    if (nextTag != currentLangTag) {
-                                        onUpdateAppLanguage(nextTag)
-                                        AppLocaleHelper.applyLocale(context, nextTag)
-                                    }
                                 }
                             )
                         }
@@ -559,8 +544,10 @@ fun MoreSettingsScreen(
                             leading = { IrisIconTile(AlbaIcons.Backup, colors.accent, size = 36.dp) },
                             showChevron = true,
                             onClick = {
-                                snapshots = onListLocalSnapshots()
                                 showSnapshotDialog = true
+                                scope.launch {
+                                    snapshots = withContext(Dispatchers.IO) { onListLocalSnapshots() }
+                                }
                             }
                         )
                     }
@@ -610,9 +597,11 @@ fun MoreSettingsScreen(
                                 leading = { IrisIconTile(AlbaIcons.CheckCircle, semantic.success, size = 36.dp) },
                                 showChevron = true,
                                 onClick = {
-                                    onRunAutoBackupNow()
-                                        .onSuccess { onNotify(context.getString(R.string.settings_toast_saf_done, it)) }
-                                        .onFailure { onNotify(context.getString(R.string.settings_toast_saf_fail)) }
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) { onRunAutoBackupNow() }
+                                        res.onSuccess { onNotify(context.getString(R.string.settings_toast_saf_done, it)) }
+                                            .onFailure { onNotify(context.getString(R.string.settings_toast_saf_fail)) }
+                                    }
                                 }
                             )
                         }
@@ -623,9 +612,23 @@ fun MoreSettingsScreen(
                                 leading = { IrisIconTile(AlbaIcons.Backup, AlbaIris.colors.categoryIndigo, size = 36.dp) },
                                 showChevron = true,
                                 onClick = {
-                                    onReadLatestAutoBackup()
-                                        .onSuccess(::openBackupPreview)
-                                        .onFailure { onNotify(context.getString(R.string.settings_toast_saf_restore_empty)) }
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) { onReadLatestAutoBackup() }
+                                        res.onSuccess(::openBackupPreview)
+                                            .onFailure { onNotify(context.getString(R.string.settings_toast_saf_restore_empty)) }
+                                    }
+                                }
+                            )
+                        }
+                        item {
+                            IrisListItem(
+                                headline = stringResource(R.string.settings_auto_backup_disconnect_title),
+                                supporting = stringResource(R.string.settings_auto_backup_disconnect_desc),
+                                leading = { IrisIconTile(IrisIcons.Close, semantic.warning, size = 36.dp) },
+                                showChevron = true,
+                                onClick = {
+                                    onDisconnectAutoBackupFolder()
+                                    onNotify(context.getString(R.string.settings_toast_saf_disconnected))
                                 }
                             )
                         }
@@ -684,44 +687,42 @@ fun MoreSettingsScreen(
         scrollOffset = listState.titleScrollOffset(),
         navigationIcon = { IrisBackButton(onBack) }
     ) { padding ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
+        val isWideDual = windowWidthDp >= 600.dp && state.settings.wideDualLayoutEnabled
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                flingBehavior = rememberIrisFlingBehavior(),
-                contentPadding = padding
-            ) {
-                item(key = "settings_large_title") { LargeTitle() }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            flingBehavior = rememberIrisFlingBehavior(),
+            contentPadding = padding
+        ) {
+            item(key = "settings_large_title", contentType = "title") { LargeTitle() }
 
-                if (isWideDual) {
-                    item(key = "settings_dual_grid") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AlbaIris.spacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.md),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                themeSection(false)
-                                workSection(false)
-                                aboutSection(false)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                notificationsSection(false)
-                                dataSection(false)
-                            }
+            if (isWideDual) {
+                item(key = "settings_dual_grid", contentType = "dual_grid") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AlbaIris.spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.md),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            themeSection(false)
+                            workSection(false)
+                            aboutSection(false)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            notificationsSection(false)
+                            dataSection(false)
                         }
                     }
-                } else {
-                    item(key = "sec_theme") { themeSection(true) }
-                    item(key = "sec_noti") { notificationsSection(true) }
-                    item(key = "sec_work") { workSection(true) }
-                    item(key = "sec_data") { dataSection(true) }
-                    item(key = "sec_about") { aboutSection(true) }
                 }
+            } else {
+                item(key = "sec_theme", contentType = "section") { themeSection(true) }
+                item(key = "sec_noti", contentType = "section") { notificationsSection(true) }
+                item(key = "sec_work", contentType = "section") { workSection(true) }
+                item(key = "sec_data", contentType = "section") { dataSection(true) }
+                item(key = "sec_about", contentType = "section") { aboutSection(true) }
             }
         }
     }
@@ -771,8 +772,10 @@ fun MoreSettingsScreen(
         confirmText = stringResource(R.string.dialog_snapshot_save_now),
         dismissText = stringResource(R.string.action_close),
         onConfirm = {
-            onCreateLocalSnapshot()
-            snapshots = onListLocalSnapshots()
+            scope.launch {
+                withContext(Dispatchers.IO) { onCreateLocalSnapshot() }
+                snapshots = withContext(Dispatchers.IO) { onListLocalSnapshots() }
+            }
         },
         content = {
             Column(
@@ -794,7 +797,9 @@ fun MoreSettingsScreen(
                             contentPadding = PaddingValues(horizontal = AlbaIris.spacing.sm, vertical = AlbaIris.spacing.xs),
                             onClick = {
                                 showSnapshotDialog = false
-                                onRestoreLocalSnapshot(snap.id)
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { onRestoreLocalSnapshot(snap.id) }
+                                }
                             }
                         ) {
                             Row(
@@ -904,9 +909,11 @@ fun MoreSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
-                            onMergeJson(rawJson)
-                                .onSuccess { onNotify(context.getString(R.string.settings_toast_merged)) }
-                                .onFailure { onNotify(context.getString(R.string.settings_toast_merge_fail)) }
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { onMergeJson(rawJson) }
+                                res.onSuccess { onNotify(context.getString(R.string.settings_toast_merged)) }
+                                    .onFailure { onNotify(context.getString(R.string.settings_toast_merge_fail)) }
+                            }
                         }
                     )
                     IrisSecondaryButton(
@@ -916,9 +923,11 @@ fun MoreSettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             pendingImportBackup = null
-                            onImportJson(rawJson)
-                                .onSuccess { onNotify(context.getString(R.string.settings_toast_overwritten)) }
-                                .onFailure { onNotify(context.getString(R.string.settings_toast_overwrite_fail)) }
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { onImportJson(rawJson) }
+                                res.onSuccess { onNotify(context.getString(R.string.settings_toast_overwritten)) }
+                                    .onFailure { onNotify(context.getString(R.string.settings_toast_overwrite_fail)) }
+                            }
                         }
                     )
                 }

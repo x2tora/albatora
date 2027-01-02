@@ -49,20 +49,60 @@ object AlbaToraWidgetUpdater {
     const val EXTRA_OPEN_TAB = "extra_open_tab"
     const val EXTRA_OPEN_STOPWATCH = "extra_open_stopwatch"
 
+    private data class SharedWidgetSnapshot(
+        val state: AlbaToraDataState,
+        val palette: WidgetVisualPalette,
+        val nowMs: Long,
+        val today: LocalDate,
+        val month: YearMonth,
+        val live: com.albatora.app.domain.LiveDashboardSnapshot,
+        val monthSummary: com.albatora.app.domain.SettlementSummary
+    )
+
+    private fun buildSharedSnapshot(context: Context): SharedWidgetSnapshot {
+        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
+        val nowMs = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val month = YearMonth.from(today)
+        val live = PayrollCalculator.evaluateLiveDashboard(state, nowMs)
+        val monthSummary = PayrollCalculator.calculateSettlementSummary(state, month.atDay(1), month.atEndOfMonth())
+        return SharedWidgetSnapshot(
+            state = state,
+            palette = resolvePalette(context, state),
+            nowMs = nowMs,
+            today = today,
+            month = month,
+            live = live,
+            monthSummary = monthSummary
+        )
+    }
+
     fun updateAll(context: Context) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
-        updateLiveEarningsWidgets(appContext, manager)
-        updateCompactLiveWidgets(appContext, manager)
-        updateWeeklyScheduleWidgets(appContext, manager)
-        updateMonthlySummaryWidgets(appContext, manager)
+        val liveIds = manager.getAppWidgetIds(ComponentName(appContext, LiveEarningsWidgetProvider::class.java))
+        val compactIds = manager.getAppWidgetIds(ComponentName(appContext, CompactLiveWidgetProvider::class.java))
+        val weeklyIds = manager.getAppWidgetIds(ComponentName(appContext, WeeklyScheduleWidgetProvider::class.java))
+        val monthlyIds = manager.getAppWidgetIds(ComponentName(appContext, MonthlySummaryWidgetProvider::class.java))
+        if (liveIds.isEmpty() && compactIds.isEmpty() && weeklyIds.isEmpty() && monthlyIds.isEmpty()) return
+
+        val shared = buildSharedSnapshot(appContext)
+        if (liveIds.isNotEmpty()) renderLiveEarningsWidgets(appContext, manager, liveIds, shared)
+        if (compactIds.isNotEmpty()) renderCompactLiveWidgets(appContext, manager, compactIds, shared)
+        if (weeklyIds.isNotEmpty()) renderWeeklyScheduleWidgets(appContext, manager, weeklyIds, shared)
+        if (monthlyIds.isNotEmpty()) renderMonthlySummaryWidgets(appContext, manager, monthlyIds, shared)
     }
 
     fun updateLiveEarningsOnly(context: Context) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
-        updateLiveEarningsWidgets(appContext, manager)
-        updateCompactLiveWidgets(appContext, manager)
+        val liveIds = manager.getAppWidgetIds(ComponentName(appContext, LiveEarningsWidgetProvider::class.java))
+        val compactIds = manager.getAppWidgetIds(ComponentName(appContext, CompactLiveWidgetProvider::class.java))
+        if (liveIds.isEmpty() && compactIds.isEmpty()) return
+
+        val shared = buildSharedSnapshot(appContext)
+        if (liveIds.isNotEmpty()) renderLiveEarningsWidgets(appContext, manager, liveIds, shared)
+        if (compactIds.isNotEmpty()) renderCompactLiveWidgets(appContext, manager, compactIds, shared)
     }
 
     fun resolvePalette(context: Context, state: AlbaToraDataState): WidgetVisualPalette {
@@ -166,11 +206,19 @@ object AlbaToraWidgetUpdater {
             ComponentName(context, LiveEarningsWidgetProvider::class.java)
         )
         if (ids.isEmpty()) return
+        renderLiveEarningsWidgets(context, manager, ids, buildSharedSnapshot(context))
+    }
 
-        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
+    private fun renderLiveEarningsWidgets(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        shared: SharedWidgetSnapshot
+    ) {
+        val state = shared.state
         val cfg = state.settings.widgetConfig
-        val palette = resolvePalette(context, state)
-        val snapshot = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
+        val palette = shared.palette
+        val snapshot = shared.live
         val activeShifts = snapshot.activeShifts
 
         val amountStr: String
@@ -229,8 +277,8 @@ object AlbaToraWidgetUpdater {
             btn2TextColor = palette.onAccent
             btn2Intent = actionBroadcastIntent(context, 312, AlbaToraStateHolder.ACTION_CLOCK_OUT)
         } else {
-            val month = YearMonth.now()
-            val monthSummary = PayrollCalculator.calculateSettlementSummary(state, month.atDay(1), month.atEndOfMonth())
+            val month = shared.month
+            val monthSummary = shared.monthSummary
             val quickJob = state.jobs.find { it.id == cfg.defaultQuickJobId }
 
             dotColor = palette.accent
@@ -304,11 +352,19 @@ object AlbaToraWidgetUpdater {
             ComponentName(context, CompactLiveWidgetProvider::class.java)
         )
         if (ids.isEmpty()) return
+        renderCompactLiveWidgets(context, manager, ids, buildSharedSnapshot(context))
+    }
 
-        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
+    private fun renderCompactLiveWidgets(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        shared: SharedWidgetSnapshot
+    ) {
+        val state = shared.state
         val cfg = state.settings.widgetConfig
-        val palette = resolvePalette(context, state)
-        val snapshot = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
+        val palette = shared.palette
+        val snapshot = shared.live
         val activeShifts = snapshot.activeShifts
 
         val dotColor: Int
@@ -341,8 +397,8 @@ object AlbaToraWidgetUpdater {
             btn2Text = "퇴근"
             btn2Intent = actionBroadcastIntent(context, 342, AlbaToraStateHolder.ACTION_CLOCK_OUT)
         } else {
-            val month = YearMonth.now()
-            val monthSummary = PayrollCalculator.calculateSettlementSummary(state, month.atDay(1), month.atEndOfMonth())
+            val month = shared.month
+            val monthSummary = shared.monthSummary
             val quickJob = state.jobs.find { it.id == cfg.defaultQuickJobId }
 
             dotColor = palette.accent
@@ -399,11 +455,19 @@ object AlbaToraWidgetUpdater {
             ComponentName(context, WeeklyScheduleWidgetProvider::class.java)
         )
         if (ids.isEmpty()) return
+        renderWeeklyScheduleWidgets(context, manager, ids, buildSharedSnapshot(context))
+    }
 
-        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
+    private fun renderWeeklyScheduleWidgets(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        shared: SharedWidgetSnapshot
+    ) {
+        val state = shared.state
         val cfg = state.settings.widgetConfig
-        val palette = resolvePalette(context, state)
-        val today = LocalDate.now()
+        val palette = shared.palette
+        val today = shared.today
         val nowDt = LocalDateTime.now()
         val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val weekEnd = weekStart.plusDays(6)
@@ -485,16 +549,24 @@ object AlbaToraWidgetUpdater {
             ComponentName(context, MonthlySummaryWidgetProvider::class.java)
         )
         if (ids.isEmpty()) return
+        renderMonthlySummaryWidgets(context, manager, ids, buildSharedSnapshot(context))
+    }
 
-        val state = AlbaToraStateHolder.getInstance(context).loadStateSync()
+    private fun renderMonthlySummaryWidgets(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        shared: SharedWidgetSnapshot
+    ) {
+        val state = shared.state
         val cfg = state.settings.widgetConfig
-        val palette = resolvePalette(context, state)
-        val month = YearMonth.now()
-        val summary = PayrollCalculator.calculateSettlementSummary(state, month.atDay(1), month.atEndOfMonth())
-        val live = PayrollCalculator.evaluateLiveDashboard(state, System.currentTimeMillis())
+        val palette = shared.palette
+        val month = shared.month
+        val summary = shared.monthSummary
+        val live = shared.live
         val totalWithLive = summary.totalNetPay + live.totalEarnedWon.toLong()
-        val unpaid = PayrollCalculator.calculateGlobalUnpaidSummary(state)
-        val paydays = PayrollCalculator.calculateNextPaydays(state, LocalDate.now())
+        val unpaid = PayrollCalculator.calculateGlobalUnpaidSummary(state, shared.today)
+        val paydays = PayrollCalculator.calculateNextPaydays(state, shared.today)
         val nearestPayday = paydays.firstOrNull()
 
         val totalFormatted = PayrollCalculator.formatWon(totalWithLive)

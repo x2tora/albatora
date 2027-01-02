@@ -26,16 +26,18 @@ object WeeklyHolidayCalculator {
             val firstDate = weekRecords.minOf { PayrollCalculator.parseDate(it.date) }
             val weekStart = firstDate.with(DayOfWeek.MONDAY)
             val weekEnd = weekStart.plusDays(6)
-            val hasAbsOrEarly = weekRecords.any {
-                it.status == ShiftStatus.ABSENT || it.status == ShiftStatus.EARLY_LEAVE
-            }
+            // Under Korean Labor Standards Act standard, only ABSENT forfeits weekly holiday pay;
+            // EARLY_LEAVE preserves eligibility based on actual worked regular minutes.
+            val hasAbsence = weekRecords.any { it.status == ShiftStatus.ABSENT }
             val totalPaidMinutes = weekRecords.sumOf { rec ->
-                when (rec.status) {
-                    ShiftStatus.ABSENT, ShiftStatus.OVERTIME -> 0
-                    else -> PayrollCalculator.calculateShiftFinancials(rec).paidWorkMinutes
+                if (rec.status == ShiftStatus.ABSENT) {
+                    0
+                } else {
+                    val paid = PayrollCalculator.calculateShiftFinancials(rec).paidWorkMinutes
+                    (paid - rec.overtimeMinutes.coerceAtLeast(0)).coerceAtLeast(0)
                 }
             }
-            val excludedByRule = job.weeklyHoliday.excludeOnAbsenceOrEarlyLeave && hasAbsOrEarly
+            val excludedByRule = job.weeklyHoliday.excludeOnAbsenceOrEarlyLeave && hasAbsence
             val meetsHours = totalPaidMinutes >= 15 * 60 || (job.weeklyHoliday.forceIncludeUnder15h && totalPaidMinutes > 0)
             val eligible = !excludedByRule && meetsHours
             val cappedHours = (totalPaidMinutes.coerceAtMost(40 * 60)) / 60.0

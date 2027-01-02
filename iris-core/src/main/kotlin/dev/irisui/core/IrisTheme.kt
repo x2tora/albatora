@@ -85,10 +85,12 @@ fun IrisText(
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val resolved = color.takeOrElse { LocalContentColor.current.takeOrElse { IrisTheme.colors.content } }
+    val resolvedStyle = if (textAlign == TextAlign.Unspecified) style else remember(style, textAlign) { style.copy(textAlign = textAlign) }
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.merge(color = resolved, textAlign = textAlign),
+        style = resolvedStyle,
+        color = { resolved },
         overflow = overflow,
         maxLines = maxLines,
     )
@@ -104,10 +106,11 @@ fun IrisIcon(
     size: Dp = 24.dp,
 ) {
     val resolved = tint.takeOrElse { LocalContentColor.current.takeOrElse { IrisTheme.colors.content } }
+    val filter = remember(resolved) { ColorFilter.tint(resolved) }
     Image(
         painter = rememberVectorPainter(imageVector),
         contentDescription = contentDescription,
         modifier = modifier.size(size),
-        colorFilter = ColorFilter.tint(resolved),
+        colorFilter = filter,
     )
 }

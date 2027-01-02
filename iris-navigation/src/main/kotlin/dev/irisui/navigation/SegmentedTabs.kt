@@ -58,6 +58,7 @@ fun IrisSegmentedTabs(
     selectedContentColor: Color = IrisTheme.colors.content,
     unselectedContentColor: Color = selectedContentColor,
 ) {
+    if (options.isEmpty()) return
     val shape = IrisTheme.shapes.pill
     val haptics = LocalColorOSHaptics.current
     val currentSelected by rememberUpdatedState(selectedIndex)

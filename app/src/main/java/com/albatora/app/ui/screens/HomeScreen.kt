@@ -3,7 +3,6 @@ package com.albatora.app.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,12 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.albatora.app.R
 import com.albatora.app.domain.LiveDashboardSnapshot
@@ -84,6 +81,11 @@ fun HomeScreen(
     monthSummaryOverride: SettlementSummary? = null,
     paydaysOverride: List<PaydayCountdownInfo>? = null,
     unpaidSummaryOverride: Pair<Long, List<ResolvedRecordItem>>? = null,
+    scheduledUnpaidOverride: Pair<Long, List<ResolvedRecordItem>>? = null,
+    cumulativeEarnedOverride: Long? = null,
+    weeklyHolidayOverride: Pair<Job, WeeklyHolidaySummary>? = null,
+    hasWeeklyHolidayOverride: Boolean = false,
+    today: LocalDate = LocalDate.now(),
     onAddRegularJob: () -> Unit,
     onEditRegularJob: (String) -> Unit,
     onQuickAddShortTerm: () -> Unit,
@@ -125,29 +127,14 @@ fun HomeScreen(
     var showGoalArchiveSheet by remember { mutableStateOf(false) }
     var showArchivedJobs by remember { mutableStateOf(false) }
     var selectedLiveKey by remember { mutableStateOf<String?>(null) }
-    var resumeTick by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val windowWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
 
     LaunchedEffect(openStopwatchTrigger) {
         if (openStopwatchTrigger > 0) {
             showStopwatchSheet = true
             onConsumeStopwatchTrigger()
         }
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var today by remember { mutableStateOf(LocalDate.now()) }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                resumeTick++
-                val freshToday = LocalDate.now()
-                if (freshToday != today) {
-                    today = freshToday
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val currentMonth = remember(today) { YearMonth.from(today) }
@@ -167,10 +154,10 @@ fun HomeScreen(
         unpaidSummaryOverride ?: PayrollCalculator.calculateGlobalUnpaidSummary(state, today)
     }
     val unpaidPair = unpaidSummaryOverride ?: fallbackUnpaidPair
-    val scheduledUnpaidPair = remember(state, today) {
+    val scheduledUnpaidPair = scheduledUnpaidOverride ?: remember(state, today) {
         PayrollCalculator.calculateScheduledPendingUnpaidSummary(state, today)
     }
-    val cumulativeEarned = remember(state, today) {
+    val cumulativeEarned = cumulativeEarnedOverride ?: remember(state, today) {
         PayrollCalculator.calculateSettlementSummary(
             state = state,
             fromDate = LocalDate.of(2020, 1, 1),
@@ -178,7 +165,9 @@ fun HomeScreen(
         ).totalNetPay
     }
 
-    val weeklyHolidayStatus = remember(state, today) {
+    val weeklyHolidayStatus = if (hasWeeklyHolidayOverride) {
+        weeklyHolidayOverride
+    } else remember(state, today) {
         val nowDt = LocalDateTime.now()
         val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val recordsByJob = (0..6)
@@ -209,7 +198,7 @@ fun HomeScreen(
     val activeShiftCount by remember(liveDashboardFlow) {
         liveDashboardFlow.map { it.activeShifts.size }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = liveDashboardFlow.value.activeShifts.size)
-    val recoverableShifts = remember(state, activeShiftCount, resumeTick) {
+    val recoverableShifts = remember(state, activeShiftCount, today) {
         PayrollCalculator.findRecoverableClockedOutShifts(state, System.currentTimeMillis())
     }
 
@@ -615,34 +604,58 @@ fun HomeScreen(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWideDual = maxWidth >= 600.dp && state.settings.wideDualLayoutEnabled
+    val isWideDual = windowWidthDp >= 600.dp && state.settings.wideDualLayoutEnabled
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            flingBehavior = rememberIrisFlingBehavior(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            header?.invoke(this)
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        flingBehavior = rememberIrisFlingBehavior(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        header?.invoke(this)
 
-            if (recoverableShifts.isNotEmpty()) {
-                item(key = "home_recoverable_shifts") {
-                    RecoverableShiftBannerCard(
-                        candidates = recoverableShifts,
-                        onRestore = { candidate ->
-                            haptics.perform(IrisHaptic.Confirm)
-                            onRestoreScheduledShift(candidate.runtimeKey)
-                            onNotify(String.format(msgRecoverableRestoredFmt, candidate.title))
-                        },
-                        modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
-                    )
+        if (recoverableShifts.isNotEmpty()) {
+            item(key = "home_recoverable_shifts", contentType = "banner") {
+                RecoverableShiftBannerCard(
+                    candidates = recoverableShifts,
+                    onRestore = { candidate ->
+                        haptics.perform(IrisHaptic.Confirm)
+                        onRestoreScheduledShift(candidate.runtimeKey)
+                        onNotify(String.format(msgRecoverableRestoredFmt, candidate.title))
+                    },
+                    modifier = Modifier.padding(horizontal = AlbaIris.spacing.md)
+                )
+            }
+        }
+
+        if (isWideDual && !completelyEmpty) {
+            item(key = "home_dual_row_1", contentType = "dual_row") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    focusCard(Modifier.weight(1f))
+                    overviewCard(Modifier.weight(1f))
                 }
             }
-
-            if (isWideDual && !completelyEmpty) {
-                item(key = "home_dual_row_1") {
+            item(key = "home_dual_row_2", contentType = "dual_row") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AlbaIris.spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    weeklyHolidayCard(Modifier.weight(1f))
+                    Box(modifier = Modifier.weight(1f)) { wishlistCard(false) }
+                }
+            }
+            if (paydays.size > 1 && state.jobs.isNotEmpty()) {
+                item(key = "home_dual_row_3", contentType = "dual_row") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -650,78 +663,52 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        focusCard(Modifier.weight(1f))
-                        overviewCard(Modifier.weight(1f))
-                    }
-                }
-                item(key = "home_dual_row_2") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AlbaIris.spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        weeklyHolidayCard(Modifier.weight(1f))
-                        Box(modifier = Modifier.weight(1f)) { wishlistCard(false) }
-                    }
-                }
-                if (paydays.size > 1 && state.jobs.isNotEmpty()) {
-                    item(key = "home_dual_row_3") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AlbaIris.spacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) { paydaysCard(false) }
-                            Box(modifier = Modifier.weight(1f)) { jobsCard(false) }
-                        }
-                    }
-                } else {
-                    if (paydays.size > 1) {
-                        item(key = "paydays_group") { paydaysCard(true) }
-                    }
-                    if (state.jobs.isNotEmpty()) {
-                        item(key = "regular_jobs_group") { jobsCard(true) }
+                        Box(modifier = Modifier.weight(1f)) { paydaysCard(false) }
+                        Box(modifier = Modifier.weight(1f)) { jobsCard(false) }
                     }
                 }
             } else {
-                item(key = "home_focus_hero") {
-                    focusCard(Modifier.padding(horizontal = AlbaIris.spacing.md))
-                }
-                when (state.settings.userPersona) {
-                    UserPersona.REGULAR_FOCUSED -> {
-                        if (!completelyEmpty) {
-                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
-                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
-                        }
-                        item(key = "wishlist_block") { wishlistCard(true) }
-                    }
-                    UserPersona.MULTI_JOB -> {
-                        if (!completelyEmpty) {
-                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
-                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
-                        }
-                        item(key = "wishlist_block") { wishlistCard(true) }
-                    }
-                    UserPersona.SHORT_TERM_FREELANCE -> {
-                        if (!completelyEmpty) {
-                            item(key = "monthly_overview") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
-                        }
-                        item(key = "wishlist_block") { wishlistCard(true) }
-                        if (!completelyEmpty) {
-                            item(key = "weekly_holiday_payday") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
-                        }
-                    }
-                }
                 if (paydays.size > 1) {
-                    item(key = "paydays_group") { paydaysCard(true) }
+                    item(key = "paydays_group", contentType = "grouped_card") { paydaysCard(true) }
                 }
                 if (state.jobs.isNotEmpty()) {
-                    item(key = "regular_jobs_group") { jobsCard(true) }
+                    item(key = "regular_jobs_group", contentType = "grouped_card") { jobsCard(true) }
                 }
+            }
+        } else {
+            item(key = "home_focus_hero", contentType = "hero") {
+                focusCard(Modifier.padding(horizontal = AlbaIris.spacing.md))
+            }
+            when (state.settings.userPersona) {
+                UserPersona.REGULAR_FOCUSED -> {
+                    if (!completelyEmpty) {
+                        item(key = "weekly_holiday_payday", contentType = "card") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                        item(key = "monthly_overview", contentType = "hero") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                    }
+                    item(key = "wishlist_block", contentType = "grouped_card") { wishlistCard(true) }
+                }
+                UserPersona.MULTI_JOB -> {
+                    if (!completelyEmpty) {
+                        item(key = "monthly_overview", contentType = "hero") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                        item(key = "weekly_holiday_payday", contentType = "card") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                    }
+                    item(key = "wishlist_block", contentType = "grouped_card") { wishlistCard(true) }
+                }
+                UserPersona.SHORT_TERM_FREELANCE -> {
+                    if (!completelyEmpty) {
+                        item(key = "monthly_overview", contentType = "hero") { overviewCard(Modifier.padding(horizontal = AlbaIris.spacing.md)) }
+                    }
+                    item(key = "wishlist_block", contentType = "grouped_card") { wishlistCard(true) }
+                    if (!completelyEmpty) {
+                        item(key = "weekly_holiday_payday", contentType = "card") { weeklyHolidayCard(Modifier.padding(horizontal = 16.dp)) }
+                    }
+                }
+            }
+            if (paydays.size > 1) {
+                item(key = "paydays_group", contentType = "grouped_card") { paydaysCard(true) }
+            }
+            if (state.jobs.isNotEmpty()) {
+                item(key = "regular_jobs_group", contentType = "grouped_card") { jobsCard(true) }
             }
         }
     }

@@ -34,7 +34,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +77,10 @@ import dev.irisui.effects.irisCardShadow
 import dev.irisui.effects.irisClickable
 import dev.irisui.inputs.IrisNumberPicker
 import dev.irisui.popups.IrisDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -512,7 +517,7 @@ fun AlbaColorPickerDialog(
                     .padding(top = AlbaIris.spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(AlbaIris.spacing.sm)
             ) {
-                items(JobAccentPalette) { (name, hex) ->
+                items(JobAccentPalette, key = { it.second }, contentType = { "color_swatch" }) { (name, hex) ->
                     val selected = hex == initialColorHex
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -570,10 +575,15 @@ fun AlbaQrShareDialog(
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val qrBitmap = remember(visible, payload) {
-        if (visible && payload.isNotEmpty()) {
-            runCatching { ExportManager.generateQrBitmap(payload, 560) }.getOrNull()
-        } else null
+    val scope = rememberCoroutineScope()
+    val qrBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, visible, payload) {
+        value = if (visible && payload.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                runCatching { ExportManager.generateQrBitmap(payload, 560) }.getOrNull()
+            }
+        } else {
+            null
+        }
     }
     IrisDialog(
         visible = visible,
@@ -583,9 +593,13 @@ fun AlbaQrShareDialog(
         confirmText = "이미지 공유",
         dismissText = "닫기",
         onConfirm = {
-            ExportManager.renderQrPngUri(context, title, payload)
-                .onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "QR 명세 카드 공유") }
-                .onFailure { onNotify("QR 이미지 생성 실패") }
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    ExportManager.renderQrPngUri(context, title, payload)
+                }
+                res.onSuccess { uri -> ExportManager.shareUri(context, uri, "image/png", "QR 명세 카드 공유") }
+                    .onFailure { onNotify("QR 이미지 생성 실패") }
+            }
         },
         content = {
             Box(
@@ -597,9 +611,10 @@ fun AlbaQrShareDialog(
                     .padding(AlbaIris.spacing.md),
                 contentAlignment = Alignment.Center
             ) {
-                if (qrBitmap != null) {
+                val bmp = qrBitmap
+                if (bmp != null) {
                     Image(
-                        bitmap = qrBitmap.asImageBitmap(),
+                        bitmap = bmp.asImageBitmap(),
                         contentDescription = "QR 코드",
                         modifier = Modifier.size(204.dp)
                     )

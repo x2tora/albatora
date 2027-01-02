@@ -13,11 +13,14 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.albatora.app.model.Job
+import com.albatora.app.model.TaxMode
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToLong
 
 object ExportManager {
 
@@ -53,11 +56,13 @@ object ExportManager {
     fun buildCsvContent(
         items: List<ResolvedRecordItem>,
         includeBom: Boolean = true,
-        weeklyHolidaySummary: List<WeeklyHolidaySummary> = emptyList()
+        weeklyHolidaySummary: List<WeeklyHolidaySummary> = emptyList(),
+        jobs: List<Job> = emptyList()
     ): String {
+        val jobsById = jobs.associateBy { it.id }
         val sb = StringBuilder()
         if (includeBom) sb.append('\uFEFF')
-        sb.appendLine("날짜,근무지,구분,시작,종료,인정시간(분),기본급,수당합계,지원금,세금,수수료,경비,추가공제,실수령액,입금상태,태그,메모")
+        sb.appendLine("날짜,근무지,구분,시작,종료,인정시간(분),기본급,수당합계,지원금,비과세지급,세금,수수료,경비,추가공제,실수령액,입금상태,태그,메모")
         for (item in items) {
             val rec = item.record
             val br = item.breakdown
@@ -71,6 +76,7 @@ object ExportManager {
                 br.basePay.toString(),
                 br.allowancePay.toString(),
                 br.siteBonus.toString(),
+                br.nonTaxableAllowance.toString(),
                 br.taxAmount.toString(),
                 br.agencyFee.toString(),
                 (br.transportExpense + br.mealExpense).toString(),
@@ -84,6 +90,24 @@ object ExportManager {
         }
         val payableWeeklies = weeklyHolidaySummary.filter { it.weeklyHolidayPay > 0L }
         for (wh in payableWeeklies) {
+            val job = wh.jobId?.let { jobsById[it] }
+            val whTax = if (job != null && job.taxMode != TaxMode.NONE) {
+                if (job.taxMode == TaxMode.DAILY_WORKER) {
+                    val rate = if (job.dailyWorkerIncludeLocalTax) 0.0297 else 0.027
+                    (wh.weeklyHolidayPay * rate).roundToLong()
+                } else {
+                    PayrollCalculator.computeTaxAmount(
+                        taxableGross = wh.weeklyHolidayPay,
+                        taxMode = job.taxMode,
+                        customTaxRatePercent = job.customTaxRatePercent,
+                        dailyWorkerIncludeLocalTax = job.dailyWorkerIncludeLocalTax,
+                        insuranceComponents = job.insuranceComponents
+                    )
+                }
+            } else {
+                0L
+            }
+            val whNet = wh.weeklyHolidayPay - whTax
             val row = listOf(
                 PayrollCalculator.formatDate(wh.weekEndDate),
                 "주휴수당 (${wh.weekStartDate}~${wh.weekEndDate})",
@@ -95,10 +119,11 @@ object ExportManager {
                 wh.weeklyHolidayPay.toString(),
                 "0",
                 "0",
+                whTax.toString(),
                 "0",
                 "0",
                 "0",
-                wh.weeklyHolidayPay.toString(),
+                whNet.toString(),
                 "정산포함",
                 "",
                 ""
@@ -107,64 +132,6 @@ object ExportManager {
         }
         return sb.toString()
     }
-
-    fun buildPayslipHtml(
-        title: String,
-        summary: SettlementSummary
-    ): String {
-        val esc = ::escapeHtml
-        val totalHours = summary.totalWorkMinutes / 60
-        val remMins = summary.totalWorkMinutes % 60
-        return buildString {
-            appendLine("<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">")
-            appendLine("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-            appendLine("<title>${esc(title)}</title>")
-            appendLine("<style>")
-            appendLine("body{font-family:sans-serif;background:#F4F3FA;color:#1A1A1A;padding:24px;margin:0}")
-            appendLine(".card{max-width:720px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;border:1px solid #E5E7EB}")
-            appendLine(".accent{color:$BRAND_ACCENT_HEX}.bar{height:4px;background:$BRAND_ACCENT_HEX;border-radius:4px;margin:12px 0 20px}")
-            appendLine("table{width:100%;border-collapse:collapse;margin-top:12px}th,td{padding:8px 6px;border-bottom:1px solid #ECEAF6;text-align:left;font-size:13px}")
-            appendLine(".num{text-align:right;font-variant-numeric:tabular-nums}.neg{color:#DB382C}.pos{color:#16A34A}.total{font-weight:700;font-size:16px}")
-            appendLine("</style></head><body><div class=\"card\">")
-            appendLine("<h1 style=\"margin:0\">알바토라 급여 명세서</h1>")
-            appendLine("<p style=\"margin:6px 0 0;color:#635F75\">${esc(title)} · ${esc(summary.periodStart.toString())} ~ ${esc(summary.periodEnd.toString())}</p>")
-            appendLine("<div class=\"bar\"></div>")
-            appendLine("<table><tbody>")
-            appendLine("<tr><td>총 근무</td><td class=\"num\">${summary.shiftCount}건 (${totalHours}시간 ${remMins}분)</td></tr>")
-            appendLine("<tr><td>기본 급여</td><td class=\"num\">${esc(PayrollCalculator.formatWon(summary.totalBasePay))}</td></tr>")
-            if (summary.totalAllowancePay > 0L) {
-                appendLine("<tr><td>가산 수당</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalAllowancePay))}</td></tr>")
-            }
-            if (summary.totalWeeklyHolidayPay > 0L) {
-                appendLine("<tr><td>주휴수당</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalWeeklyHolidayPay))}</td></tr>")
-            }
-            if (summary.totalSiteBonus > 0L) {
-                appendLine("<tr><td>현장 지원금/보너스</td><td class=\"num pos\">+${esc(PayrollCalculator.formatWon(summary.totalSiteBonus))}</td></tr>")
-            }
-            if (summary.totalTaxAmount > 0L) {
-                appendLine("<tr><td>세금 공제</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalTaxAmount))}</td></tr>")
-            }
-            if (summary.totalAgencyFee > 0L) {
-                appendLine("<tr><td>플랫폼/인력 수수료</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalAgencyFee))}</td></tr>")
-            }
-            if (summary.totalExpenses > 0L) {
-                appendLine("<tr><td>교통비/식비</td><td class=\"num\">-${esc(PayrollCalculator.formatWon(summary.totalExpenses))}</td></tr>")
-            }
-            if (summary.totalExtraDeduction > 0L) {
-                appendLine("<tr><td>추가 공제</td><td class=\"num neg\">-${esc(PayrollCalculator.formatWon(summary.totalExtraDeduction))}</td></tr>")
-            }
-            appendLine("<tr class=\"total\"><td class=\"accent\">최종 실수령액</td><td class=\"num accent\">${esc(PayrollCalculator.formatWon(summary.totalNetPay))}</td></tr>")
-            appendLine("</tbody></table>")
-            appendLine("</div></body></html>")
-        }
-    }
-
-    private fun escapeHtml(raw: String): String = raw
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&#39;")
 
     fun escapeCsvCell(raw: String): String {
         val safe = if (raw.isNotEmpty() && raw[0] in CSV_FORMULA_PREFIXES) "'$raw" else raw
@@ -263,8 +230,25 @@ object ExportManager {
     ): Result<Uri> = runCatching {
         val rec = item.record
         val br = item.breakdown
+        val rows = buildList {
+            add("인정 근무시간" to PayrollCalculator.formatDurationKorean(br.paidWorkMinutes))
+            if (rec.overtimeMinutes > 0) add("연장 근무" to "+${PayrollCalculator.formatDurationKorean(rec.overtimeMinutes)}")
+            if (rec.lateMinutes > 0) add("지각 차감" to "-${PayrollCalculator.formatDurationKorean(rec.lateMinutes)}")
+            add("기본 급여" to PayrollCalculator.formatWon(br.basePay))
+            if (br.allowancePay > 0L) add("가산 수당" to "+${PayrollCalculator.formatWon(br.allowancePay)}")
+            if (br.siteBonus > 0L) add("지원금/보너스" to "+${PayrollCalculator.formatWon(br.siteBonus)}")
+            if (br.nonTaxableAllowance > 0L) add("비과세 식대/교통비" to "+${PayrollCalculator.formatWon(br.nonTaxableAllowance)}")
+            if (br.taxAmount > 0L) add("세금 공제" to "-${PayrollCalculator.formatWon(br.taxAmount)}")
+            if (br.agencyFee > 0L) add("소개 수수료" to "-${PayrollCalculator.formatWon(br.agencyFee)}")
+            if (br.transportExpense + br.mealExpense > 0L) {
+                add("교통/식비" to "-${PayrollCalculator.formatWon(br.transportExpense + br.mealExpense)}")
+            }
+            if (br.extraDeduction > 0L) add("추가 공제" to "-${PayrollCalculator.formatWon(br.extraDeduction)}")
+            add("입금 상태" to if (item.isVirtualSchedule) "예정" else rec.paymentStatus.label)
+        }
         val width = 960
-        val height = 1080
+        // Dynamic height so 9+ itemized rows never clip or overlap the footer.
+        val height = (536 + rows.size * 58 + 130).coerceIn(1080, MAX_PNG_HEIGHT)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.parseColor("#F2F4F6"))
@@ -333,19 +317,6 @@ object ExportManager {
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
-        }
-        val rows = buildList {
-            add("인정 근무시간" to PayrollCalculator.formatDurationKorean(br.paidWorkMinutes))
-            add("기본 급여" to PayrollCalculator.formatWon(br.basePay))
-            if (br.allowancePay > 0L) add("가산 수당" to "+${PayrollCalculator.formatWon(br.allowancePay)}")
-            if (br.siteBonus > 0L) add("지원금/보너스" to "+${PayrollCalculator.formatWon(br.siteBonus)}")
-            if (br.taxAmount > 0L) add("세금 공제" to "-${PayrollCalculator.formatWon(br.taxAmount)}")
-            if (br.agencyFee > 0L) add("소개 수수료" to "-${PayrollCalculator.formatWon(br.agencyFee)}")
-            if (br.transportExpense + br.mealExpense > 0L) {
-                add("교통/식비" to "-${PayrollCalculator.formatWon(br.transportExpense + br.mealExpense)}")
-            }
-            if (br.extraDeduction > 0L) add("추가 공제" to "-${PayrollCalculator.formatWon(br.extraDeduction)}")
-            add("입금 상태" to if (item.isVirtualSchedule) "예정" else rec.paymentStatus.label)
         }
         var y = 536f
         rows.forEach { (l, v) ->
@@ -439,19 +410,43 @@ object ExportManager {
         }
     }
 
+    private fun wrapTextLine(text: String, paint: Paint, maxWidth: Float): List<String> {
+        if (text.isEmpty() || paint.measureText(text) <= maxWidth) return listOf(text)
+        val result = mutableListOf<String>()
+        var start = 0
+        while (start < text.length) {
+            val count = paint.breakText(text, start, text.length, true, maxWidth, null).coerceAtLeast(1)
+            result += text.substring(start, start + count)
+            start += count
+        }
+        return result
+    }
+
     fun renderPayslipPdfUri(
         context: Context,
         title: String,
         summary: SettlementSummary
+    ): Result<Uri> = renderLinesPdfUri(
+        context = context,
+        headerTitle = "알바토라 급여 명세서 - $title",
+        rawLines = PayrollCalculator.buildPayslipText(title, summary).lines(),
+        filePrefix = "payslip_"
+    )
+
+    private fun renderLinesPdfUri(
+        context: Context,
+        headerTitle: String,
+        rawLines: List<String>,
+        filePrefix: String
     ): Result<Uri> = runCatching {
-        val lines = PayrollCalculator.buildPayslipText(title, summary).lines()
         val pageWidth = 595
         val pageHeight = 842
+        val maxContentWidth = (pageWidth - 80).toFloat()
         val pdf = PdfDocument()
         try {
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor(BRAND_ACCENT_HEX)
-                textSize = 18f
+                textSize = 16f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val accentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -460,17 +455,24 @@ object ExportManager {
             }
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.DKGRAY
-                textSize = 11f
+                textSize = 10.5f
                 typeface = Typeface.MONOSPACE
             }
+
+            val lines = rawLines.flatMap { wrapTextLine(it, bodyPaint, maxContentWidth) }
 
             var pageNumber = 1
             var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
             var page = pdf.startPage(pageInfo)
             var canvas = page.canvas
-            canvas.drawText("알바토라 급여 명세서 - $title", 40f, 52f, titlePaint)
-            canvas.drawLine(40f, 62f, (pageWidth - 40).toFloat(), 62f, accentLinePaint)
-            var y = 84f
+            val headerLines = wrapTextLine(headerTitle, titlePaint, maxContentWidth)
+            var hy = 50f
+            headerLines.forEach { hl ->
+                canvas.drawText(hl, 40f, hy, titlePaint)
+                hy += 20f
+            }
+            canvas.drawLine(40f, hy - 8f, (pageWidth - 40).toFloat(), hy - 8f, accentLinePaint)
+            var y = hy + 14f
 
             for (i in lines.indices) {
                 if (y > pageHeight - 48f) {
@@ -486,13 +488,13 @@ object ExportManager {
                     y = 48f
                 }
                 canvas.drawText(lines[i], 40f, y, bodyPaint)
-                y += 18f
+                y += 17f
             }
             pdf.finishPage(page)
 
             cleanupOldExports(context)
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val file = File(exportDir, "payslip_${System.currentTimeMillis()}.pdf")
+            val file = File(exportDir, "$filePrefix${System.currentTimeMillis()}.pdf")
             FileOutputStream(file).use { out ->
                 pdf.writeTo(out)
             }
@@ -501,6 +503,90 @@ object ExportManager {
             pdf.close()
         }
     }
+
+    private fun buildDiscrepancyReportLines(report: SettlementDiscrepancyReport): List<String> = buildList {
+        add("근무지/대상: ${report.title}")
+        add("정산 기간: ${report.periodStartIso} ~ ${report.periodEndIso}")
+        add("------------------------------")
+        add("예상 실수령액: ${PayrollCalculator.formatWon(report.expectedNetPay)}")
+        add("실제 입금액:   ${PayrollCalculator.formatWon(report.actualDepositedWon)}")
+        val sign = if (report.differenceWon > 0L) "+" else ""
+        add("차액:          $sign${PayrollCalculator.formatWon(report.differenceWon)}")
+        add("진단 요약:     ${report.summary}")
+        add("------------------------------")
+        if (report.causes.isNotEmpty()) {
+            add("[추정 원인 상세]")
+            report.causes.forEachIndexed { idx, cause ->
+                val estSign = if (cause.estimatedAmountWon > 0L) "+" else ""
+                add("${idx + 1}. ${cause.kind.label} ($estSign${PayrollCalculator.formatWon(cause.estimatedAmountWon)})")
+                add("   ${cause.explanation}")
+            }
+        }
+    }
+
+    fun renderDiscrepancyReportPngUri(
+        context: Context,
+        report: SettlementDiscrepancyReport
+    ): Result<Uri> = runCatching {
+        val width = 1080
+        val lineHeight = 48
+        val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 26f
+            typeface = Typeface.MONOSPACE
+        }
+        val wrapped = buildDiscrepancyReportLines(report).flatMap { wrapTextLine(it, tempPaint, 912f) }
+        val headerHeight = 190
+        val footerHeight = 96
+        val height = (headerHeight + wrapped.size * lineHeight + footerHeight).coerceIn(680, MAX_PNG_HEIGHT)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.parseColor("#F2F4F6"))
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(RectF(40f, 40f, (width - 40).toFloat(), (height - 40).toFloat()), 36f, 36f, cardPaint)
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 40f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#6B7280")
+                textSize = 26f
+            }
+            val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor(BRAND_ACCENT_HEX)
+                strokeWidth = 5f
+            }
+            canvas.drawText("알바토라 입금 대조 리포트", 84f, 110f, headerPaint)
+            canvas.drawText("${report.periodStartIso} ~ ${report.periodEndIso}", 84f, 152f, subPaint)
+            canvas.drawLine(84f, 174f, (width - 84).toFloat(), 174f, accentPaint)
+
+            tempPaint.color = Color.parseColor("#1F2937")
+            var y = headerHeight + 48f
+            for (line in wrapped) {
+                if (y > height - footerHeight) break
+                canvas.drawText(line, 84f, y, tempPaint)
+                y += lineHeight
+            }
+            cleanupOldExports(context)
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportDir, "discrepancy_${System.currentTimeMillis()}.png")
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    fun renderDiscrepancyReportPdfUri(
+        context: Context,
+        report: SettlementDiscrepancyReport
+    ): Result<Uri> = renderLinesPdfUri(
+        context = context,
+        headerTitle = "알바토라 입금 대조 리포트 - ${report.title}",
+        rawLines = buildDiscrepancyReportLines(report),
+        filePrefix = "discrepancy_"
+    )
 
     fun shareUri(
         context: Context,

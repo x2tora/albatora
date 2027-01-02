@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,11 +15,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +29,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import dev.irisui.core.IrisMotion
 import dev.irisui.core.IrisTheme
@@ -147,8 +147,13 @@ fun <T : Any> IrisPageHost(
     val scope = rememberCoroutineScope()
     IrisBackGestureTracking(enabled = trackBackGesture)
 
-    BoxWithConstraints(modifier.fillMaxSize().background(background)) {
-        val width by rememberUpdatedState(constraints.maxWidth.toFloat())
+    var width by remember { mutableFloatStateOf(1f) }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(background)
+            .onSizeChanged { if (it.width > 0) width = it.width.toFloat() },
+    ) {
 
         PredictiveBackHandler(enabled = stack.canPop) { events ->
             val entry = stack.entries.last()
